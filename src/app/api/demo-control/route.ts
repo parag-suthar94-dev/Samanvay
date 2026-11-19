@@ -11,18 +11,28 @@ import {
 
 export async function GET() {
   await ensureBootstrapped();
-  const [state, owner] = await Promise.all([
-    getDemoControlState(),
-    getDemoOwnerSession(),
-  ]);
-
-  return NextResponse.json({
-    ...state,
+  const owner = await getDemoOwnerSession();
+  const basePayload = {
     isOwnerAuthenticated: Boolean(owner),
     owner,
     expectedOwnerLogin: getPrimaryGithubOwner(),
     githubOAuthConfigured: getGithubOAuthConfig().configured,
-  });
+  };
+
+  if (!owner) {
+    return NextResponse.json(basePayload, {
+      headers: { "Cache-Control": "no-store" },
+    });
+  }
+
+  const state = await getDemoControlState();
+  return NextResponse.json(
+    {
+      ...state,
+      ...basePayload,
+    },
+    { headers: { "Cache-Control": "no-store" } }
+  );
 }
 
 export async function POST(req: NextRequest) {

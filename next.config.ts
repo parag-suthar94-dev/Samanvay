@@ -15,6 +15,8 @@ const nextConfig: NextConfig = {
     "/**": [
       "./prisma/demo-snapshot.json.gz",
       "./prisma/cloud-demo.sqlite*",
+      "./AGENTS.md",
+      "./docs/*.md",
     ],
   },
   experimental: {

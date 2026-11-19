@@ -14,6 +14,6 @@ Whenever making code, database schema, API, UI, or configuration changes in this
    - If demo data was updated, run `npm run db:snapshot:export`.
 3. **Preserve Core Invariants**:
    - Dynamic vs. Samanvay Default Branding (`src/lib/payslip-config.ts`, `/api/favicon`, `AppShell.tsx`, `login/page.tsx`).
-   - GitHub Owner-only `/demo-control` (`@parag-suthar94-dev` via `DEMO_OWNER_GITHUB_LOGIN`).
+   - GitHub Owner-only `/demo-control` & `/api/demo-control/knowledge-base` (`@parag-suthar94-dev` via `DEMO_OWNER_GITHUB_LOGIN`) — never expose `/demo-control` or Knowledge Base doc links in public `README.md`.
    - E-Sign slot markers (`<!--OPSPULSE_ESIGN_SLOT_START-->` / `<!--OPSPULSE_ESIGN_SLOT_END-->`).
    - Never commit `.env*`, `prisma/*.db*`, or API tokens.

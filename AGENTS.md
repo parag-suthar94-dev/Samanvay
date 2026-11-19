@@ -42,9 +42,10 @@ you **MUST** in the same change:
    - Do **not** restore a static `src/app/icon.png`; browser favicons are dynamically served via `src/app/api/favicon/route.ts` and `generateMetadata()` in `src/app/layout.tsx`.
 2. **E-Sign Slot Markers (`src/lib/document-studio.ts`)**:
    - Keep `<!--OPSPULSE_ESIGN_SLOT_START-->` and `<!--OPSPULSE_ESIGN_SLOT_END-->` verbatim so existing signed/pending documents in `EmployeeDocument` continue rendering correctly.
-3. **GitHub Owner-Only `/demo-control` (`src/lib/demo-control.ts`)**:
-   - Never grant `admin@office.com` or generic `ADMIN` users access to `/demo-control` or the `Demo: ON` header pill, and never let them bypass `Demo: OFF`.
-   - `/demo-control` access is strictly locked to verified GitHub repository owner(s) listed in `DEMO_OWNER_GITHUB_LOGIN` (default `parag-suthar94-dev`) via the signed `HttpOnly` `samanvay_demo_owner` cookie.
+3. **GitHub Owner-Only `/demo-control` & Private Knowledge Base (`src/lib/demo-control.ts`, `/api/demo-control/knowledge-base`)**:
+   - Never grant `admin@office.com` or generic `ADMIN` users access to `/demo-control`, `/api/demo-control/knowledge-base`, or the `Demo: ON` header pill, and never let them bypass `Demo: OFF`.
+   - `/demo-control` (both the Demo ON/OFF remote and Private AI Knowledge Base tab) is strictly locked to verified GitHub repository owner(s) listed in `DEMO_OWNER_GITHUB_LOGIN` (default `parag-suthar94-dev`) via the signed `HttpOnly` `samanvay_demo_owner` cookie.
+   - **Privacy Rule for `README.md`**: Never include `/demo-control`, owner Demo ON/OFF instructions, `11-demo-on-off-remote.png`, or internal Knowledge Base links (`AGENTS.md`, `GEMINI.md`, `docs/*.md`) in public `README.md`; keep them private for the GitHub repository owner only.
 4. **Hosting-Agnostic Portability & Prisma Dual-Mode (Local SQLite <-> Cloud PostgreSQL)**:
    - Keep Samanvay vendor-neutral so it runs identically on Cloudflare (`wrangler.jsonc`, `HYPERDRIVE_URL`), Docker (`Dockerfile`, `docker-compose.yml`), any Node PaaS, and the Vercel demo (`scripts/cloud-build.ts`, `src/lib/public-origin.ts`, `/api/health`).
    - Keep `scripts/db-snapshot.ts` supporting `use-sqlite` / `use-postgres` and keep `outputFileTracingIncludes` in `next.config.ts` bundling `prisma/demo-snapshot.json.gz`.

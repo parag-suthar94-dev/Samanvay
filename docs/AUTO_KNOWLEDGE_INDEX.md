@@ -93,7 +93,7 @@
 
 ---
 
-## 4. API Endpoints (69 Route Handlers)
+## 4. API Endpoints (70 Route Handlers)
 
 | Endpoint | HTTP Methods | File |
 |---|---|---|
@@ -127,6 +127,7 @@
 | `/api/demo-control/github/callback` | GET | `src/app/api/demo-control/github/callback/route.ts` |
 | `/api/demo-control/github` | GET | `src/app/api/demo-control/github/route.ts` |
 | `/api/demo-control/github/token` | POST, DELETE | `src/app/api/demo-control/github/token/route.ts` |
+| `/api/demo-control/knowledge-base` | GET | `src/app/api/demo-control/knowledge-base/route.ts` |
 | `/api/demo-control` | GET, POST | `src/app/api/demo-control/route.ts` |
 | `/api/document-studio/import-file` | POST | `src/app/api/document-studio/import-file/route.ts` |
 | `/api/document-studio` | GET, POST, PUT, DELETE | `src/app/api/document-studio/route.ts` |
