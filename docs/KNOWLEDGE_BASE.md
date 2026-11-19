@@ -30,7 +30,7 @@ RBAC is driven centrally by `src/lib/rbac.ts` (`RolePermission` table) and enfor
 - `WRITE_ALL` — Organization-wide full administrative create/edit/approve/delete access (`ADMIN` & `MANAGER`).
 
 ### Default Roles
-1. **`ADMIN`**: System administrator with full access across organizations, User & Role settings, Document Studio templates, Payroll finalization, Loan proposals/disbursement, and **Demo ON/OFF Control** (`/demo-control`).
+1. **`ADMIN`**: System administrator with full access across organizations, User & Role settings, Document Studio templates, Payroll finalization, and Loan proposals/disbursement.
 2. **`MANAGER`**: Full operational approval access (`isFullAccessRole` returns `true` for both `ADMIN` and `MANAGER`).
 3. **`EMPLOYEE`**: Self-service role scoped to own `employeeId`: My Profile, Organization Chart (`RO`), Requests (`REQ`), My Attendances (`RO`), My Leave Requests & Comp-Off (`REQ`), Loans & Reimbursements (`REQ`), Payslips (`RO`), My Documents & E-Sign Vault (`REQ`), Holidays & Company Calendar (`RO`), Income Tax/TDS (`RO`), Asset Requests (`REQ`).
 4. **`ACCOUNTANT`**: Focused external billing role with `WRITE` access to `Invoices → Raise Invoice` and `READ` access to `Organization Policies`.
@@ -41,13 +41,14 @@ When any user requests a profile update, email change, or tracked change, `Chang
 ---
 
 ## 4. Public Website Demo Access Control (`/demo-control`)
-To let the owner turn public demo access ON or OFF from any mobile or desktop browser:
+To let the repository owner turn public demo access ON or OFF from any mobile or desktop browser:
+- Access is restricted exclusively to the verified **GitHub repository owner** (`DEMO_OWNER_GITHUB_LOGIN`, default `parag-suthar94-dev`), verified via GitHub OAuth or a GitHub Personal Access Token (`samanvay_demo_owner` `HttpOnly` JWT cookie). Public/demo logins including `admin@office.com` never see the `Demo: ON` button and cannot toggle `/demo-control`.
 - State is persisted in `HrRecord` (`module: "SYSTEM"`, `category: "DEMO_ACCESS_CONTROL"`).
 - **When `Demo: ON`**: Normal logins succeed for all active roles.
 - **When `Demo: OFF`**:
-  - `/api/auth/login` returns HTTP `503` with the configurable `pausedMessage` for all non-Admin roles.
-  - Existing non-Admin sessions receive `503` from `/api/auth/me` and are redirected to `/login?paused=1`, while API mutations via `getAccessContext()` fail closed (`401`).
-  - `ADMIN` login and `/demo-control` remain accessible so the owner can sign in, inspect data, or flip the demo back `ON` in one tap.
+  - `/api/auth/login`, `/api/auth/signup`, and Google login return HTTP `503` with the configurable `pausedMessage` for all non-owner visitors (including demo `admin@office.com`).
+  - Existing non-owner sessions receive `503` from `/api/auth/me` and are redirected to `/login?paused=1`, while API mutations via `getAccessContext()` fail closed (`401`).
+  - Any browser verified as the GitHub repository owner (`parag-suthar94-dev`) remains unlocked and can flip the demo back `ON` in one tap.
 
 ---
 
@@ -55,8 +56,9 @@ To let the owner turn public demo access ON or OFF from any mobile or desktop br
 
 **Portal Name**: **SAMANVAY — UNIFIED OPERATIONS PORTAL**
 
-### Brand Logo Assets (`public/brand/` & `src/app/icon.png`)
-- `public/brand/samanvay-icon.png` — Transparent PNG interwoven 4-loop emblem (`src/app/icon.png` for app favicon)
+### Brand Logo Assets & Dynamic Organization Favicon (`public/brand/` & `/api/favicon`)
+- `public/brand/samanvay-icon.png` — Transparent PNG interwoven 4-loop emblem (default portal emblem & default favicon)
+- **Dynamic Organization Branding & Favicon**: Active organizations automatically override sidebar masthead, login hero, and `/api/favicon` browser tab icons (supporting either the org logo automatically or a custom uploaded favicon, plus **Brand Name / Company Legal Name / Both** sidebar title selector and **Show / Hide Tagline** toggle).
 - `public/brand/samanvay-logo-horizontal-light.jpg` — Horizontal wordmark for light surfaces
 - `public/brand/samanvay-logo-stacked-light.jpg` — Stacked emblem + wordmark
 - `public/brand/samanvay-logo-horizontal-dark.jpg` — Horizontal wordmark for Midnight Navy dark surfaces

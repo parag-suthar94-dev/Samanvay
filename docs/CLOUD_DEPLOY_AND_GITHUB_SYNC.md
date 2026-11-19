@@ -13,17 +13,18 @@ Local Mac edits ──▶ npm run github:sync ──▶ Private GitHub Repo (mai
 
 ---
 
-## 2. Turning Your Live Web Demo ON / OFF from Any Device
+## 2. Turning Your Live Web Demo ON / OFF from Any Device (GitHub Owner Only)
 
 ### Method A: 1-Tap Web Demo Remote (`/demo-control`) — Instant, No Rebuild
-Open `https://<your-demo-domain>/demo-control` on any phone or desktop browser (or click **`Demo: ON` / `Demo: OFF`** in the Admin top bar):
+Open `https://<your-demo-domain>/demo-control` on any phone, tablet, or desktop browser:
 
-1. **Unlock** with your Admin login (`admin@office.com`) or a **Quick Demo PIN** you set inside `/demo-control`.
-2. Tap **`Turn Demo OFF`** (red button) or **`Turn Demo ON`** (emerald button).
-3. **What Demo OFF does immediately**:
-   - Blocks non-Admin sign-ins (`employee@office.com`, `manager@office.com`, `account@office.com`, etc.) with HTTP `503` and displays your custom offline notice on `/login`.
-   - Signs out active non-Admin demo visitors on their next API/navigation refresh.
-   - Keeps **your Admin login and `/demo-control` active** so you can inspect data or re-enable visitor access anytime in one tap.
+1. **Authenticate as GitHub Repository Owner (`@parag-suthar94-dev`)**:
+   - Click **`Sign in with GitHub (@parag-suthar94-dev)`** (when `GITHUB_OAUTH_CLIENT_ID` / `GITHUB_OAUTH_CLIENT_SECRET` are set in Vercel), **or** click **`Or Verify with GitHub Token`** and paste any GitHub Personal Access Token (`read:user` scope) belonging to your GitHub owner account.
+   - Public demo accounts (including `admin@office.com`, `manager@office.com`, `employee@office.com`, `account@office.com`) **do not** see the `Demo: ON` button in the header and cannot access or toggle `/demo-control`.
+   - Once verified, your browser receives an encrypted 30-day `HttpOnly` cookie (`samanvay_demo_owner`) and displays the `Demo: ON` / `Demo: OFF` remote pill in the workspace header for your browser/device.
+2. **Tap `Turn Demo OFF` or `Turn Demo ON`**:
+   - **`Demo OFF` immediately blocks all public & demo sign-ins** (including `admin@office.com`, `manager@office.com`, `employee@office.com`, `account@office.com`) with HTTP `503` and displays your custom offline notice on `/login`.
+   - **Your own GitHub Owner-verified browser remains unlocked** so you can inspect the portal or turn Demo back ON anytime in one tap.
 
 ### Method B: Hard Cloud Shutdown via Vercel Dashboard
 If you want even the login URL itself taken offline:
@@ -59,5 +60,6 @@ DATABASE_URL="<cloud-postgres-url>" npx tsx scripts/db-snapshot.ts restore --for
 Configure these in **Vercel Project Settings → Environment Variables**:
 - `DATABASE_URL` — Direct PostgreSQL connection string (used for `prisma db push`)
 - `DATABASE_URL_POOLED` *(recommended if provided by Neon / Prisma Postgres)* — Pooled PgBouncer connection string
-- `JWT_SECRET` — Strong random string (32+ chars) for signing auth cookies
-- `DEMO_CONTROL_PIN` *(optional)* — Environment fallback PIN for `/demo-control`
+- `JWT_SECRET` — Strong random string (32+ chars) for signing auth & GitHub Owner cookies
+- `DEMO_OWNER_GITHUB_LOGIN` *(optional, defaults to `parag-suthar94-dev`)* — Comma-separated GitHub username(s) permitted to unlock `/demo-control`
+- `GITHUB_OAUTH_CLIENT_ID` & `GITHUB_OAUTH_CLIENT_SECRET` *(optional)* — Enables 1-click GitHub OAuth sign-in on `/demo-control` (callback: `https://<your-domain>/api/demo-control/github/callback`)

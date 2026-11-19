@@ -2,6 +2,8 @@ export type LogoPosition = "LEFT" | "CENTER" | "RIGHT" | "HIDDEN";
 export type LogoSize = "SM" | "MD" | "LG";
 export type PayslipLogoSource = "ORGANIZATION" | "CUSTOM";
 export type PayslipTaglineSource = "ORGANIZATION" | "CUSTOM";
+export type SidebarTitleSource = "BRAND_NAME" | "COMPANY_NAME" | "BOTH";
+export type FaviconSource = "LOGO" | "CUSTOM";
 export type HeaderStyle = "CLASSIC_SPLIT" | "CENTERED_FORMAL" | "COMPACT_BANNER";
 export type AccentTheme = "SLATE" | "INDIGO" | "EMERALD" | "MINIMAL_BW" | "CUSTOM";
 export type CustomColorMode = "SOLID" | "DUAL_TONE" | "GRADIENT";
@@ -219,6 +221,10 @@ export interface PayslipConfig {
   logoSize: LogoSize;
   taglineSource: PayslipTaglineSource;
   customTagline: string;
+  sidebarTitleSource: SidebarTitleSource;
+  showSidebarTagline: boolean;
+  faviconSource: FaviconSource;
+  customFaviconUrl: string | null;
   brandNameColor: TextColorConfig;
   companyNameColor: TextColorConfig;
   taglineColor: TextColorConfig;
@@ -302,6 +308,10 @@ export const DEFAULT_PAYSLIP_CONFIG: PayslipConfig = {
   logoSize: "MD",
   taglineSource: "ORGANIZATION",
   customTagline: "",
+  sidebarTitleSource: "BRAND_NAME",
+  showSidebarTagline: true,
+  faviconSource: "LOGO",
+  customFaviconUrl: null,
   brandNameColor: DEFAULT_BRAND_NAME_COLOR,
   companyNameColor: DEFAULT_COMPANY_NAME_COLOR,
   taglineColor: DEFAULT_TAGLINE_COLOR,
@@ -786,6 +796,47 @@ export function formatPayslipRefNumber(
   }
 }
 
+export function resolveOrganizationFavicon(
+  org?: {
+    companyLogo?: string | null;
+    payslipConfig?: {
+      faviconSource?: string | null;
+      customFaviconUrl?: string | null;
+    } | null;
+  } | null
+): string {
+  const favSrc = org?.payslipConfig?.faviconSource;
+  const customFav = org?.payslipConfig?.customFaviconUrl?.trim();
+  if (favSrc === "CUSTOM" && customFav) {
+    return customFav;
+  }
+  const logo = org?.companyLogo?.trim();
+  if (logo) {
+    return logo;
+  }
+  return "/brand/samanvay-icon.png";
+}
+
+export function syncBrowserFavicon(href: string) {
+  if (typeof document === "undefined" || !href) return;
+  const head = document.head;
+  if (!head) return;
+
+  const existingIcons = Array.from(
+    head.querySelectorAll('link[rel="icon"], link[rel="shortcut icon"], link[rel="apple-touch-icon"]')
+  );
+  for (const el of existingIcons) {
+    el.parentNode?.removeChild(el);
+  }
+
+  for (const rel of ["icon", "shortcut icon", "apple-touch-icon"]) {
+    const link = document.createElement("link");
+    link.rel = rel;
+    link.href = href;
+    head.appendChild(link);
+  }
+}
+
 export function parsePayslipConfig(rawJson?: string | null): PayslipConfig {
   if (!rawJson) return DEFAULT_PAYSLIP_CONFIG;
   try {
@@ -799,9 +850,29 @@ export function parsePayslipConfig(rawJson?: string | null): PayslipConfig {
       parsed.refConfig,
       parsed.fields?.refNumber
     );
+    const sidebarTitleSource: SidebarTitleSource =
+      parsed.sidebarTitleSource === "COMPANY_NAME" ||
+      parsed.sidebarTitleSource === "BOTH"
+        ? parsed.sidebarTitleSource
+        : "BRAND_NAME";
+    const showSidebarTagline =
+      typeof parsed.showSidebarTagline === "boolean"
+        ? parsed.showSidebarTagline
+        : true;
+    const faviconSource: FaviconSource =
+      parsed.faviconSource === "CUSTOM" ? "CUSTOM" : "LOGO";
+    const customFaviconUrl =
+      typeof parsed.customFaviconUrl === "string" &&
+      parsed.customFaviconUrl.trim()
+        ? parsed.customFaviconUrl.trim()
+        : null;
     return {
       ...DEFAULT_PAYSLIP_CONFIG,
       ...parsed,
+      sidebarTitleSource,
+      showSidebarTagline,
+      faviconSource,
+      customFaviconUrl,
       payslipTitle: titleConfig.prefixText,
       titleConfig,
       refConfig,

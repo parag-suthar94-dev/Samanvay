@@ -5,8 +5,10 @@ import {
   finalizeUserLoginSession,
   setAuthSessionCookie,
 } from "@/lib/auth-emails";
-import { getDemoControlState } from "@/lib/demo-control";
-import { isSystemAdminRole } from "@/lib/rbac";
+import {
+  getDemoControlState,
+  isDemoRepoOwnerRequest,
+} from "@/lib/demo-control";
 
 export async function POST(req: NextRequest) {
   try {
@@ -30,14 +32,12 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    if (!isSystemAdminRole(user.role)) {
-      const demo = await getDemoControlState();
-      if (!demo.enabled) {
-        return NextResponse.json(
-          { error: demo.pausedMessage, demoPaused: true },
-          { status: 503 }
-        );
-      }
+    const demo = await getDemoControlState();
+    if (!demo.enabled && !(await isDemoRepoOwnerRequest())) {
+      return NextResponse.json(
+        { error: demo.pausedMessage, demoPaused: true },
+        { status: 503 }
+      );
     }
 
     if (user.status === "DISABLED") {

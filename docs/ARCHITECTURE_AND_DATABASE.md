@@ -57,9 +57,9 @@
 │   └── lib/
 │       ├── prisma.ts               # Pooled DB client + ensureBootstrapped() + auto snapshot restore
 │       ├── demo-snapshot.ts        # 29-model gzip export & FK-ordered restore utility
-│       ├── demo-control.ts         # Persistent Demo ON/OFF flag, Quick PIN hash & paused message
+│       ├── demo-control.ts         # Persistent Demo ON/OFF flag, GitHub repo owner JWT verification & paused message
 │       ├── rbac.ts                 # Permission matrix, route map & default roles
-│       ├── server-access.ts        # Server RBAC & Demo-OFF visitor blocking
+│       ├── server-access.ts        # Server RBAC & Demo-OFF non-owner blocking
 │       ├── organization-store.ts   # Multi-org store & employee-to-org resolution
 │       ├── loan-engine.ts          # Amortization, missed-EMI shift/penalty math & stage normalizer
 │       ├── loan-workflow.ts        # Transactional rebalance & overdue auto-sync
@@ -87,4 +87,4 @@
 
 1. **Pooled Connections on Serverless**: `src/lib/prisma.ts` prefers `DATABASE_URL_POOLED` / `POSTGRES_PRISMA_URL` for runtime queries on Vercel Functions while direct `DATABASE_URL` is used for `prisma db push` schema pushes.
 2. **Automatic Empty-DB Snapshot Hydration**: On cold start, `ensureBootstrapped()` calls `restoreDatabaseSnapshotIfEmpty(prisma)`. When `user.count() === 0`, it decompresses `prisma/demo-snapshot.json.gz`, hydrates DateTime fields, and inserts all 29 models in 3 foreign-key dependency tiers using bounded batch sizes. If the database already contains users, it exits immediately in one `COUNT` query.
-3. **Edge Middleware + Node Demo Gate**: `src/middleware.ts` runs at the Edge using `jose` JWT verification and allows public routes (`/login`, `/demo-control`, `/api/demo-control`, `/api/auth/*`, `GET /api/organization`). Prisma-backed Demo ON/OFF enforcement executes in Node API routes (`/api/auth/login`, `/api/auth/me`, and `getAccessContext`).
+3. **Edge Middleware + GitHub Repo Owner Demo Gate**: `src/middleware.ts` runs at the Edge using `jose` JWT verification and allows public routes (`/login`, `/demo-control`, `/api/favicon`, `/brand/*`, `/api/demo-control/*`, `/api/auth/*`, `GET /api/organization`). Prisma-backed Demo ON/OFF enforcement and `DEMO_OWNER_GITHUB_LOGIN` owner checks execute in Node API routes (`/api/demo-control/*`, `/api/auth/login`, `/api/auth/signup`, `/api/auth/me`, and `getAccessContext`).

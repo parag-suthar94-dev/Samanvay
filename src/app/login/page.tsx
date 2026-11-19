@@ -5,7 +5,13 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { primeWorkspaceSessionFromApi } from "@/components/AppShell";
 import { StyledBrandText } from "@/components/BrandTextColorEditor";
-import { type TextColorConfig } from "@/lib/payslip-config";
+import {
+  resolveOrganizationFavicon,
+  syncBrowserFavicon,
+  type FaviconSource,
+  type SidebarTitleSource,
+  type TextColorConfig,
+} from "@/lib/payslip-config";
 import {
   isLightHexColor,
   parsePortalThemeConfig,
@@ -106,6 +112,9 @@ function LoginPageContent() {
   const [taglineColor, setTaglineColor] = useState<TextColorConfig | null>(
     null
   );
+  const [sidebarTitleSource, setSidebarTitleSource] =
+    useState<SidebarTitleSource>("BRAND_NAME");
+  const [showSidebarTagline, setShowSidebarTagline] = useState<boolean>(true);
   const [portalTheme, setPortalTheme] = useState<PortalThemeConfig | null>(
     null
   );
@@ -167,32 +176,71 @@ function LoginPageContent() {
       .then((r) => (r.ok ? r.json() : null))
       .then((data) => {
         if (!data) return;
-        if (typeof data.brandName === "string") {
-          setBrandName(data.brandName.trim() || "Samanvay");
-        }
-        if (typeof data.companyName === "string") {
-          setCompanyName(
-            data.companyName.trim() || "Samanvay Unified Operations"
-          );
-        }
-        if (data.companyTagline !== undefined) {
-          setCompanyTagline(
-            String(data.companyTagline || "").trim() ||
+        const nextBrand =
+          typeof data.brandName === "string"
+            ? data.brandName.trim() || "Samanvay"
+            : "Samanvay";
+        const nextCompany =
+          typeof data.companyName === "string"
+            ? data.companyName.trim() || "Samanvay Unified Operations"
+            : "Samanvay Unified Operations";
+        const nextTagline =
+          data.companyTagline !== undefined
+            ? String(data.companyTagline || "").trim() ||
               "UNIFIED OPERATIONS PORTAL"
-          );
-        }
-        if (data.companyLogo !== undefined) {
-          setCompanyLogo(
-            data.companyLogo ? String(data.companyLogo) : "/brand/samanvay-icon.png"
-          );
-        }
+            : "UNIFIED OPERATIONS PORTAL";
+        const nextLogo =
+          data.companyLogo !== undefined
+            ? data.companyLogo
+              ? String(data.companyLogo)
+              : "/brand/samanvay-icon.png"
+            : "/brand/samanvay-icon.png";
+
+        setBrandName(nextBrand);
+        setCompanyName(nextCompany);
+        setCompanyTagline(nextTagline);
+        setCompanyLogo(nextLogo);
+
         if (data.portalTheme) {
           setPortalTheme(parsePortalThemeConfig(data.portalTheme));
         }
-        if (data.payslipConfig) {
-          setBrandNameColor(data.payslipConfig.brandNameColor || null);
-          setCompanyNameColor(data.payslipConfig.companyNameColor || null);
-          setTaglineColor(data.payslipConfig.taglineColor || null);
+        const cfg = data.payslipConfig as
+          | {
+              sidebarTitleSource?: SidebarTitleSource;
+              showSidebarTagline?: boolean;
+              faviconSource?: FaviconSource;
+              customFaviconUrl?: string | null;
+              brandNameColor?: TextColorConfig | null;
+              companyNameColor?: TextColorConfig | null;
+              taglineColor?: TextColorConfig | null;
+            }
+          | undefined;
+        if (cfg) {
+          setBrandNameColor(cfg.brandNameColor || null);
+          setCompanyNameColor(cfg.companyNameColor || null);
+          setTaglineColor(cfg.taglineColor || null);
+          const nextTitleSrc: SidebarTitleSource =
+            cfg.sidebarTitleSource === "COMPANY_NAME" ||
+            cfg.sidebarTitleSource === "BOTH"
+              ? cfg.sidebarTitleSource
+              : "BRAND_NAME";
+          setSidebarTitleSource(nextTitleSrc);
+          setShowSidebarTagline(
+            typeof cfg.showSidebarTagline === "boolean"
+              ? cfg.showSidebarTagline
+              : true
+          );
+          syncBrowserFavicon(
+            resolveOrganizationFavicon({
+              companyLogo: data.companyLogo ?? null,
+              payslipConfig: cfg,
+            })
+          );
+          if (typeof document !== "undefined") {
+            const titleOrg =
+              nextTitleSrc === "COMPANY_NAME" ? nextCompany : nextBrand;
+            document.title = `${titleOrg} — ${nextTagline}`;
+          }
         }
       })
       .catch(() => {});
@@ -528,6 +576,18 @@ function LoginPageContent() {
     resolvedBrandName.toLowerCase() === "samanvay" &&
     (resolvedCompanyName.toLowerCase() === "samanvay unified operations" ||
       resolvedCompanyName.toLowerCase() === "samanvay");
+  const showPrimaryAsCompany = sidebarTitleSource === "COMPANY_NAME";
+  const primaryHeroText = showPrimaryAsCompany
+    ? resolvedCompanyName
+    : isDefaultSamanvay
+    ? "SAMANVAY"
+    : resolvedBrandName;
+  const primaryHeroColor = showPrimaryAsCompany
+    ? companyNameColor
+    : brandNameColor;
+  const showSecondaryHeroCompany =
+    sidebarTitleSource === "BOTH" &&
+    resolvedCompanyName.toLowerCase() !== resolvedBrandName.toLowerCase();
   const hasCustomPanelTheme = Boolean(
     portalTheme && portalTheme.presetId && portalTheme.presetId !== "samanvay"
   );
@@ -584,30 +644,30 @@ function LoginPageContent() {
               <div className="min-w-0">
                 <span
                   className={`font-samanvay-heading text-2xl font-extrabold tracking-[0.04em] block leading-none truncate ${
-                    isDefaultSamanvay ? "uppercase" : ""
+                    isDefaultSamanvay && !showPrimaryAsCompany ? "uppercase" : ""
                   }`}
                 >
                   <StyledBrandText
-                    text={isDefaultSamanvay ? "SAMANVAY" : resolvedBrandName}
-                    config={brandNameColor}
+                    text={primaryHeroText}
+                    config={primaryHeroColor}
                   />
                 </span>
-                <span
-                  className={`font-samanvay-tagline text-[10px] font-medium uppercase block mt-1.5 truncate ${
-                    isLightBrandPanel ? "text-[#1A5E63]" : "text-[#1CA39E]"
-                  }`}
-                >
-                  <StyledBrandText
-                    text={resolvedTagline}
-                    config={taglineColor}
-                  />
-                </span>
+                {showSidebarTagline && (
+                  <span
+                    className={`font-samanvay-tagline text-[10px] font-medium uppercase block mt-1.5 truncate ${
+                      isLightBrandPanel ? "text-[#1A5E63]" : "text-[#1CA39E]"
+                    }`}
+                  >
+                    <StyledBrandText
+                      text={resolvedTagline}
+                      config={taglineColor}
+                    />
+                  </span>
+                )}
               </div>
             </div>
 
-            {!isDefaultSamanvay &&
-              resolvedCompanyName.toLowerCase() !==
-                resolvedBrandName.toLowerCase() && (
+            {showSecondaryHeroCompany && (
                 <div
                   className={`mt-4 inline-flex items-center gap-2 px-3 py-1.5 rounded-xl border text-[11px] max-w-full ${
                     isLightBrandPanel
@@ -682,12 +742,12 @@ function LoginPageContent() {
                   href="/demo-control"
                   className="font-bold text-indigo-700 hover:underline shrink-0"
                 >
-                  Demo Owner Control →
+                  Repo Owner Control →
                 </Link>
               </div>
               <p className="text-amber-800">
                 {demoPausedInfo.message ||
-                  "Visitor access is currently paused by the administrator. Admin login remains active."}
+                  "Visitor & demo access is currently paused by the repository owner."}
               </p>
             </div>
           )}

@@ -39,6 +39,8 @@ import {
 } from "@/lib/rbac";
 import {
   DEFAULT_PAYSLIP_CONFIG,
+  resolveOrganizationFavicon,
+  syncBrowserFavicon,
   type PayslipConfig,
 } from "@/lib/payslip-config";
 import { StyledBrandText } from "@/components/BrandTextColorEditor";
@@ -160,6 +162,7 @@ export interface WorkspaceSessionContextValue {
   isFullAccess: boolean;
   canManageAccess: boolean;
   demoEnabled: boolean;
+  isDemoOwner: boolean;
   moduleAccess: ModuleAccessMap;
   profileAccess: ProfileAccessMap;
   documentAccess: DocumentAccessConfig;
@@ -216,6 +219,7 @@ const WorkspaceSessionContext = createContext<WorkspaceSessionContextValue>({
   isFullAccess: false,
   canManageAccess: false,
   demoEnabled: true,
+  isDemoOwner: false,
   moduleAccess: buildAllModuleAccess("NONE"),
   profileAccess: buildAllProfileAccess("READ"),
   documentAccess: getDefaultDocumentAccess("EMPLOYEE"),
@@ -264,6 +268,7 @@ export interface SessionSnapshot {
   organizations: OrganizationInfo[];
   activeOrganizationId: string;
   demoEnabled?: boolean;
+  isDemoOwner?: boolean;
 }
 
 let cachedSessionSnapshot: SessionSnapshot | null = null;
@@ -278,6 +283,7 @@ function buildInitialSessionKey(snapshot: SessionSnapshot | null): string {
     snapshot.activeOrganizationId || "",
     String(snapshot.organizations?.length || 0),
     String(snapshot.demoEnabled !== false),
+    String(Boolean(snapshot.isDemoOwner)),
     JSON.stringify(snapshot.organization?.portalTheme || {}),
   ].join("|");
 }
@@ -352,6 +358,9 @@ function parseApiSessionSnapshot(
     activeOrganizationId: nextActiveOrgId,
     demoEnabled:
       (data.demoControl as { enabled?: boolean } | undefined)?.enabled !== false,
+    isDemoOwner: Boolean(
+      (data.demoControl as { isDemoOwner?: boolean } | undefined)?.isDemoOwner
+    ),
   };
 }
 
@@ -397,6 +406,7 @@ function WorkspaceTopBar() {
     moduleAccess,
     canManageAccess,
     demoEnabled,
+    isDemoOwner,
     pendingApprovalsCount,
     approvalNotifications,
     dismissNotification,
@@ -773,11 +783,11 @@ function WorkspaceTopBar() {
           <span>My Profile</span>
         </Link>
 
-        {loaded && isSystemAdminRole(user?.role) && (
+        {loaded && isDemoOwner && (
           <Link
             href="/demo-control"
             data-testid="header-demo-control-link"
-            title="Live Web Demo ON / OFF Remote"
+            title="Live Web Demo ON / OFF Remote (GitHub Repo Owner Only)"
             className={`px-2.5 py-1 rounded-lg border text-[11px] font-semibold flex items-center gap-1.5 transition ${
               demoEnabled
                 ? "border-emerald-200 bg-emerald-50/70 hover:bg-emerald-100/80 text-emerald-800"
@@ -1829,6 +1839,9 @@ function AppShellContainer({
   const [demoEnabledState, setDemoEnabledState] = useState<boolean>(
     () => seedSnapshot?.demoEnabled !== false
   );
+  const [demoOwnerState, setDemoOwnerState] = useState<boolean>(
+    () => Boolean(seedSnapshot?.isDemoOwner)
+  );
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [isSwitchingOrg, setIsSwitchingOrg] = useState(false);
   const [pendingNav, setPendingNav] = useState<{
@@ -1913,6 +1926,7 @@ function AppShellContainer({
       snapshot.activeOrganizationId || snapshot.organization.id || "default"
     );
     setDemoEnabledState(snapshot.demoEnabled !== false);
+    setDemoOwnerState(Boolean(snapshot.isDemoOwner));
     setUserCount(snapshot.userCount);
     setLoaded(true);
   }, []);
@@ -2178,6 +2192,20 @@ function AppShellContainer({
     }
   }, [themeCssVars]);
 
+  useEffect(() => {
+    if (typeof document === "undefined") return;
+    syncBrowserFavicon(resolveOrganizationFavicon(organization));
+    const titleSrc =
+      organization.payslipConfig?.sidebarTitleSource || "BRAND_NAME";
+    const orgTitle =
+      titleSrc === "COMPANY_NAME"
+        ? organization.companyName?.trim() || "Samanvay Unified Operations"
+        : organization.brandName?.trim() || "Samanvay";
+    const orgTag =
+      organization.companyTagline?.trim() || "Unified Operations Portal";
+    document.title = `${orgTitle} — ${orgTag}`;
+  }, [organization]);
+
   const hasPendingNav = pendingNav !== null;
   const optimisticPathname = pendingNav ? pendingNav.pathname : pathname;
   const optimisticTab = pendingNav ? pendingNav.tab : null;
@@ -2190,6 +2218,7 @@ function AppShellContainer({
       isFullAccess: fullAccess,
       canManageAccess: canManage,
       demoEnabled: demoEnabledState,
+      isDemoOwner: demoOwnerState,
       moduleAccess,
       profileAccess,
       documentAccess,
@@ -2220,6 +2249,7 @@ function AppShellContainer({
       fullAccess,
       canManage,
       demoEnabledState,
+      demoOwnerState,
       moduleAccess,
       profileAccess,
       documentAccess,
@@ -2258,6 +2288,22 @@ function AppShellContainer({
   const brandTitleDisplay = isDefaultSamanvayIdentity
     ? "SAMANVAY"
     : resolvedBrandName;
+  const sidebarTitleSource =
+    organization.payslipConfig?.sidebarTitleSource || "BRAND_NAME";
+  const showSidebarTagline =
+    organization.payslipConfig?.showSidebarTagline !== false;
+  const showPrimaryAsCompany = sidebarTitleSource === "COMPANY_NAME";
+  const primaryTitleText = showPrimaryAsCompany
+    ? resolvedCompanyName
+    : brandTitleDisplay;
+  const primaryTitleColorConfig = showPrimaryAsCompany
+    ? organization.payslipConfig?.companyNameColor
+    : organization.payslipConfig?.brandNameColor;
+  const showPrimaryUppercase =
+    isDefaultSamanvayIdentity && !showPrimaryAsCompany;
+  const showSecondaryCompanyLine =
+    sidebarTitleSource === "BOTH" &&
+    resolvedCompanyName.toLowerCase() !== resolvedBrandName.toLowerCase();
 
   return (
     <InsideAppShellContext.Provider value={true}>
@@ -2294,31 +2340,33 @@ function AppShellContainer({
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img
                 src={resolvedLogo}
-                alt={resolvedBrandName}
+                alt={primaryTitleText}
                 className="max-h-full max-w-full object-contain"
               />
             </div>
             <div className="min-w-0">
               <span
                 className={`font-samanvay-heading font-extrabold text-sm tracking-[0.04em] block leading-tight truncate ${
-                  isDefaultSamanvayIdentity ? "uppercase" : ""
+                  showPrimaryUppercase ? "uppercase" : ""
                 } ${isLightSidebar ? "text-[#181240]" : "text-white"}`}
               >
                 <StyledBrandText
-                  text={brandTitleDisplay}
-                  config={organization.payslipConfig?.brandNameColor}
+                  text={primaryTitleText}
+                  config={primaryTitleColorConfig}
                 />
               </span>
-              <span
-                className={`font-samanvay-tagline text-[9px] font-medium uppercase block truncate ${
-                  isLightSidebar ? "text-[#1A5E63]" : "text-[#1CA39E]"
-                }`}
-              >
-                <StyledBrandText
-                  text={resolvedTagline}
-                  config={organization.payslipConfig?.taglineColor}
-                />
-              </span>
+              {showSidebarTagline && (
+                <span
+                  className={`font-samanvay-tagline text-[9px] font-medium uppercase block truncate ${
+                    isLightSidebar ? "text-[#1A5E63]" : "text-[#1CA39E]"
+                  }`}
+                >
+                  <StyledBrandText
+                    text={resolvedTagline}
+                    config={organization.payslipConfig?.taglineColor}
+                  />
+                </span>
+              )}
             </div>
           </div>
           <button
@@ -2357,41 +2405,41 @@ function AppShellContainer({
               <div className="min-w-0">
                 <div
                   className={`font-samanvay-heading font-extrabold text-base leading-tight truncate ${
-                    isDefaultSamanvayIdentity ? "uppercase" : ""
+                    showPrimaryUppercase ? "uppercase" : ""
                   } ${isLightSidebar ? "text-[#181240]" : "text-white"}`}
-                  title={resolvedBrandName}
+                  title={primaryTitleText}
                 >
                   <StyledBrandText
-                    text={brandTitleDisplay}
-                    config={organization.payslipConfig?.brandNameColor}
+                    text={primaryTitleText}
+                    config={primaryTitleColorConfig}
                   />
                 </div>
-                <div
-                  className={`font-samanvay-tagline text-[9px] font-semibold uppercase mt-0.5 truncate ${
-                    isLightSidebar ? "text-[#1A5E63]" : "text-[#1CA39E]"
-                  }`}
-                  title={resolvedTagline}
-                >
-                  <StyledBrandText
-                    text={resolvedTagline}
-                    config={organization.payslipConfig?.taglineColor}
-                  />
-                </div>
-                {!isDefaultSamanvayIdentity &&
-                  resolvedCompanyName.toLowerCase() !==
-                    resolvedBrandName.toLowerCase() && (
-                    <div
-                      className={`text-[10.5px] font-medium mt-0.5 truncate ${
-                        isLightSidebar ? "text-slate-500" : "text-slate-300/80"
-                      }`}
-                      title={resolvedCompanyName}
-                    >
-                      <StyledBrandText
-                        text={resolvedCompanyName}
-                        config={organization.payslipConfig?.companyNameColor}
-                      />
-                    </div>
-                  )}
+                {showSidebarTagline && (
+                  <div
+                    className={`font-samanvay-tagline text-[9px] font-semibold uppercase mt-0.5 truncate ${
+                      isLightSidebar ? "text-[#1A5E63]" : "text-[#1CA39E]"
+                    }`}
+                    title={resolvedTagline}
+                  >
+                    <StyledBrandText
+                      text={resolvedTagline}
+                      config={organization.payslipConfig?.taglineColor}
+                    />
+                  </div>
+                )}
+                {showSecondaryCompanyLine && (
+                  <div
+                    className={`text-[10.5px] font-medium mt-0.5 truncate ${
+                      isLightSidebar ? "text-slate-500" : "text-slate-300/80"
+                    }`}
+                    title={resolvedCompanyName}
+                  >
+                    <StyledBrandText
+                      text={resolvedCompanyName}
+                      config={organization.payslipConfig?.companyNameColor}
+                    />
+                  </div>
+                )}
               </div>
             </div>
 
@@ -2461,23 +2509,6 @@ function AppShellContainer({
                     </span>
                   )}
                 </div>
-                {canManage && (
-                  <Link
-                    href="/settings?tab=organization"
-                    onClick={() => setMobileMenuOpen(false)}
-                    className={`inline-flex items-center gap-1 text-[11px] font-medium px-1 mt-1.5 ${
-                      isLightSidebar
-                        ? "text-indigo-600 hover:text-indigo-800"
-                        : "text-indigo-300 hover:text-indigo-200"
-                    }`}
-                  >
-                    <span>
-                      {currentUser?.role === "ADMIN"
-                        ? "Manage / + New Org"
-                        : "Organization Settings"}
-                    </span>
-                  </Link>
-                )}
               </div>
             )}
 

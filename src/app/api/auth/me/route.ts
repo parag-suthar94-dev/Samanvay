@@ -21,7 +21,10 @@ import {
   getActiveOrganizationContext,
 } from "@/lib/organization-store";
 import { trySendInviteEmail } from "@/lib/email-invite";
-import { getDemoControlState } from "@/lib/demo-control";
+import {
+  getDemoControlState,
+  isDemoRepoOwnerRequest,
+} from "@/lib/demo-control";
 
 export async function GET() {
   await ensureBootstrapped();
@@ -58,9 +61,12 @@ export async function GET() {
 
   const fullAccess = isFullAccessRole(dbUser.role);
   const canManage = canManageAccessSettings(dbUser.role);
-  const demoControl = await getDemoControlState();
+  const [demoControl, isDemoOwner] = await Promise.all([
+    getDemoControlState(),
+    isDemoRepoOwnerRequest(),
+  ]);
 
-  if (!demoControl.enabled && !isSystemAdminRole(dbUser.role)) {
+  if (!demoControl.enabled && !isDemoOwner) {
     return NextResponse.json(
       {
         error: demoControl.pausedMessage,
@@ -69,6 +75,7 @@ export async function GET() {
           enabled: false,
           pausedMessage: demoControl.pausedMessage,
           updatedAt: demoControl.updatedAt,
+          isDemoOwner: false,
         },
       },
       { status: 503 }
@@ -240,6 +247,7 @@ export async function GET() {
       enabled: demoControl.enabled,
       pausedMessage: demoControl.pausedMessage,
       updatedAt: demoControl.updatedAt,
+      isDemoOwner,
     },
     users,
   });

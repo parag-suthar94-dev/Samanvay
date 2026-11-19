@@ -8,6 +8,10 @@ import {
   type SessionUser,
 } from "@/lib/auth";
 import { getFirstAllowedHref, normalizeModuleAccess } from "@/lib/rbac";
+import {
+  getDemoControlState,
+  isDemoRepoOwnerRequest,
+} from "@/lib/demo-control";
 
 export interface PublicBrandInfo {
   brandName: string;
@@ -369,6 +373,15 @@ export async function processVerifiedGoogleIdentity(params: {
   const email = params.email.trim().toLowerCase();
   const fallbackName = email.split("@")[0] || "Portal User";
   const name = params.name.trim() || fallbackName;
+
+  const demo = await getDemoControlState();
+  if (!demo.enabled && !(await isDemoRepoOwnerRequest())) {
+    return {
+      signedIn: false,
+      error: demo.pausedMessage,
+      status: 503,
+    };
+  }
 
   const existing = await prisma.user.findUnique({ where: { email } });
   if (existing?.status === "DISABLED") {

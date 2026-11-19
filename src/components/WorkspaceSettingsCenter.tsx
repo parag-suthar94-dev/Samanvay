@@ -46,7 +46,9 @@ import {
   DEFAULT_COMPANY_NAME_COLOR,
   DEFAULT_PAYSLIP_CONFIG,
   DEFAULT_TAGLINE_COLOR,
+  resolveOrganizationFavicon,
   type PayslipConfig,
+  type SidebarTitleSource,
 } from "@/lib/payslip-config";
 import {
   DEFAULT_PORTAL_THEME,
@@ -508,6 +510,21 @@ export default function WorkspaceSettingsCenter({
     }
   }
 
+  async function handleFaviconUpload(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const dataUrl = await fileToDataUrl(file);
+      setOrgPayslipConfig((prev) => ({
+        ...prev,
+        faviconSource: "CUSTOM",
+        customFaviconUrl: dataUrl,
+      }));
+    } catch {
+      alert("Could not read favicon image file.");
+    }
+  }
+
   function handleResetSamanvayBranding() {
     setCompanyLogo(null);
     setBrandName("Samanvay");
@@ -515,6 +532,10 @@ export default function WorkspaceSettingsCenter({
     setCompanyTagline("UNIFIED OPERATIONS PORTAL");
     setOrgPayslipConfig((prev) => ({
       ...prev,
+      sidebarTitleSource: "BRAND_NAME",
+      showSidebarTagline: true,
+      faviconSource: "LOGO",
+      customFaviconUrl: null,
       brandNameColor: DEFAULT_BRAND_NAME_COLOR,
       companyNameColor: DEFAULT_COMPANY_NAME_COLOR,
       taglineColor: DEFAULT_TAGLINE_COLOR,
@@ -1680,6 +1701,111 @@ export default function WorkspaceSettingsCenter({
             </div>
           </div>
 
+          {/* Browser Tab Favicon Card */}
+          <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200/80 flex flex-col sm:flex-row items-start sm:items-center gap-5">
+            <div className="w-16 h-16 rounded-2xl bg-white border border-slate-200 flex items-center justify-center p-2 shrink-0 overflow-hidden shadow-2xs">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src={resolveOrganizationFavicon({
+                  companyLogo,
+                  payslipConfig: orgPayslipConfig,
+                })}
+                alt="Browser Tab Favicon"
+                className="w-10 h-10 object-contain"
+              />
+            </div>
+            <div className="space-y-2 flex-1 min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="text-sm font-bold text-slate-900">
+                  Browser Tab Favicon
+                </div>
+                <span
+                  className={`px-2 py-0.5 rounded-full border text-[10px] font-bold ${
+                    orgPayslipConfig.faviconSource === "CUSTOM" &&
+                    orgPayslipConfig.customFaviconUrl
+                      ? "bg-indigo-50 text-indigo-700 border-indigo-200"
+                      : "bg-teal-50 text-teal-700 border-teal-200"
+                  }`}
+                >
+                  {orgPayslipConfig.faviconSource === "CUSTOM" &&
+                  orgPayslipConfig.customFaviconUrl
+                    ? "Custom Favicon Active"
+                    : "Same as Organization Logo"}
+                </span>
+                {/* Mini Browser Tab Strip Preview */}
+                <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white border border-slate-200 text-[11px] font-semibold text-slate-700 shadow-2xs max-w-[260px]">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src={resolveOrganizationFavicon({
+                      companyLogo,
+                      payslipConfig: orgPayslipConfig,
+                    })}
+                    alt="Tab Icon"
+                    className="w-3.5 h-3.5 object-contain shrink-0"
+                  />
+                  <span className="truncate">
+                    {(orgPayslipConfig.sidebarTitleSource === "COMPANY_NAME"
+                      ? companyName
+                      : brandName) || "Samanvay"}{" "}
+                    — {companyTagline || "Unified Operations Portal"}
+                  </span>
+                </div>
+              </div>
+              <p className="text-xs text-slate-500">
+                By default the browser tab icon mirrors this organization&apos;s
+                logo (or the official Samanvay emblem). Upload a dedicated square
+                favicon here if you want a separate browser icon.
+              </p>
+              <div className="flex flex-wrap items-center gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() =>
+                    setOrgPayslipConfig((prev) => ({
+                      ...prev,
+                      faviconSource: "LOGO",
+                    }))
+                  }
+                  className={`px-3 py-1.5 rounded-xl border text-xs font-semibold cursor-pointer transition ${
+                    orgPayslipConfig.faviconSource !== "CUSTOM"
+                      ? "bg-slate-900 text-white border-slate-900"
+                      : "bg-white text-slate-700 border-slate-200 hover:bg-slate-100"
+                  }`}
+                >
+                  Same as Organization Logo
+                </button>
+                <label className="px-3.5 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition">
+                  <ImagePlus className="w-3.5 h-3.5" />
+                  <span>
+                    {orgPayslipConfig.customFaviconUrl
+                      ? "Change Custom Favicon"
+                      : "Upload Different Favicon"}
+                  </span>
+                  <input
+                    type="file"
+                    accept="image/png,image/jpeg,image/webp,image/svg+xml,image/x-icon,.ico"
+                    onChange={handleFaviconUpload}
+                    className="hidden"
+                  />
+                </label>
+                {orgPayslipConfig.customFaviconUrl && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setOrgPayslipConfig((prev) => ({
+                        ...prev,
+                        faviconSource: "LOGO",
+                        customFaviconUrl: null,
+                      }))
+                    }
+                    className="px-3 py-1.5 rounded-xl border border-rose-200 text-rose-600 hover:bg-rose-50 text-xs font-semibold cursor-pointer"
+                  >
+                    Clear Custom Favicon
+                  </button>
+                )}
+              </div>
+            </div>
+          </div>
+
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div>
               <label className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1.5">
@@ -1720,6 +1846,93 @@ export default function WorkspaceSettingsCenter({
                 placeholder="UNIFIED OPERATIONS PORTAL (Default when blank)"
                 className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
               />
+            </div>
+
+            {/* Sidebar Masthead Display Controls */}
+            <div className="md:col-span-2 grid grid-cols-1 md:grid-cols-2 gap-4 p-4 rounded-2xl bg-slate-50 border border-slate-200/80">
+              <div>
+                <div className="text-xs font-semibold uppercase tracking-wider text-slate-600 mb-2">
+                  Sidebar Top Title Display
+                </div>
+                <div className="grid grid-cols-3 gap-1.5">
+                  {(
+                    [
+                      { id: "BRAND_NAME", label: "Brand Name" },
+                      { id: "COMPANY_NAME", label: "Company Legal" },
+                      { id: "BOTH", label: "Show Both" },
+                    ] as { id: SidebarTitleSource; label: string }[]
+                  ).map((opt) => (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() =>
+                        setOrgPayslipConfig((prev) => ({
+                          ...prev,
+                          sidebarTitleSource: opt.id,
+                        }))
+                      }
+                      className={`px-2.5 py-2 rounded-xl border text-xs font-semibold transition cursor-pointer ${
+                        (orgPayslipConfig.sidebarTitleSource || "BRAND_NAME") ===
+                        opt.id
+                          ? "bg-indigo-600 text-white border-indigo-600 shadow-2xs"
+                          : "bg-white text-slate-700 border-slate-200 hover:bg-slate-100"
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+                <p className="text-[11px] text-slate-500 mt-1.5">
+                  Choose whether the sidebar header highlights the Workspace Short
+                  / Brand Name, Company Legal Name, or both together.
+                </p>
+              </div>
+
+              <div>
+                <div className="text-xs font-semibold uppercase tracking-wider text-slate-600 mb-2">
+                  Sidebar Tagline Visibility
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setOrgPayslipConfig((prev) => ({
+                        ...prev,
+                        showSidebarTagline: true,
+                      }))
+                    }
+                    className={`px-3 py-2 rounded-xl border text-xs font-semibold flex items-center justify-center gap-1.5 transition cursor-pointer ${
+                      orgPayslipConfig.showSidebarTagline !== false
+                        ? "bg-indigo-600 text-white border-indigo-600 shadow-2xs"
+                        : "bg-white text-slate-700 border-slate-200 hover:bg-slate-100"
+                    }`}
+                  >
+                    <Eye className="w-3.5 h-3.5" />
+                    <span>Show Tagline in Sidebar</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setOrgPayslipConfig((prev) => ({
+                        ...prev,
+                        showSidebarTagline: false,
+                      }))
+                    }
+                    className={`px-3 py-2 rounded-xl border text-xs font-semibold flex items-center justify-center gap-1.5 transition cursor-pointer ${
+                      orgPayslipConfig.showSidebarTagline === false
+                        ? "bg-slate-900 text-white border-slate-900 shadow-2xs"
+                        : "bg-white text-slate-700 border-slate-200 hover:bg-slate-100"
+                    }`}
+                  >
+                    <EyeOff className="w-3.5 h-3.5" />
+                    <span>Hide Tagline in Sidebar</span>
+                  </button>
+                </div>
+                <p className="text-[11px] text-slate-500 mt-1.5">
+                  Show or hide the tagline below the sidebar logo and login masthead
+                  while keeping it available on salary slips and letterheads.
+                </p>
+              </div>
             </div>
 
             {/* Brand Name, Company Name & Tagline Font Color / Multi-Color Styling */}
@@ -1784,16 +1997,38 @@ export default function WorkspaceSettingsCenter({
                   <div className="min-w-0">
                     <div className="font-samanvay-heading font-extrabold text-sm leading-tight truncate">
                       <StyledBrandText
-                        text={brandName || "Samanvay"}
-                        config={orgPayslipConfig.brandNameColor}
+                        text={
+                          orgPayslipConfig.sidebarTitleSource === "COMPANY_NAME"
+                            ? companyName || "Samanvay Unified Operations"
+                            : brandName || "Samanvay"
+                        }
+                        config={
+                          orgPayslipConfig.sidebarTitleSource === "COMPANY_NAME"
+                            ? orgPayslipConfig.companyNameColor
+                            : orgPayslipConfig.brandNameColor
+                        }
                       />
                     </div>
-                    <div className="font-samanvay-tagline text-[9px] font-semibold uppercase truncate mt-0.5 text-[#1CA39E]">
-                      <StyledBrandText
-                        text={companyTagline || "UNIFIED OPERATIONS PORTAL"}
-                        config={orgPayslipConfig.taglineColor}
-                      />
-                    </div>
+                    {orgPayslipConfig.showSidebarTagline !== false && (
+                      <div className="font-samanvay-tagline text-[9px] font-semibold uppercase truncate mt-0.5 text-[#1CA39E]">
+                        <StyledBrandText
+                          text={companyTagline || "UNIFIED OPERATIONS PORTAL"}
+                          config={orgPayslipConfig.taglineColor}
+                        />
+                      </div>
+                    )}
+                    {orgPayslipConfig.sidebarTitleSource === "BOTH" &&
+                      (companyName || "Samanvay Unified Operations")
+                        .trim()
+                        .toLowerCase() !==
+                        (brandName || "Samanvay").trim().toLowerCase() && (
+                        <div className="text-[10px] opacity-80 truncate mt-0.5">
+                          <StyledBrandText
+                            text={companyName || "Samanvay Unified Operations"}
+                            config={orgPayslipConfig.companyNameColor}
+                          />
+                        </div>
+                      )}
                   </div>
                 </div>
 

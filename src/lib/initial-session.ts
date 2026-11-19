@@ -19,7 +19,10 @@ import type {
   ApprovalNotificationItem,
   SessionSnapshot,
 } from "@/components/AppShell";
-import { getDemoControlState } from "@/lib/demo-control";
+import {
+  getDemoControlState,
+  isDemoRepoOwnerRequest,
+} from "@/lib/demo-control";
 
 /**
  * Server-side preloader for the authenticated workspace session, RBAC maps,
@@ -60,8 +63,11 @@ export async function getInitialSessionSnapshot(): Promise<SessionSnapshot | nul
       return null;
     }
 
-    const demoControl = await getDemoControlState();
-    if (!demoControl.enabled && !isSystemAdminRole(dbUser.role)) {
+    const [demoControl, isDemoOwner] = await Promise.all([
+      getDemoControlState(),
+      isDemoRepoOwnerRequest(),
+    ]);
+    if (!demoControl.enabled && !isDemoOwner) {
       return null;
     }
 
@@ -220,6 +226,7 @@ export async function getInitialSessionSnapshot(): Promise<SessionSnapshot | nul
       organizations: orgCtx.organizations,
       activeOrganizationId: orgCtx.activeOrganizationId,
       demoEnabled: demoControl.enabled,
+      isDemoOwner,
     };
   } catch {
     return null;

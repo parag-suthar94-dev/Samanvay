@@ -1,28 +1,37 @@
-import bcrypt from "bcryptjs";
+import crypto from "crypto";
+import { SignJWT, jwtVerify } from "jose";
+import { cookies } from "next/headers";
 import { prisma } from "@/lib/prisma";
-import { getSessionUser } from "@/lib/auth";
-import { isSystemAdminRole } from "@/lib/rbac";
 
 const DEMO_CONTROL_MODULE = "SYSTEM";
 const DEMO_CONTROL_CATEGORY = "DEMO_ACCESS_CONTROL";
 const DEMO_CONTROL_TITLE = "Live Demo Access Control";
 const CACHE_TTL_MS = 2000;
 
+export const DEMO_OWNER_COOKIE = "samanvay_demo_owner";
+export const DEMO_OWNER_OAUTH_STATE_COOKIE = "samanvay_demo_gh_state";
+const DEFAULT_GITHUB_OWNER_LOGIN = "parag-suthar94-dev";
+
 export const DEFAULT_DEMO_PAUSED_MESSAGE =
-  "This live demo is currently paused by the administrator. Please check back when demo access is turned ON.";
+  "This live demo is currently paused by the owner. Please check back when demo access is turned ON.";
 
 export interface DemoControlState {
   enabled: boolean;
   pausedMessage: string;
-  hasCustomPin: boolean;
   updatedBy: string;
   updatedAt: string;
+}
+
+export interface DemoOwnerSession {
+  githubLogin: string;
+  githubId: string;
+  name: string;
+  avatarUrl: string | null;
 }
 
 interface StoredDemoControlMeta {
   enabled?: boolean;
   pausedMessage?: string;
-  pinHash?: string | null;
   updatedBy?: string;
   updatedAt?: string;
 }
@@ -31,9 +40,57 @@ const globalForDemoControl = globalThis as unknown as {
   __opspulseDemoControlCache?: {
     expiresAt: number;
     state: DemoControlState;
-    pinHash: string | null;
   };
 };
+
+function getJwtSecretKey() {
+  const secret =
+    process.env.JWT_SECRET ||
+    "stock-attendance-super-secret-jwt-key-change-in-production-2026";
+  return new TextEncoder().encode(secret);
+}
+
+export function getAllowedGithubOwners(): string[] {
+  const raw =
+    process.env.DEMO_OWNER_GITHUB_LOGIN || DEFAULT_GITHUB_OWNER_LOGIN;
+  const list = raw
+    .split(",")
+    .map((s) => s.trim().replace(/^@/, "").toLowerCase())
+    .filter(Boolean);
+  return list.length > 0 ? list : [DEFAULT_GITHUB_OWNER_LOGIN];
+}
+
+export function getPrimaryGithubOwner(): string {
+  const raw =
+    process.env.DEMO_OWNER_GITHUB_LOGIN || DEFAULT_GITHUB_OWNER_LOGIN;
+  const first = raw
+    .split(",")
+    .map((s) => s.trim().replace(/^@/, ""))
+    .find(Boolean);
+  return first || DEFAULT_GITHUB_OWNER_LOGIN;
+}
+
+export function getGithubOAuthConfig(): {
+  configured: boolean;
+  clientId: string;
+  clientSecret: string;
+} {
+  const clientId = (
+    process.env.GITHUB_OAUTH_CLIENT_ID ||
+    process.env.GITHUB_CLIENT_ID ||
+    ""
+  ).trim();
+  const clientSecret = (
+    process.env.GITHUB_OAUTH_CLIENT_SECRET ||
+    process.env.GITHUB_CLIENT_SECRET ||
+    ""
+  ).trim();
+  return {
+    configured: Boolean(clientId && clientSecret),
+    clientId,
+    clientSecret,
+  };
+}
 
 export function clearDemoControlCache() {
   globalForDemoControl.__opspulseDemoControlCache = undefined;
@@ -54,7 +111,6 @@ function parseMeta(raw?: string | null): StoredDemoControlMeta {
 async function loadRawDemoRecord(): Promise<{
   recordId: string | null;
   state: DemoControlState;
-  pinHash: string | null;
 }> {
   const rec = await prisma.hrRecord.findFirst({
     where: {
@@ -68,15 +124,13 @@ async function loadRawDemoRecord(): Promise<{
     const defaultState: DemoControlState = {
       enabled: true,
       pausedMessage: DEFAULT_DEMO_PAUSED_MESSAGE,
-      hasCustomPin: Boolean(process.env.DEMO_CONTROL_PIN?.trim()),
-      updatedBy: "System Default",
+      updatedBy: `@${getPrimaryGithubOwner()}`,
       updatedAt: new Date(0).toISOString(),
     };
-    return { recordId: null, state: defaultState, pinHash: null };
+    return { recordId: null, state: defaultState };
   }
 
   const meta = parseMeta(rec.metaJson);
-  const pinHash = typeof meta.pinHash === "string" && meta.pinHash ? meta.pinHash : null;
   const enabled =
     typeof meta.enabled === "boolean"
       ? meta.enabled
@@ -85,12 +139,11 @@ async function loadRawDemoRecord(): Promise<{
     enabled,
     pausedMessage:
       String(meta.pausedMessage || "").trim() || DEFAULT_DEMO_PAUSED_MESSAGE,
-    hasCustomPin: Boolean(pinHash || process.env.DEMO_CONTROL_PIN?.trim()),
-    updatedBy: String(meta.updatedBy || "Administrator"),
+    updatedBy: String(meta.updatedBy || `@${getPrimaryGithubOwner()}`),
     updatedAt:
       String(meta.updatedAt || "") || rec.updatedAt.toISOString(),
   };
-  return { recordId: rec.id, state, pinHash };
+  return { recordId: rec.id, state };
 }
 
 export async function getDemoControlState(): Promise<DemoControlState> {
@@ -104,80 +157,192 @@ export async function getDemoControlState(): Promise<DemoControlState> {
     globalForDemoControl.__opspulseDemoControlCache = {
       expiresAt: Date.now() + CACHE_TTL_MS,
       state: loaded.state,
-      pinHash: loaded.pinHash,
     };
     return loaded.state;
   } catch {
     return {
       enabled: true,
       pausedMessage: DEFAULT_DEMO_PAUSED_MESSAGE,
-      hasCustomPin: Boolean(process.env.DEMO_CONTROL_PIN?.trim()),
       updatedBy: "Fallback",
       updatedAt: new Date().toISOString(),
     };
   }
 }
 
-export async function verifyDemoControlAccess(input: {
-  pin?: string;
-  email?: string;
-  password?: string;
-}): Promise<{
-  authorized: boolean;
-  actorName: string;
-  adminUserId?: string;
-}> {
-  // 1. Existing logged-in ADMIN session
-  const session = await getSessionUser();
-  if (session && isSystemAdminRole(session.role)) {
+export async function signDemoOwnerToken(
+  owner: DemoOwnerSession
+): Promise<string> {
+  return await new SignJWT({
+    purpose: "DEMO_REPO_OWNER",
+    githubLogin: owner.githubLogin,
+    githubId: owner.githubId,
+    name: owner.name,
+    avatarUrl: owner.avatarUrl ?? null,
+  })
+    .setProtectedHeader({ alg: "HS256" })
+    .setIssuedAt()
+    .setExpirationTime("30d")
+    .sign(getJwtSecretKey());
+}
+
+export async function verifyDemoOwnerToken(
+  token: string
+): Promise<DemoOwnerSession | null> {
+  try {
+    const { payload } = await jwtVerify(token, getJwtSecretKey());
+    if (payload.purpose !== "DEMO_REPO_OWNER") return null;
+    const githubLogin = String(payload.githubLogin || "").trim();
+    if (!githubLogin) return null;
+    const allowed = getAllowedGithubOwners();
+    if (!allowed.includes(githubLogin.toLowerCase())) {
+      return null;
+    }
     return {
-      authorized: true,
-      actorName: session.name || session.email,
-      adminUserId: session.id,
+      githubLogin,
+      githubId: String(payload.githubId || ""),
+      name: String(payload.name || githubLogin),
+      avatarUrl: payload.avatarUrl ? String(payload.avatarUrl) : null,
+    };
+  } catch {
+    return null;
+  }
+}
+
+export async function signGithubOAuthState(): Promise<string> {
+  return await new SignJWT({
+    purpose: "GITHUB_DEMO_OWNER_OAUTH",
+    nonce: crypto.randomBytes(12).toString("hex"),
+  })
+    .setProtectedHeader({ alg: "HS256" })
+    .setIssuedAt()
+    .setExpirationTime("10m")
+    .sign(getJwtSecretKey());
+}
+
+export async function verifyGithubOAuthState(token: string): Promise<boolean> {
+  try {
+    const { payload } = await jwtVerify(token, getJwtSecretKey());
+    return payload.purpose === "GITHUB_DEMO_OWNER_OAUTH";
+  } catch {
+    return false;
+  }
+}
+
+export async function getDemoOwnerSession(): Promise<DemoOwnerSession | null> {
+  try {
+    const cookieStore = await cookies();
+    const raw = cookieStore.get(DEMO_OWNER_COOKIE)?.value;
+    if (!raw) return null;
+    return await verifyDemoOwnerToken(raw);
+  } catch {
+    return null;
+  }
+}
+
+export async function isDemoRepoOwnerRequest(): Promise<boolean> {
+  const owner = await getDemoOwnerSession();
+  return Boolean(owner);
+}
+
+export async function verifyGithubAccessTokenWithApi(
+  accessToken: string
+): Promise<
+  | { ok: true; owner: DemoOwnerSession }
+  | { ok: false; error: string; status: number }
+> {
+  const cleanToken = accessToken.trim();
+  if (!cleanToken) {
+    return {
+      ok: false,
+      error: "GitHub access token is required.",
+      status: 400,
     };
   }
 
-  // 2. PIN check (env var DEMO_CONTROL_PIN or stored bcrypt pinHash)
-  const cleanPin = String(input.pin || "").trim();
-  if (cleanPin) {
-    const envPin = (process.env.DEMO_CONTROL_PIN || "").trim();
-    if (envPin && cleanPin === envPin) {
-      return { authorized: true, actorName: "Quick PIN Unlock" };
-    }
-    const { pinHash } = await loadRawDemoRecord();
-    if (pinHash && (await bcrypt.compare(cleanPin, pinHash))) {
-      return { authorized: true, actorName: "Quick PIN Unlock" };
-    }
-  }
+  try {
+    const userRes = await fetch("https://api.github.com/user", {
+      headers: {
+        Authorization: `Bearer ${cleanToken}`,
+        Accept: "application/vnd.github+json",
+        "User-Agent": "Samanvay-Operations-Portal",
+        "X-GitHub-Api-Version": "2022-11-28",
+      },
+      cache: "no-store",
+    });
 
-  // 3. Admin Email + Password check
-  const cleanEmail = String(input.email || "").trim().toLowerCase();
-  const cleanPass = String(input.password || "");
-  if (cleanEmail && cleanPass) {
-    const user = await prisma.user.findUnique({ where: { email: cleanEmail } });
-    if (
-      user &&
-      user.status === "ACTIVE" &&
-      isSystemAdminRole(user.role) &&
-      user.passwordHash &&
-      (await bcrypt.compare(cleanPass, user.passwordHash))
-    ) {
+    if (!userRes.ok) {
       return {
-        authorized: true,
-        actorName: user.name || user.email,
-        adminUserId: user.id,
+        ok: false,
+        error:
+          userRes.status === 401
+            ? "Invalid or expired GitHub token. Please check your token and try again."
+            : `GitHub verification failed (HTTP ${userRes.status}).`,
+        status: 401,
       };
     }
-  }
 
-  return { authorized: false, actorName: "" };
+    const profile = (await userRes.json()) as {
+      id?: number | string;
+      login?: string;
+      name?: string;
+      avatar_url?: string;
+    };
+
+    const login = String(profile.login || "").trim();
+    if (!login) {
+      return {
+        ok: false,
+        error: "Could not read GitHub username from verified account.",
+        status: 401,
+      };
+    }
+
+    const allowed = getAllowedGithubOwners();
+    if (!allowed.includes(login.toLowerCase())) {
+      return {
+        ok: false,
+        error: `Access denied: signed in as "@${login}", but Demo Control is restricted exclusively to GitHub repository owner "@${getPrimaryGithubOwner()}".`,
+        status: 403,
+      };
+    }
+
+    return {
+      ok: true,
+      owner: {
+        githubLogin: login,
+        githubId: String(profile.id || ""),
+        name: String(profile.name || login),
+        avatarUrl: profile.avatar_url ? String(profile.avatar_url) : null,
+      },
+    };
+  } catch {
+    return {
+      ok: false,
+      error: "Unable to reach GitHub API to verify owner identity.",
+      status: 502,
+    };
+  }
+}
+
+export async function verifyDemoControlAccess(): Promise<{
+  authorized: boolean;
+  actorName: string;
+  owner: DemoOwnerSession | null;
+}> {
+  const owner = await getDemoOwnerSession();
+  if (owner) {
+    return {
+      authorized: true,
+      actorName: `@${owner.githubLogin}`,
+      owner,
+    };
+  }
+  return { authorized: false, actorName: "", owner: null };
 }
 
 export async function updateDemoControlState(params: {
   enabled?: boolean;
   pausedMessage?: string;
-  newPin?: string;
-  clearPin?: boolean;
   updatedBy: string;
 }): Promise<DemoControlState> {
   const existing = await prisma.hrRecord.findFirst({
@@ -202,23 +367,11 @@ export async function updateDemoControlState(params: {
       : String(existingMeta.pausedMessage || "").trim() ||
         DEFAULT_DEMO_PAUSED_MESSAGE;
 
-  let nextPinHash: string | null =
-    typeof existingMeta.pinHash === "string" && existingMeta.pinHash
-      ? existingMeta.pinHash
-      : null;
-
-  if (params.clearPin) {
-    nextPinHash = null;
-  } else if (params.newPin && params.newPin.trim().length >= 4) {
-    nextPinHash = await bcrypt.hash(params.newPin.trim(), 10);
-  }
-
   const nowIso = new Date().toISOString();
   const nextMeta: StoredDemoControlMeta = {
     enabled: nextEnabled,
     pausedMessage: nextPausedMessage,
-    pinHash: nextPinHash,
-    updatedBy: params.updatedBy || "Administrator",
+    updatedBy: params.updatedBy || `@${getPrimaryGithubOwner()}`,
     updatedAt: nowIso,
   };
 

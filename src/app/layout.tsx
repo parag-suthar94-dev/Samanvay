@@ -3,6 +3,8 @@ import type React from "react";
 import { Inter, Montserrat, Plus_Jakarta_Sans } from "next/font/google";
 import { PersistentWorkspaceShell } from "@/components/AppShell";
 import { getInitialSessionSnapshot } from "@/lib/initial-session";
+import { getActiveOrganizationContext } from "@/lib/organization-store";
+import { ensureBootstrapped } from "@/lib/prisma";
 import { buildPortalThemeCssVars } from "@/lib/portal-theme";
 import "./globals.css";
 
@@ -27,11 +29,43 @@ const inter = Inter({
   display: "swap",
 });
 
-export const metadata: Metadata = {
-  title: "Samanvay — Unified Operations Portal",
-  description:
-    "Samanvay Unified Operations Portal — Stock, HR, Attendance, Leaves, Payroll, Loans, Invoices & Document Vault",
-};
+export async function generateMetadata(): Promise<Metadata> {
+  try {
+    await ensureBootstrapped();
+    const orgCtx = await getActiveOrganizationContext();
+    const org = orgCtx.activeOrganization;
+    const titleSource = org.payslipConfig?.sidebarTitleSource || "BRAND_NAME";
+    const orgLabel =
+      titleSource === "COMPANY_NAME"
+        ? org.companyName?.trim() || "Samanvay Unified Operations"
+        : org.brandName?.trim() || "Samanvay";
+    const tagline =
+      org.companyTagline?.trim() || "Unified Operations Portal";
+    const faviconUrl = `/api/favicon?org=${encodeURIComponent(org.id)}`;
+
+    return {
+      title: `${orgLabel} — ${tagline}`,
+      description:
+        "Samanvay Unified Operations Portal — Stock, HR, Attendance, Leaves, Payroll, Loans, Invoices & Document Vault",
+      icons: {
+        icon: faviconUrl,
+        shortcut: faviconUrl,
+        apple: faviconUrl,
+      },
+    };
+  } catch {
+    return {
+      title: "Samanvay — Unified Operations Portal",
+      description:
+        "Samanvay Unified Operations Portal — Stock, HR, Attendance, Leaves, Payroll, Loans, Invoices & Document Vault",
+      icons: {
+        icon: "/api/favicon",
+        shortcut: "/api/favicon",
+        apple: "/api/favicon",
+      },
+    };
+  }
+}
 
 export default async function RootLayout({
   children,

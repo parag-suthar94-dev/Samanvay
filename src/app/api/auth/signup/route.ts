@@ -7,12 +7,23 @@ import {
   resolveAutoLinkAndRoleForSignup,
   sendSignupVerificationEmail,
 } from "@/lib/auth-emails";
+import {
+  getDemoControlState,
+  isDemoRepoOwnerRequest,
+} from "@/lib/demo-control";
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 export async function POST(req: NextRequest) {
   try {
     await ensureBootstrapped();
+    const demo = await getDemoControlState();
+    if (!demo.enabled && !(await isDemoRepoOwnerRequest())) {
+      return NextResponse.json(
+        { error: demo.pausedMessage, demoPaused: true },
+        { status: 503 }
+      );
+    }
     const body = await req.json();
     const name = String(body.name || "").trim();
     const email = String(body.email || "").trim().toLowerCase();

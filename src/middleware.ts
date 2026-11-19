@@ -17,6 +17,7 @@ export async function middleware(req: NextRequest) {
   if (
     pathname.startsWith("/_next") ||
     pathname.startsWith("/favicon") ||
+    pathname === "/api/favicon" ||
     pathname.startsWith("/brand/") ||
     pathname.startsWith("/icon") ||
     pathname === "/login" ||
@@ -24,7 +25,7 @@ export async function middleware(req: NextRequest) {
     pathname === "/accept-invite" ||
     pathname === "/verify-email" ||
     pathname === "/reset-password" ||
-    pathname === "/api/demo-control" ||
+    pathname.startsWith("/api/demo-control") ||
     pathname === "/api/auth/login" ||
     pathname === "/api/auth/signup" ||
     pathname === "/api/auth/verify-email" ||

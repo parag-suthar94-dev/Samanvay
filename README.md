@@ -33,10 +33,11 @@
 
 Samanvay is built to run 100% in the cloud via **GitHub -> Vercel** so you can open and demo it from **any phone, tablet, or laptop** without running a local development server:
 
-- **1-Tap Software Toggle (`/demo-control`)**:
-  - Signed-in Administrators see a **`Demo: ON` / `Demo: OFF`** status pill in the top header bar, or you can open `/demo-control` directly from any mobile device (protected by Admin session or an optional **Mobile Quick-Toggle PIN**).
+- **GitHub Repo Owner 1-Tap Switch (`/demo-control`)**:
+  - Demo ON/OFF controls are **restricted exclusively to the GitHub repository owner (`@parag-suthar94-dev`)** across any phone, tablet, or desktop browser. Public demo logins (including `admin@office.com`) do **not** see the `Demo: ON` header button and cannot toggle `/demo-control`.
+  - Unlock `/demo-control` on any device via **1-click GitHub OAuth Sign-In** (`Sign in with GitHub`) or **GitHub Personal Access Token verification** (`read:user`), which sets an encrypted 30-day HTTP-only cookie (`samanvay_demo_owner`) and reveals the `Demo: ON` / `Demo: OFF` header toggle for that browser/device.
   - **When `Demo: ON`**: All demo accounts (`Admin`, `Manager`, `Employee`, `Accountant`) and invited users can sign in normally.
-  - **When `Demo: OFF`**: Non-admin logins (`employee@office.com`, `manager@office.com`, `account@office.com`, etc.) and API sessions are cleanly paused with your customizable visitor notice on `/login`, while `ADMIN` remains able to sign in and re-enable the demo in one tap.
+  - **When `Demo: OFF`**: All public & demo accounts (`admin@office.com`, `employee@office.com`, `manager@office.com`, `account@office.com`, etc.) are paused at `/login` with your customizable notice, while any browser verified as the GitHub repository owner remains unlocked.
 - **Hard Cloud Pause (Vercel Dashboard)**:
   - Open your Vercel project on any browser -> **Project Settings -> General -> Pause Project** to completely take the deployment offline, and **Unpause Project** whenever needed.
 - **Zero-Config Snapshot Hydration**:
@@ -50,7 +51,7 @@ All four role-based accounts below are pre-seeded in `prisma/seed.ts` and `prism
 
 | Role | Email | Password | Access Scope & Capabilities |
 | :--- | :--- | :--- | :--- |
-| **Office Admin** | `admin@office.com` | `admin123` | Full workspace control across all organizations, user invites, role RBAC matrix, org branding & theme studio, loan sanction/disbursement, approvals inbox, and **Demo ON/OFF Remote** (`/demo-control`). |
+| **Office Admin** | `admin@office.com` | `admin123` | Full ERP workspace control across all organizations, user invites, role RBAC matrix, org branding & theme studio, loan sanction/disbursement, and approvals inbox. |
 | **Operations Manager** | `manager@office.com` | `manager123` | Operational management across Employees, Attendance & Leave approvals, Payroll & Loan proposals/EMI penalties, Stock In/Out, Assets, Recruitment, and change approval reviews. |
 | **Employee (`Aarav Mehta`)** | `employee@office.com` | `emp123` | Self-service profile, My Attendances, My Leave Requests, Salary Slips, submitting Employee Loan requests + **Approve & E-Sign Sanction Letters**, live loan repayment schedule, and Employee Document & NDA Vault. |
 | **Accountant / External Biller** | `account@office.com` | `account123` | Focused financial workspace for **Raise Invoice** (`InvoiceGenerator`, client billing) and viewing **Organization Policies**. |
@@ -83,8 +84,9 @@ Samanvay uses an adaptive **per-organization branding resolver** across `AppShel
      - **Vibrant Teal (`Attendance`)**: `#1CA39E` · **Cerulean Blue (`HR / Primary`)**: `#2573B8`
      - **Royal Cobalt (`Payroll`)**: `#3A53B4` · **Violet-Indigo (`Stock`)**: `#38286E`
      - **Ice Gray-White Canvas**: `#F4F7FA`
-2. **Dynamic Custom Organization Branding & Multi-Color Font Customizer**:
-   - When an organization configures a custom logo, **Workspace Short / Brand Name**, **Company Legal Name**, **Organization Tagline**, or **Portal Theme**, switching to that organization dynamically updates the Sidebar Masthead, Mobile Header, Topbar Pill, Login Screen, Salary Slips, Invoices, and A4 Letterheads.
+2. **Dynamic Custom Organization Branding, Favicon & Font Customizer**:
+   - When an organization configures a custom logo, **Browser Tab Favicon** (defaults to the org logo automatically or supports a dedicated custom upload), **Workspace Short / Brand Name**, **Company Legal Name**, **Organization Tagline**, or **Portal Theme**, switching organizations dynamically updates the browser favicon, Sidebar Masthead, Mobile Header, Topbar Pill, Login Screen, Salary Slips, Invoices, and A4 Letterheads.
+   - Configurable **Sidebar Masthead Options** let each organization choose whether the sidebar top title shows **Workspace Short / Brand Name**, **Company Legal Name**, or **Show Both**, plus whether to **Show or Hide the Tagline** in the sidebar.
    - Supports independent multi-color styling (`Default`, `1 Color`, `By Word` [Split / Alternate / Click Each Word], `By Length (%)`, and `Linear Gradient`) for:
      - **Workspace Short / Brand Name Font Color** (`brandNameColor`)
      - **Company Name Font Color** (`companyNameColor`)
@@ -126,17 +128,17 @@ Samanvay uses an adaptive **per-organization branding resolver** across `AppShel
 ![Smart Document & Letterhead Studio](./docs/screenshots/08-documents-letterhead-vault.png)
 *14 dynamic HR/Legal/Loan letter templates with automatic gender/pronoun inflection, multi-page A4 print/PDF preview, dual signatures & rubber stamps, and interactive Employee Vault E-Sign.*
 
-### 9. Organization Profile & Brand Name Font Color Customizer (`/settings?tab=organization`)
+### 9. Organization Profile, Favicon, Sidebar Title & Font Color Studio (`/settings?tab=organization`)
 ![Organization & Brand Name Font Color Settings](./docs/screenshots/09-org-branding-customization.png)
-*Customize Organization Logo (with Samanvay default fallback), Workspace Short / Brand Name Font Color, Company Name Font Color, Tagline Font Color, 12 one-click Portal Themes, Date/Time formats, and live Sidebar + Letterhead previews.*
+*Customize Organization Logo & Browser Tab Favicon (with Samanvay default fallback), Sidebar Top Title (`Brand Name` / `Company Legal Name` / `Both`), Sidebar Tagline Show/Hide toggle, Workspace Short / Brand Name Font Color, Company Name Font Color, Tagline Font Color, 12 Portal Themes, and live previews.*
 
 ### 10. Dynamic Multi-Organization Branding Switch (Live Custom Org)
 ![Dynamic Custom Organization Branding](./docs/screenshots/10-custom-org-branding-switch.png)
-*Switching organizations in 1 click dynamically transforms the Sidebar Masthead logo, multi-color `BrandText`, tagline, legal subtitle, topbar org pill, and portal theme (`Sibyll Software` shown live alongside `Samanvay`).*
+*Switching organizations in 1 click dynamically transforms the browser tab favicon, Sidebar Masthead logo, multi-color `BrandText`, tagline, legal subtitle, topbar org pill, and portal theme (`Sibyll Software` shown live alongside `Samanvay`).*
 
-### 11. Mobile & Desktop 1-Tap Demo ON/OFF Remote (`/demo-control`)
+### 11. GitHub Owner-Only Demo ON/OFF Remote (`/demo-control`)
 ![Demo ON/OFF Remote Control](./docs/screenshots/11-demo-on-off-remote.png)
-*Instant web remote accessible from any device to pause or resume demo visitor logins with a customizable notice and Quick-Toggle PIN.*
+*Repo-owner-only mobile & desktop remote (`/demo-control`) protected by GitHub owner verification (`@parag-suthar94-dev` via GitHub OAuth or Token) to pause or resume all demo access from any device.*
 
 ---
 

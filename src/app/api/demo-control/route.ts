@@ -1,86 +1,64 @@
 import { NextRequest, NextResponse } from "next/server";
 import { ensureBootstrapped } from "@/lib/prisma";
-import { getSessionUser } from "@/lib/auth";
-import { isSystemAdminRole } from "@/lib/rbac";
-import {
-  finalizeUserLoginSession,
-  setAuthSessionCookie,
-} from "@/lib/auth-emails";
 import {
   getDemoControlState,
+  getDemoOwnerSession,
+  getGithubOAuthConfig,
+  getPrimaryGithubOwner,
   updateDemoControlState,
   verifyDemoControlAccess,
 } from "@/lib/demo-control";
 
 export async function GET() {
   await ensureBootstrapped();
-  const [state, session] = await Promise.all([
+  const [state, owner] = await Promise.all([
     getDemoControlState(),
-    getSessionUser().catch(() => null),
+    getDemoOwnerSession(),
   ]);
-  const isAdminSession = Boolean(session && isSystemAdminRole(session.role));
 
   return NextResponse.json({
     ...state,
-    isAdminSession,
+    isOwnerAuthenticated: Boolean(owner),
+    owner,
+    expectedOwnerLogin: getPrimaryGithubOwner(),
+    githubOAuthConfigured: getGithubOAuthConfig().configured,
   });
 }
 
 export async function POST(req: NextRequest) {
   await ensureBootstrapped();
   try {
-    const body = await req.json();
-    const auth = await verifyDemoControlAccess({
-      pin: body.pin,
-      email: body.email,
-      password: body.password,
-    });
-
-    if (!auth.authorized) {
+    const auth = await verifyDemoControlAccess();
+    if (!auth.authorized || !auth.owner) {
       return NextResponse.json(
         {
-          error:
-            "Unauthorized. Sign in as Admin or enter valid Admin credentials / Demo PIN.",
+          error: `Unauthorized. Only GitHub repository owner (@${getPrimaryGithubOwner()}) can control Demo ON/OFF.`,
         },
         { status: 401 }
       );
     }
 
-    if (
-      body.newPin !== undefined &&
-      !body.clearPin &&
-      String(body.newPin).trim().length > 0 &&
-      String(body.newPin).trim().length < 4
-    ) {
-      return NextResponse.json(
-        { error: "Quick Demo PIN must be at least 4 characters." },
-        { status: 400 }
-      );
-    }
+    const body = (await req.json()) as {
+      enabled?: boolean;
+      pausedMessage?: string;
+    };
 
     const updated = await updateDemoControlState({
       enabled:
         typeof body.enabled === "boolean" ? body.enabled : undefined,
       pausedMessage:
-        body.pausedMessage !== undefined ? String(body.pausedMessage) : undefined,
-      newPin: body.newPin !== undefined ? String(body.newPin) : undefined,
-      clearPin: Boolean(body.clearPin),
+        body.pausedMessage !== undefined
+          ? String(body.pausedMessage)
+          : undefined,
       updatedBy: auth.actorName,
     });
 
-    const res = NextResponse.json({
+    return NextResponse.json({
       ok: true,
       state: updated,
-      isAdminSession: Boolean(auth.adminUserId),
+      isOwnerAuthenticated: true,
+      owner: auth.owner,
     });
-
-    // If Admin unlocked directly with email + password, also set session cookie
-    if (body.email && body.password && auth.adminUserId) {
-      const session = await finalizeUserLoginSession(auth.adminUserId);
-      setAuthSessionCookie(res, session.token);
-    }
-
-    return res;
   } catch (err) {
     console.error("Demo control error:", err);
     return NextResponse.json(

@@ -1,46 +1,82 @@
 "use client";
 
-import React, { useCallback, useEffect, useState } from "react";
+import React, { Suspense, useCallback, useEffect, useState } from "react";
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import {
   AlertTriangle,
   ArrowLeft,
   CheckCircle2,
   Cloud,
+  Github,
   KeyRound,
   Lock,
+  LogOut,
   Power,
   RefreshCw,
   ShieldCheck,
-  Smartphone,
-  Unlock,
 } from "lucide-react";
+
+interface DemoOwnerInfo {
+  githubLogin: string;
+  githubId: string;
+  name: string;
+  avatarUrl: string | null;
+}
 
 interface DemoControlStatePayload {
   enabled: boolean;
   pausedMessage: string;
-  hasCustomPin: boolean;
   updatedBy: string;
   updatedAt: string;
-  isAdminSession: boolean;
+  isOwnerAuthenticated: boolean;
+  owner: DemoOwnerInfo | null;
+  expectedOwnerLogin: string;
+  githubOAuthConfigured: boolean;
 }
 
-export default function DemoControlPage() {
+function DemoControlContent() {
+  const searchParams = useSearchParams();
   const [state, setState] = useState<DemoControlStatePayload | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
 
-  const [authMode, setAuthMode] = useState<"PIN" | "ADMIN">("ADMIN");
-  const [pin, setPin] = useState("");
-  const [email, setEmail] = useState("");
-  const [password, setPassword] = useState("");
+  const [githubTokenInput, setGithubTokenInput] = useState("");
+  const [verifyingToken, setVerifyingToken] = useState(false);
+  const [showTokenBox, setShowTokenBox] = useState(false);
 
   const [pausedMessageDraft, setPausedMessageDraft] = useState("");
-  const [newPinDraft, setNewPinDraft] = useState("");
   const [notice, setNotice] = useState<{
     type: "success" | "error";
     text: string;
   } | null>(null);
+  const [callbackUrl, setCallbackUrl] = useState(
+    "https://<your-vercel-domain>/api/demo-control/github/callback"
+  );
+
+  useEffect(() => {
+    if (typeof window !== "undefined") {
+      setCallbackUrl(
+        `${window.location.origin}/api/demo-control/github/callback`
+      );
+    }
+  }, []);
+
+  useEffect(() => {
+    const err = searchParams.get("error");
+    const unlocked = searchParams.get("unlocked");
+    const ghSetup = searchParams.get("ghSetup");
+    if (err) {
+      setNotice({ type: "error", text: err });
+    } else if (unlocked === "1") {
+      setNotice({
+        type: "success",
+        text: "GitHub Repository Owner verified! You can control Live Demo access from this device.",
+      });
+    } else if (ghSetup === "1") {
+      setShowTokenBox(true);
+    }
+  }, [searchParams]);
 
   const loadState = useCallback(async () => {
     setLoading(true);
@@ -50,8 +86,8 @@ export default function DemoControlPage() {
         const data = (await res.json()) as DemoControlStatePayload;
         setState(data);
         setPausedMessageDraft(data.pausedMessage || "");
-        if (data.hasCustomPin && !data.isAdminSession) {
-          setAuthMode("PIN");
+        if (!data.githubOAuthConfigured && !data.isOwnerAuthenticated) {
+          setShowTokenBox(true);
         }
       }
     } catch {
@@ -62,57 +98,121 @@ export default function DemoControlPage() {
   }, []);
 
   useEffect(() => {
-    loadState();
+    void loadState();
   }, [loadState]);
 
-  async function submitUpdate(payload: Record<string, unknown>, successMsg: string) {
+  async function submitUpdate(
+    payload: { enabled?: boolean; pausedMessage?: string },
+    successMsg: string
+  ) {
     setSaving(true);
     setNotice(null);
     try {
-      const body: Record<string, unknown> = { ...payload };
-      if (!state?.isAdminSession) {
-        if (authMode === "PIN" && pin.trim()) {
-          body.pin = pin.trim();
-        } else if (email.trim() && password) {
-          body.email = email.trim().toLowerCase();
-          body.password = password;
-        }
-      }
-
       const res = await fetch("/api/demo-control", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(body),
+        body: JSON.stringify(payload),
       });
       const data = await res.json();
       if (!res.ok) {
         setNotice({
           type: "error",
-          text: data.error || "Authorization failed. Check your Admin login or Demo PIN.",
+          text:
+            data.error ||
+            `Unauthorized. Sign in as GitHub owner (@${
+              state?.expectedOwnerLogin || "parag-suthar94-dev"
+            }).`,
         });
         return;
       }
 
       if (data.state) {
-        setState({
-          ...data.state,
-          isAdminSession: Boolean(state?.isAdminSession || data.isAdminSession),
-        });
+        setState((prev) =>
+          prev
+            ? {
+                ...prev,
+                ...data.state,
+                isOwnerAuthenticated: Boolean(data.isOwnerAuthenticated),
+                owner: data.owner ?? prev.owner,
+              }
+            : null
+        );
         setPausedMessageDraft(data.state.pausedMessage || "");
       }
-      setNewPinDraft("");
       if (typeof window !== "undefined") {
         window.dispatchEvent(new Event("opspulse:session-refresh"));
       }
       setNotice({ type: "success", text: successMsg });
     } catch {
-      setNotice({ type: "error", text: "Network error while updating Demo state." });
+      setNotice({
+        type: "error",
+        text: "Network error while updating Demo state.",
+      });
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function handleVerifyGithubToken(e: React.FormEvent) {
+    e.preventDefault();
+    if (!githubTokenInput.trim()) return;
+    setVerifyingToken(true);
+    setNotice(null);
+    try {
+      const res = await fetch("/api/demo-control/github/token", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ token: githubTokenInput.trim() }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setNotice({
+          type: "error",
+          text: data.error || "GitHub token verification failed.",
+        });
+        return;
+      }
+      setGithubTokenInput("");
+      await loadState();
+      if (typeof window !== "undefined") {
+        window.dispatchEvent(new Event("opspulse:session-refresh"));
+      }
+      setNotice({
+        type: "success",
+        text: `Verified GitHub repository owner @${
+          data.owner?.githubLogin || expectedOwner
+        } on this device!`,
+      });
+    } catch {
+      setNotice({
+        type: "error",
+        text: "Network error verifying GitHub token.",
+      });
+    } finally {
+      setVerifyingToken(false);
+    }
+  }
+
+  async function handleOwnerSignOut() {
+    setSaving(true);
+    try {
+      await fetch("/api/demo-control/github/token", { method: "DELETE" });
+      await loadState();
+      if (typeof window !== "undefined") {
+        window.dispatchEvent(new Event("opspulse:session-refresh"));
+      }
+      setNotice({
+        type: "success",
+        text: "Signed out of GitHub Repo Owner session on this browser.",
+      });
     } finally {
       setSaving(false);
     }
   }
 
   const isLive = state?.enabled !== false;
+  const isOwner = Boolean(state?.isOwnerAuthenticated);
+  const expectedOwner = state?.expectedOwnerLogin || "parag-suthar94-dev";
 
   return (
     <div className="min-h-screen bg-gradient-to-br from-[#0F1035] via-[#181240] to-[#38286E] p-4 sm:p-8 flex items-center justify-center">
@@ -121,6 +221,7 @@ export default function DemoControlPage() {
           style={{ backgroundImage: "var(--samanvay-gradient)" }}
           className="h-1.5 w-full"
         />
+
         {/* Header */}
         <div
           className={`px-6 py-5 border-b flex flex-wrap items-center justify-between gap-3 ${
@@ -133,7 +234,7 @@ export default function DemoControlPage() {
             <div className="w-11 h-11 rounded-2xl bg-white border border-slate-200 p-1.5 flex items-center justify-center shadow-xs shrink-0">
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img
-                src="/brand/samanvay-icon.png"
+                src="/api/favicon"
                 alt="Samanvay"
                 className="max-h-full max-w-full object-contain"
               />
@@ -155,17 +256,20 @@ export default function DemoControlPage() {
                 </span>
               </div>
               <p className="text-xs text-[#4A5568] mt-0.5">
-                Turn Samanvay live demo access ON or OFF from any phone, tablet, or browser.
+                GitHub repository owner remote control — toggle live demo ON or
+                OFF from any device.
               </p>
             </div>
           </div>
 
           <button
             type="button"
-            onClick={loadState}
+            onClick={() => void loadState()}
             className="px-3 py-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 inline-flex items-center gap-1.5 cursor-pointer"
           >
-            <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin" : ""}`} />
+            <RefreshCw
+              className={`w-3.5 h-3.5 ${loading ? "animate-spin" : ""}`}
+            />
             <span>Refresh</span>
           </button>
         </div>
@@ -188,44 +292,47 @@ export default function DemoControlPage() {
               <div>
                 <div className="text-sm font-bold text-slate-900">
                   {isLive
-                    ? "Visitors Can Sign In & Explore Demo"
-                    : "Demo Is Currently Paused for Visitors"}
+                    ? "Live Demo Is Currently ON"
+                    : "Live Demo Is Currently Paused (OFF)"}
                 </div>
                 <p className="text-xs text-slate-600 mt-0.5">
                   {isLive
-                    ? "All non-admin accounts (Manager, Employee, Accountant) can log in normally."
-                    : "Non-admin accounts are blocked at Sign In & API routes with your paused banner. Admin access always stays open."}
+                    ? "Demo accounts and visitor browsing are active. Only the verified GitHub repository owner can pause or resume demo access."
+                    : "All public & demo accounts are paused at Sign In with your custom notice. Owner-authenticated browsers remain unlocked."}
                 </p>
-                {state?.updatedAt && state.updatedAt !== new Date(0).toISOString() && (
-                  <p className="text-[11px] text-slate-500 mt-1">
-                    Last updated by <b>{state.updatedBy}</b> at{" "}
-                    {new Date(state.updatedAt).toLocaleString()}
-                  </p>
-                )}
+                {state?.updatedAt &&
+                  state.updatedAt !== new Date(0).toISOString() && (
+                    <p className="text-[11px] text-slate-500 mt-1">
+                      Last updated by <b>{state.updatedBy}</b> at{" "}
+                      {new Date(state.updatedAt).toLocaleString()}
+                    </p>
+                  )}
               </div>
             </div>
 
-            <button
-              type="button"
-              data-testid="demo-toggle-btn"
-              disabled={loading || saving}
-              onClick={() =>
-                submitUpdate(
-                  { enabled: !isLive },
-                  !isLive
-                    ? "Demo is now LIVE (ON) — visitors can access the portal."
-                    : "Demo is now PAUSED (OFF) — visitor accounts are locked."
-                )
-              }
-              className={`px-5 py-3 rounded-2xl text-sm font-bold text-white shadow-md flex items-center justify-center gap-2 shrink-0 cursor-pointer disabled:opacity-60 transition ${
-                isLive
-                  ? "bg-rose-600 hover:bg-rose-700"
-                  : "bg-emerald-600 hover:bg-emerald-700"
-              }`}
-            >
-              <Power className="w-4 h-4" />
-              <span>{isLive ? "Turn Demo OFF" : "Turn Demo ON"}</span>
-            </button>
+            {isOwner && (
+              <button
+                type="button"
+                data-testid="demo-toggle-btn"
+                disabled={loading || saving}
+                onClick={() =>
+                  submitUpdate(
+                    { enabled: !isLive },
+                    !isLive
+                      ? "Demo is now LIVE (ON) — visitors can access the portal."
+                      : "Demo is now PAUSED (OFF) — all public & demo logins are locked."
+                  )
+                }
+                className={`px-5 py-3 rounded-2xl text-sm font-bold text-white shadow-md flex items-center justify-center gap-2 shrink-0 cursor-pointer disabled:opacity-60 transition ${
+                  isLive
+                    ? "bg-rose-600 hover:bg-rose-700"
+                    : "bg-emerald-600 hover:bg-emerald-700"
+                }`}
+              >
+                <Power className="w-4 h-4" />
+                <span>{isLive ? "Turn Demo OFF" : "Turn Demo ON"}</span>
+              </button>
+            )}
           </div>
 
           {notice && (
@@ -241,178 +348,192 @@ export default function DemoControlPage() {
             </div>
           )}
 
-          {/* Authorization Block (only when not logged in as ADMIN) */}
-          {state?.isAdminSession ? (
-            <div className="rounded-2xl border border-indigo-200 bg-indigo-50/50 px-4 py-3 flex items-center gap-2.5 text-xs text-indigo-900">
-              <ShieldCheck className="w-4 h-4 text-indigo-600 shrink-0" />
-              <span>
-                Unlocked automatically via your signed-in <b>Admin</b> session.
-              </span>
-            </div>
-          ) : (
-            <div className="rounded-2xl border border-slate-200 bg-slate-50/70 p-4 space-y-3">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="text-xs font-bold text-slate-900 flex items-center gap-1.5">
-                  <Lock className="w-3.5 h-3.5 text-indigo-600" />
-                  <span>Owner Verification Required to Toggle or Edit</span>
+          {/* GitHub Repository Owner Gate vs Unlocked Controls */}
+          {isOwner && state?.owner ? (
+            <>
+              <div className="rounded-2xl border border-emerald-200 bg-emerald-50/50 px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs text-emerald-950">
+                <div className="flex items-center gap-3 min-w-0">
+                  {state.owner.avatarUrl ? (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img
+                      src={state.owner.avatarUrl}
+                      alt={state.owner.githubLogin}
+                      className="w-9 h-9 rounded-full border border-emerald-300 shrink-0"
+                    />
+                  ) : (
+                    <div className="w-9 h-9 rounded-full bg-[#181240] text-white flex items-center justify-center shrink-0">
+                      <Github className="w-4 h-4" />
+                    </div>
+                  )}
+                  <div className="min-w-0">
+                    <div className="font-bold flex items-center gap-1.5">
+                      <ShieldCheck className="w-4 h-4 text-emerald-600 shrink-0" />
+                      <span>
+                        Verified GitHub Repo Owner: @{state.owner.githubLogin}
+                      </span>
+                    </div>
+                    <div className="text-[11px] text-emerald-800/80 truncate">
+                      {state.owner.name} • This device is authorized for 30 days
+                      to toggle Demo ON/OFF
+                    </div>
+                  </div>
                 </div>
-                <div className="inline-flex rounded-xl border border-slate-200 bg-white p-0.5 text-[11px] font-semibold">
-                  <button
-                    type="button"
-                    onClick={() => setAuthMode("ADMIN")}
-                    className={`px-2.5 py-1 rounded-lg cursor-pointer ${
-                      authMode === "ADMIN"
-                        ? "bg-indigo-600 text-white"
-                        : "text-slate-600"
-                    }`}
-                  >
-                    Admin Login
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setAuthMode("PIN")}
-                    className={`px-2.5 py-1 rounded-lg cursor-pointer ${
-                      authMode === "PIN"
-                        ? "bg-indigo-600 text-white"
-                        : "text-slate-600"
-                    }`}
-                  >
-                    Quick PIN
-                  </button>
+
+                <button
+                  type="button"
+                  disabled={saving}
+                  onClick={() => void handleOwnerSignOut()}
+                  className="px-3 py-1.5 rounded-xl border border-emerald-300 bg-white hover:bg-rose-50 hover:text-rose-700 hover:border-rose-200 text-emerald-900 font-semibold inline-flex items-center gap-1.5 cursor-pointer transition"
+                >
+                  <LogOut className="w-3.5 h-3.5" />
+                  <span>Lock Device</span>
+                </button>
+              </div>
+
+              {/* Visitor Paused Message Configuration */}
+              <div className="rounded-2xl border border-slate-200 p-4 space-y-2.5">
+                <label className="block text-xs font-bold text-slate-800">
+                  Visitor Paused Message (Shown on Login Screen When Demo OFF)
+                </label>
+                <textarea
+                  rows={3}
+                  data-testid="demo-paused-message"
+                  value={pausedMessageDraft}
+                  onChange={(e) => setPausedMessageDraft(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs resize-none focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                  placeholder="Shown on login page when Demo is OFF..."
+                />
+                <button
+                  type="button"
+                  disabled={saving}
+                  onClick={() =>
+                    submitUpdate(
+                      { pausedMessage: pausedMessageDraft },
+                      "Saved visitor paused message."
+                    )
+                  }
+                  className="px-4 py-2 rounded-xl bg-[#181240] hover:bg-[#0F1035] text-white text-xs font-semibold cursor-pointer disabled:opacity-60"
+                >
+                  Save Paused Message
+                </button>
+              </div>
+            </>
+          ) : (
+            <div className="rounded-2xl border border-slate-200 bg-slate-50/70 p-5 space-y-4">
+              <div className="flex items-start gap-3">
+                <div className="w-10 h-10 rounded-xl bg-[#181240] text-white flex items-center justify-center shrink-0">
+                  <Lock className="w-5 h-5" />
+                </div>
+                <div>
+                  <div className="text-sm font-bold text-slate-900">
+                    GitHub Repository Owner Verification Required
+                  </div>
+                  <p className="text-xs text-slate-600 mt-0.5 leading-relaxed">
+                    Demo access controls are strictly locked to GitHub
+                    repository owner{" "}
+                    <span className="font-mono font-bold text-[#181240]">
+                      @{expectedOwner}
+                    </span>
+                    . Public demo logins (including <code className="font-mono">admin@office.com</code>) cannot open or toggle this panel.
+                  </p>
                 </div>
               </div>
 
-              {authMode === "ADMIN" ? (
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div>
-                    <label className="block text-[11px] font-semibold text-slate-600 mb-1">
-                      Admin Email
-                    </label>
-                    <input
-                      type="email"
-                      data-testid="demo-auth-email"
-                      value={email}
-                      onChange={(e) => setEmail(e.target.value)}
-                      placeholder="admin@office.com"
-                      className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs"
-                    />
+              <div className="flex flex-wrap items-center gap-3">
+                <a
+                  href="/api/demo-control/github"
+                  data-testid="demo-github-oauth-btn"
+                  className="px-4 py-2.5 rounded-xl bg-[#181240] hover:bg-[#0F1035] text-white text-xs font-bold inline-flex items-center gap-2 shadow-sm transition"
+                >
+                  <Github className="w-4 h-4" />
+                  <span>Sign in with GitHub (@{expectedOwner})</span>
+                </a>
+
+                <button
+                  type="button"
+                  onClick={() => setShowTokenBox((v) => !v)}
+                  className="px-3.5 py-2.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-100 text-slate-700 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  <KeyRound className="w-3.5 h-3.5 text-indigo-600" />
+                  <span>
+                    {showTokenBox
+                      ? "Hide GitHub Token Sign-In"
+                      : "Or Verify with GitHub Token"}
+                  </span>
+                </button>
+              </div>
+
+              {showTokenBox && (
+                <form
+                  onSubmit={handleVerifyGithubToken}
+                  className="p-4 rounded-xl bg-white border border-slate-200 space-y-3"
+                >
+                  <div className="text-xs font-bold text-slate-800 flex items-center justify-between gap-2">
+                    <span>
+                      Verify via GitHub Personal Access Token (Works on Any
+                      Device)
+                    </span>
+                    <a
+                      href="https://github.com/settings/tokens/new?scopes=read:user&description=Samanvay-Demo-Remote"
+                      target="_blank"
+                      rel="noreferrer"
+                      className="text-[11px] font-semibold text-indigo-600 hover:underline"
+                    >
+                      Create read:user Token →
+                    </a>
                   </div>
-                  <div>
-                    <label className="block text-[11px] font-semibold text-slate-600 mb-1">
-                      Admin Password
-                    </label>
+                  <p className="text-[11px] text-slate-500">
+                    Paste any GitHub PAT belonging to{" "}
+                    <b>@{expectedOwner}</b>. It is verified once with GitHub
+                    API and never stored — only an encrypted 30-day HTTP-only
+                    browser cookie is issued.
+                  </p>
+                  <div className="flex flex-col sm:flex-row gap-2">
                     <input
                       type="password"
-                      data-testid="demo-auth-password"
-                      value={password}
-                      onChange={(e) => setPassword(e.target.value)}
-                      placeholder="Enter admin password"
-                      className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs"
+                      required
+                      data-testid="demo-github-token-input"
+                      value={githubTokenInput}
+                      onChange={(e) => setGithubTokenInput(e.target.value)}
+                      placeholder="ghp_... or github_pat_..."
+                      className="flex-1 px-3 py-2 rounded-xl border border-slate-200 text-xs font-mono focus:outline-none focus:ring-2 focus:ring-indigo-500"
                     />
+                    <button
+                      type="submit"
+                      disabled={verifyingToken || !githubTokenInput.trim()}
+                      className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white text-xs font-bold cursor-pointer shrink-0"
+                    >
+                      {verifyingToken ? "Verifying..." : "Verify Owner Token"}
+                    </button>
                   </div>
-                </div>
-              ) : (
-                <div>
-                  <label className="block text-[11px] font-semibold text-slate-600 mb-1 flex items-center gap-1">
-                    <KeyRound className="w-3 h-3 text-indigo-600" />
-                    <span>Quick Demo PIN</span>
-                  </label>
-                  <input
-                    type="password"
-                    data-testid="demo-auth-pin"
-                    value={pin}
-                    onChange={(e) => setPin(e.target.value)}
-                    placeholder={
-                      state?.hasCustomPin
-                        ? "Enter your Quick Demo PIN"
-                        : "No custom PIN set yet — unlock via Admin Login first"
-                    }
-                    className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs"
-                  />
-                </div>
+
+                  {!state?.githubOAuthConfigured && (
+                    <div className="pt-2 border-t border-slate-100 text-[11px] text-slate-500 space-y-1">
+                      <div className="font-semibold text-slate-700">
+                        Optional: Enable 1-Click GitHub OAuth Redirect on
+                        Vercel
+                      </div>
+                      <p>
+                        Register a GitHub OAuth App with callback URL{" "}
+                        <code className="bg-slate-100 px-1.5 py-0.5 rounded font-mono text-[10px]">
+                          {callbackUrl}
+                        </code>{" "}
+                        and set{" "}
+                        <code className="bg-slate-100 px-1 rounded font-mono text-[10px]">
+                          GITHUB_OAUTH_CLIENT_ID
+                        </code>{" "}
+                        &amp;{" "}
+                        <code className="bg-slate-100 px-1 rounded font-mono text-[10px]">
+                          GITHUB_OAUTH_CLIENT_SECRET
+                        </code>{" "}
+                        in Vercel env vars.
+                      </p>
+                    </div>
+                  )}
+                </form>
               )}
             </div>
           )}
-
-          {/* Custom Offline Message & Quick PIN Configuration */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div className="rounded-2xl border border-slate-200 p-4 space-y-2.5">
-              <label className="block text-xs font-bold text-slate-800">
-                Visitor Paused Message
-              </label>
-              <textarea
-                rows={3}
-                data-testid="demo-paused-message"
-                value={pausedMessageDraft}
-                onChange={(e) => setPausedMessageDraft(e.target.value)}
-                className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs resize-none"
-                placeholder="Shown on login page when Demo is OFF..."
-              />
-              <button
-                type="button"
-                disabled={saving}
-                onClick={() =>
-                  submitUpdate(
-                    { pausedMessage: pausedMessageDraft },
-                    "Saved visitor paused message."
-                  )
-                }
-                className="px-3.5 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold cursor-pointer disabled:opacity-60"
-              >
-                Save Message
-              </button>
-            </div>
-
-            <div className="rounded-2xl border border-slate-200 p-4 space-y-2.5">
-              <label className="block text-xs font-bold text-slate-800 flex items-center gap-1.5">
-                <Smartphone className="w-3.5 h-3.5 text-indigo-600" />
-                <span>Mobile Quick-Toggle PIN</span>
-              </label>
-              <p className="text-[11px] text-slate-500">
-                {state?.hasCustomPin
-                  ? "Custom Quick PIN is active. Enter a new PIN below to change it."
-                  : "Set a 4+ character PIN to toggle the demo in 1 tap on your phone without typing full Admin email."}
-              </p>
-              <input
-                type="password"
-                value={newPinDraft}
-                onChange={(e) => setNewPinDraft(e.target.value)}
-                placeholder="Enter new 4+ char Quick PIN"
-                className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs"
-              />
-              <div className="flex flex-wrap gap-2">
-                <button
-                  type="button"
-                  disabled={saving || newPinDraft.trim().length < 4}
-                  onClick={() =>
-                    submitUpdate(
-                      { newPin: newPinDraft.trim() },
-                      "Quick Demo PIN updated."
-                    )
-                  }
-                  className="px-3.5 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white text-xs font-semibold inline-flex items-center gap-1 cursor-pointer"
-                >
-                  <Unlock className="w-3 h-3" />
-                  <span>Save Quick PIN</span>
-                </button>
-                {state?.hasCustomPin && (
-                  <button
-                    type="button"
-                    disabled={saving}
-                    onClick={() =>
-                      submitUpdate(
-                        { clearPin: true },
-                        "Custom Quick PIN cleared."
-                      )
-                    }
-                    className="px-3 py-1.5 rounded-xl border border-slate-200 hover:bg-slate-50 text-slate-700 text-xs font-semibold cursor-pointer"
-                  >
-                    Clear PIN
-                  </button>
-                )}
-              </div>
-            </div>
-          </div>
 
           {/* Cloud Server Pause/Resume Info */}
           <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4 text-xs text-slate-600 space-y-1.5">
@@ -421,7 +542,10 @@ export default function DemoControlPage() {
               <span>Hard Cloud Shutdown Option (Vercel Dashboard)</span>
             </div>
             <p>
-              Turning <b>Demo OFF</b> above keeps the web page alive for you (Admin) while blocking all demo/visitor accounts cleanly. If you want to take the entire public domain offline completely, open{" "}
+              Turning <b>Demo OFF</b> above keeps this remote alive for you (
+              <b>@{expectedOwner}</b>) while blocking all public and demo
+              logins. If you want the entire public domain offline completely,
+              open{" "}
               <b>Vercel Dashboard → Project Settings → General → Pause Project</b>{" "}
               from any browser (and <b>Unpause Project</b> when ready).
             </p>
@@ -440,11 +564,25 @@ export default function DemoControlPage() {
               href="/dashboard"
               className="text-indigo-600 hover:text-indigo-700 font-semibold"
             >
-              Open Admin Dashboard →
+              Open Workspace Dashboard →
             </Link>
           </div>
         </div>
       </div>
     </div>
+  );
+}
+
+export default function DemoControlPage() {
+  return (
+    <Suspense
+      fallback={
+        <div className="min-h-screen bg-[#0F1035] flex items-center justify-center text-white text-sm font-semibold">
+          Loading Samanvay Demo Remote...
+        </div>
+      }
+    >
+      <DemoControlContent />
+    </Suspense>
   );
 }

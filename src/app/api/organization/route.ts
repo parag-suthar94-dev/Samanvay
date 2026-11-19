@@ -55,6 +55,10 @@ export async function GET(req: NextRequest) {
       companyLogo: active.companyLogo,
       portalTheme: active.portalTheme,
       payslipConfig: {
+        sidebarTitleSource: active.payslipConfig.sidebarTitleSource,
+        showSidebarTagline: active.payslipConfig.showSidebarTagline,
+        faviconSource: active.payslipConfig.faviconSource,
+        customFaviconUrl: active.payslipConfig.customFaviconUrl,
         brandNameColor: active.payslipConfig.brandNameColor,
         companyNameColor: active.payslipConfig.companyNameColor,
         taglineColor: active.payslipConfig.taglineColor,
@@ -69,6 +73,10 @@ export async function GET(req: NextRequest) {
         companyLogo: o.companyLogo,
         portalTheme: o.portalTheme,
         payslipConfig: {
+          sidebarTitleSource: o.payslipConfig.sidebarTitleSource,
+          showSidebarTagline: o.payslipConfig.showSidebarTagline,
+          faviconSource: o.payslipConfig.faviconSource,
+          customFaviconUrl: o.payslipConfig.customFaviconUrl,
           brandNameColor: o.payslipConfig.brandNameColor,
           companyNameColor: o.payslipConfig.companyNameColor,
           taglineColor: o.payslipConfig.taglineColor,

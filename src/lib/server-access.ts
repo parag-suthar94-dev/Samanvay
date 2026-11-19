@@ -18,7 +18,7 @@ import {
   doesEmployeeBelongToOrg,
   getActiveOrganizationContext,
 } from "@/lib/organization-store";
-import { getDemoControlState } from "@/lib/demo-control";
+import { getDemoControlState, isDemoRepoOwnerRequest } from "@/lib/demo-control";
 
 export interface ServerAccessContext {
   session: SessionUser | null;
@@ -51,11 +51,9 @@ export async function getAccessContext(): Promise<ServerAccessContext | null> {
   }
 
   const role = dbUser.role || session.role || "EMPLOYEE";
-  if (!isSystemAdminRole(role)) {
-    const demo = await getDemoControlState();
-    if (!demo.enabled) {
-      return null;
-    }
+  const demo = await getDemoControlState();
+  if (!demo.enabled && !(await isDemoRepoOwnerRequest())) {
+    return null;
   }
   const full = isFullAccessRole(role);
 
