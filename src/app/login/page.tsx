@@ -1,10 +1,10 @@
 "use client";
 
-import React, { Suspense, useEffect, useMemo, useState } from "react";
+import React, { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { useRouter, useSearchParams } from "next/navigation";
-import { primeWorkspaceSessionFromApi } from "@/components/AppShell";
+import { useSearchParams } from "next/navigation";
 import { StyledBrandText } from "@/components/BrandTextColorEditor";
+import { getFirstAllowedHref } from "@/lib/rbac";
 import {
   resolveOrganizationFavicon,
   syncBrowserFavicon,
@@ -89,8 +89,12 @@ function GoogleLogoSvg() {
 }
 
 function LoginPageContent() {
-  const router = useRouter();
   const searchParams = useSearchParams();
+
+  const loginPassInputRef = useRef<HTMLInputElement | null>(null);
+  const signupEmailInputRef = useRef<HTMLInputElement | null>(null);
+  const signupPassInputRef = useRef<HTMLInputElement | null>(null);
+  const signupConfirmInputRef = useRef<HTMLInputElement | null>(null);
 
   const [mode, setMode] = useState<AuthViewMode>("login");
 
@@ -274,6 +278,26 @@ function LoginPageContent() {
   }, []);
 
   useEffect(() => {
+    if (searchParams.get("paused") || searchParams.get("switch")) return;
+    let active = true;
+    fetch("/api/auth/me", { cache: "no-store", credentials: "same-origin" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (!active || !data?.user?.id) return;
+        const nextHref =
+          getFirstAllowedHref(
+            data.permissions?.moduleAccess,
+            data.user.role
+          ) || "/dashboard";
+        window.location.replace(nextHref);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [searchParams]);
+
+  useEffect(() => {
     const qMode = searchParams.get("mode");
     const qError = searchParams.get("error");
     const qVerifySent = searchParams.get("verifySent");
@@ -352,17 +376,28 @@ function LoginPageContent() {
     }
   }
 
-  async function handleLoginSubmit(e: React.FormEvent) {
-    e.preventDefault();
+  async function handleLoginSubmit(e?: React.FormEvent) {
+    e?.preventDefault();
+    if (loginLoading) return;
     setLoginError("");
     setUnverifiedEmail("");
+
+    const cleanEmail = loginEmail.trim().toLowerCase();
+    if (!cleanEmail || !loginPassword) {
+      setLoginError("Please enter your email address and password.");
+      return;
+    }
+
     setLoginLoading(true);
+    let redirected = false;
     try {
       const res = await fetch("/api/auth/login", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
+        credentials: "same-origin",
+        cache: "no-store",
         body: JSON.stringify({
-          email: loginEmail.trim().toLowerCase(),
+          email: cleanEmail,
           password: loginPassword,
         }),
       });
@@ -379,21 +414,33 @@ function LoginPageContent() {
           setUnverifiedEmail(String(data.email));
         }
       } else {
-        await primeWorkspaceSessionFromApi();
-        router.push(data.redirectTo || "/dashboard");
-        router.refresh();
+        redirected = true;
+        window.location.replace(String(data.redirectTo || "/dashboard"));
       }
     } catch {
       setLoginError("Unable to connect to server.");
     } finally {
-      setLoginLoading(false);
+      if (!redirected) {
+        setLoginLoading(false);
+      }
     }
   }
 
-  async function handleSignupSubmit(e: React.FormEvent) {
-    e.preventDefault();
+  async function handleSignupSubmit(e?: React.FormEvent) {
+    e?.preventDefault();
+    if (signupLoading) return;
     setSignupError("");
 
+    const cleanName = signupName.trim();
+    const cleanEmail = signupEmail.trim().toLowerCase();
+    if (!cleanName) {
+      setSignupError("Please enter your full name.");
+      return;
+    }
+    if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      setSignupError("Please enter a valid email address.");
+      return;
+    }
     if (!signupStrength.minLen || !signupStrength.hasLetterAndNum) {
       setSignupError(
         "Password must be at least 8 characters and include a letter and number."
@@ -410,9 +457,11 @@ function LoginPageContent() {
       const res = await fetch("/api/auth/signup", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
+        credentials: "same-origin",
+        cache: "no-store",
         body: JSON.stringify({
-          name: signupName.trim(),
-          email: signupEmail.trim().toLowerCase(),
+          name: cleanName,
+          email: cleanEmail,
           password: signupPassword,
           confirmPassword: signupConfirmPassword,
         }),
@@ -422,7 +471,7 @@ function LoginPageContent() {
         setSignupError(data.error || "Unable to register account.");
       } else {
         setPendingConfirmation({
-          email: String(data.email || signupEmail.trim().toLowerCase()),
+          email: String(data.email || cleanEmail),
           emailSent: Boolean(data.emailSent),
           message:
             data.message ||
@@ -477,22 +526,30 @@ function LoginPageContent() {
     }
   }
 
-  async function handleForgotSubmit(e: React.FormEvent) {
-    e.preventDefault();
+  async function handleForgotSubmit(e?: React.FormEvent) {
+    e?.preventDefault();
+    if (forgotLoading) return;
     setForgotError("");
+    const cleanEmail = forgotEmail.trim().toLowerCase();
+    if (!cleanEmail) {
+      setForgotError("Please enter your registered email address.");
+      return;
+    }
     setForgotLoading(true);
     try {
       const res = await fetch("/api/auth/forgot-password", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email: forgotEmail.trim().toLowerCase() }),
+        credentials: "same-origin",
+        cache: "no-store",
+        body: JSON.stringify({ email: cleanEmail }),
       });
       const data = await res.json();
       if (!res.ok) {
         setForgotError(data.error || "Could not process password reset.");
       } else {
         setForgotResult({
-          email: forgotEmail.trim().toLowerCase(),
+          email: cleanEmail,
           emailSent: Boolean(data.emailSent),
           message:
             data.message ||
@@ -523,15 +580,18 @@ function LoginPageContent() {
     setGoogleModalMode(targetMode);
   }
 
-  async function handleDevGoogleSubmit(e: React.FormEvent) {
-    e.preventDefault();
-    if (!googleModalMode) return;
+  async function handleDevGoogleSubmit(e?: React.FormEvent) {
+    e?.preventDefault();
+    if (!googleModalMode || simGoogleLoading) return;
     setSimGoogleErr("");
     setSimGoogleLoading(true);
+    let redirected = false;
     try {
       const res = await fetch("/api/auth/google", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
+        credentials: "same-origin",
+        cache: "no-store",
         body: JSON.stringify({
           email: simGoogleEmail.trim().toLowerCase(),
           name: simGoogleName.trim(),
@@ -542,10 +602,9 @@ function LoginPageContent() {
       if (!res.ok) {
         setSimGoogleErr(data.error || "Google authentication failed.");
       } else if (data.signedIn) {
+        redirected = true;
         setGoogleModalMode(null);
-        await primeWorkspaceSessionFromApi();
-        router.push(data.redirectTo || "/dashboard");
-        router.refresh();
+        window.location.replace(String(data.redirectTo || "/dashboard"));
       } else if (data.pendingVerification) {
         setGoogleModalMode(null);
         setMode("signup");
@@ -562,7 +621,9 @@ function LoginPageContent() {
     } catch {
       setSimGoogleErr("Network error while authenticating Gmail account.");
     } finally {
-      setSimGoogleLoading(false);
+      if (!redirected) {
+        setSimGoogleLoading(false);
+      }
     }
   }
 
@@ -808,7 +869,7 @@ function LoginPageContent() {
                 <div className="h-px flex-1 bg-slate-200" />
               </div>
 
-              <form onSubmit={handleLoginSubmit} className="space-y-4">
+              <form noValidate onSubmit={handleLoginSubmit} className="space-y-4">
                 {loginError && (
                   <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-medium space-y-2">
                     <div className="flex items-start gap-2">
@@ -848,6 +909,17 @@ function LoginPageContent() {
                       required
                       value={loginEmail}
                       onChange={(e) => setLoginEmail(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter" && !e.nativeEvent.isComposing) {
+                          e.preventDefault();
+                          if (!loginPassword) {
+                            loginPassInputRef.current?.focus();
+                          } else {
+                            void handleLoginSubmit();
+                          }
+                        }
+                      }}
+                      enterKeyHint="next"
                       placeholder="you@company.com"
                       autoComplete="email"
                       className="w-full pl-10 pr-4 py-2.5 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-transparent"
@@ -871,10 +943,18 @@ function LoginPageContent() {
                   <div className="relative">
                     <Lock className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
                     <input
+                      ref={loginPassInputRef}
                       type={showLoginPass ? "text" : "password"}
                       required
                       value={loginPassword}
                       onChange={(e) => setLoginPassword(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter" && !e.nativeEvent.isComposing) {
+                          e.preventDefault();
+                          void handleLoginSubmit();
+                        }
+                      }}
+                      enterKeyHint="go"
                       placeholder="Enter your password"
                       autoComplete="current-password"
                       className="w-full pl-10 pr-10 py-2.5 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-transparent"
@@ -1059,7 +1139,7 @@ function LoginPageContent() {
                 <div className="h-px flex-1 bg-slate-200" />
               </div>
 
-              <form onSubmit={handleSignupSubmit} className="space-y-3.5">
+              <form noValidate onSubmit={handleSignupSubmit} className="space-y-3.5">
                 {signupError && (
                   <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-medium flex items-start gap-2">
                     <AlertCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
@@ -1078,6 +1158,21 @@ function LoginPageContent() {
                       required
                       value={signupName}
                       onChange={(e) => setSignupName(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter" && !e.nativeEvent.isComposing) {
+                          e.preventDefault();
+                          if (!signupEmail.trim()) {
+                            signupEmailInputRef.current?.focus();
+                          } else if (!signupPassword) {
+                            signupPassInputRef.current?.focus();
+                          } else if (!signupConfirmPassword) {
+                            signupConfirmInputRef.current?.focus();
+                          } else {
+                            void handleSignupSubmit();
+                          }
+                        }
+                      }}
+                      enterKeyHint="next"
                       placeholder="Your full name"
                       autoComplete="name"
                       className="w-full pl-10 pr-4 py-2 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-transparent"
@@ -1092,10 +1187,24 @@ function LoginPageContent() {
                   <div className="relative">
                     <Mail className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
                     <input
+                      ref={signupEmailInputRef}
                       type="email"
                       required
                       value={signupEmail}
                       onChange={(e) => setSignupEmail(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter" && !e.nativeEvent.isComposing) {
+                          e.preventDefault();
+                          if (!signupPassword) {
+                            signupPassInputRef.current?.focus();
+                          } else if (!signupConfirmPassword) {
+                            signupConfirmInputRef.current?.focus();
+                          } else {
+                            void handleSignupSubmit();
+                          }
+                        }
+                      }}
+                      enterKeyHint="next"
                       placeholder="you@gmail.com or you@company.com"
                       autoComplete="email"
                       className="w-full pl-10 pr-4 py-2 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-transparent"
@@ -1110,10 +1219,22 @@ function LoginPageContent() {
                   <div className="relative">
                     <Lock className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
                     <input
+                      ref={signupPassInputRef}
                       type={showSignupPass ? "text" : "password"}
                       required
                       value={signupPassword}
                       onChange={(e) => setSignupPassword(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter" && !e.nativeEvent.isComposing) {
+                          e.preventDefault();
+                          if (!signupConfirmPassword) {
+                            signupConfirmInputRef.current?.focus();
+                          } else {
+                            void handleSignupSubmit();
+                          }
+                        }
+                      }}
+                      enterKeyHint="next"
                       placeholder="Min 8 chars (letter + number)"
                       autoComplete="new-password"
                       className="w-full pl-10 pr-10 py-2 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-transparent"
@@ -1174,10 +1295,18 @@ function LoginPageContent() {
                   <div className="relative">
                     <KeyRound className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
                     <input
+                      ref={signupConfirmInputRef}
                       type={showSignupConfirm ? "text" : "password"}
                       required
                       value={signupConfirmPassword}
                       onChange={(e) => setSignupConfirmPassword(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter" && !e.nativeEvent.isComposing) {
+                          e.preventDefault();
+                          void handleSignupSubmit();
+                        }
+                      }}
+                      enterKeyHint="go"
                       placeholder="Re-enter password"
                       autoComplete="new-password"
                       className="w-full pl-10 pr-10 py-2 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-transparent"
@@ -1293,7 +1422,7 @@ function LoginPageContent() {
                   </button>
                 </div>
               ) : (
-                <form onSubmit={handleForgotSubmit} className="space-y-4">
+                <form noValidate onSubmit={handleForgotSubmit} className="space-y-4">
                   {forgotError && (
                     <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-medium flex items-start gap-2">
                       <AlertCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
@@ -1312,6 +1441,13 @@ function LoginPageContent() {
                         required
                         value={forgotEmail}
                         onChange={(e) => setForgotEmail(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter" && !e.nativeEvent.isComposing) {
+                            e.preventDefault();
+                            void handleForgotSubmit();
+                          }
+                        }}
+                        enterKeyHint="go"
                         placeholder="you@company.com"
                         autoComplete="email"
                         className="w-full pl-10 pr-4 py-2.5 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-transparent"

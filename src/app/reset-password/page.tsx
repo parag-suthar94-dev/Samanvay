@@ -2,8 +2,7 @@
 
 import React, { Suspense, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { useRouter, useSearchParams } from "next/navigation";
-import { primeWorkspaceSessionFromApi } from "@/components/AppShell";
+import { useSearchParams } from "next/navigation";
 import {
   AlertCircle,
   ArrowRight,
@@ -28,7 +27,6 @@ interface ResetTokenInfo {
 }
 
 function ResetPasswordBody() {
-  const router = useRouter();
   const searchParams = useSearchParams();
   const token = searchParams.get("token") || "";
 
@@ -130,11 +128,9 @@ function ResetPasswordBody() {
         setFormErr(data.error || "Could not reset password.");
       } else {
         setDone(true);
-        await primeWorkspaceSessionFromApi();
         window.setTimeout(() => {
-          router.push(data.redirectTo || "/dashboard");
-          router.refresh();
-        }, 1000);
+          window.location.replace(String(data.redirectTo || "/dashboard"));
+        }, 800);
       }
     } catch {
       setFormErr("Network error while updating password.");

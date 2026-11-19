@@ -2,7 +2,7 @@
 
 import React, { Suspense, useEffect, useState } from "react";
 import Link from "next/link";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useSearchParams } from "next/navigation";
 import {
   AlertCircle,
   Boxes,
@@ -33,7 +33,6 @@ interface InviteInfo {
 }
 
 function AcceptInviteForm() {
-  const router = useRouter();
   const searchParams = useSearchParams();
   const token = searchParams.get("token") || "";
 
@@ -109,9 +108,8 @@ function AcceptInviteForm() {
       }
       setActivated(true);
       setTimeout(() => {
-        router.push(data.redirectTo || "/my-profile");
-        router.refresh();
-      }, 900);
+        window.location.replace(String(data.redirectTo || "/my-profile"));
+      }, 800);
     } catch {
       setFormError("Network error while activating account.");
     } finally {

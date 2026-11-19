@@ -2146,9 +2146,12 @@ function AppShellContainer({
   async function handleLogout() {
     cachedSessionSnapshot = null;
     lastSessionFetchAt = 0;
-    await fetch("/api/auth/logout", { method: "POST" });
-    router.push("/login");
-    router.refresh();
+    await fetch("/api/auth/logout", {
+      method: "POST",
+      credentials: "same-origin",
+      cache: "no-store",
+    });
+    window.location.replace("/login");
   }
 
   const canManage = canManageAccessSettings(currentUser?.role);

@@ -174,7 +174,7 @@
 
 | File | Lines | Key Exports |
 |---|---:|---|
-| `src/lib/auth-emails.ts` | 478 | `PublicBrandInfo`, `getPublicBrandInfo`, `sendSignupVerificationEmail`, `sendPasswordResetEmail`, `resolveAutoLinkAndRoleForSignup`, `finalizeUserLoginSession`, `setAuthSessionCookie`, `getGoogleOAuthConfig` |
+| `src/lib/auth-emails.ts` | 479 | `PublicBrandInfo`, `getPublicBrandInfo`, `sendSignupVerificationEmail`, `sendPasswordResetEmail`, `resolveAutoLinkAndRoleForSignup`, `finalizeUserLoginSession`, `setAuthSessionCookie`, `getGoogleOAuthConfig` |
 | `src/lib/auth.ts` | 165 | `AUTH_COOKIE`, `OAUTH_STATE_COOKIE`, `SessionUser`, `signSessionToken`, `verifySessionToken`, `getSessionUser`, `computePasswordFingerprint`, `signEmailVerificationToken` |
 | `src/lib/celebrations.ts` | 276 | `MarkedDayCategory`, `CalendarEventSource`, `MarkedDayRecord`, `UnifiedCalendarEvent`, `MARKED_DAY_CATEGORIES`, `MARKED_DAY_CATEGORY_META`, `normalizeMarkedDayCategory`, `defaultIconForMarkedCategory` |
 | `src/lib/contract-rules.ts` | 186 | `isContractBasedEmployment`, `computeHourlyRate`, `resolveTdsValues`, `resolveEffectiveCompensation` |
@@ -223,7 +223,7 @@
 | Component File | Lines | Primary Exports |
 |---|---:|---|
 | `src/components/A4ScaledPreview.tsx` | 160 | `A4_WIDTH_PX`, `A4_HEIGHT_PX`, `A4ScaledPreview` |
-| `src/components/AppShell.tsx` | 2626 | `ApprovalNotificationItem`, `WorkspaceUser`, `OrganizationInfo`, `resolveClientEmployeeOrganization`, `WorkspaceSessionContextValue`, `SessionSnapshot`, `primeWorkspaceSessionFromApi`, `useWorkspaceSession` |
+| `src/components/AppShell.tsx` | 2629 | `ApprovalNotificationItem`, `WorkspaceUser`, `OrganizationInfo`, `resolveClientEmployeeOrganization`, `WorkspaceSessionContextValue`, `SessionSnapshot`, `primeWorkspaceSessionFromApi`, `useWorkspaceSession` |
 | `src/components/BannerImageOptions.tsx` | 228 | `BannerImageOptions` |
 | `src/components/BrandTextColorEditor.tsx` | 898 | `normalizePercentages`, `computeTextColorSegments`, `StyledBrandText`, `BrandTextColorEditor` |
 | `src/components/CelebrationsCalendarPanel.tsx` | 2266 | `CelebrationsCalendarPanel` |

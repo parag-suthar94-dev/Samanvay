@@ -2,8 +2,7 @@
 
 import React, { Suspense, useEffect, useState } from "react";
 import Link from "next/link";
-import { useRouter, useSearchParams } from "next/navigation";
-import { primeWorkspaceSessionFromApi } from "@/components/AppShell";
+import { useSearchParams } from "next/navigation";
 import {
   AlertCircle,
   ArrowRight,
@@ -28,7 +27,6 @@ interface VerifyState {
 }
 
 function VerifyEmailBody() {
-  const router = useRouter();
   const searchParams = useSearchParams();
   const token = searchParams.get("token") || "";
 
@@ -76,8 +74,7 @@ function VerifyEmailBody() {
           return;
         }
 
-        const nextRedirect = data.redirectTo || "/dashboard";
-        await primeWorkspaceSessionFromApi();
+        const nextRedirect = String(data.redirectTo || "/dashboard");
         if (!active) return;
 
         setState({
@@ -89,9 +86,8 @@ function VerifyEmailBody() {
         });
 
         window.setTimeout(() => {
-          router.push(nextRedirect);
-          router.refresh();
-        }, 1200);
+          window.location.replace(nextRedirect);
+        }, 900);
       } catch {
         if (active) {
           setState({
@@ -106,7 +102,7 @@ function VerifyEmailBody() {
     return () => {
       active = false;
     };
-  }, [token, router]);
+  }, [token]);
 
   return (
     <div className="bg-white rounded-3xl shadow-2xl border border-slate-200/80 p-8 sm:p-10 text-center space-y-5">
@@ -151,8 +147,7 @@ function VerifyEmailBody() {
             <button
               type="button"
               onClick={() => {
-                router.push(state.redirectTo || "/dashboard");
-                router.refresh();
+                window.location.replace(state.redirectTo || "/dashboard");
               }}
               className="px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-semibold inline-flex items-center gap-2 cursor-pointer"
             >
