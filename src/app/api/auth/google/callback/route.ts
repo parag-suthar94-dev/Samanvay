@@ -6,6 +6,7 @@ import {
   processVerifiedGoogleIdentity,
   setAuthSessionCookie,
 } from "@/lib/auth-emails";
+import { resolvePublicOrigin } from "@/lib/public-origin";
 
 function redirectWithClearedState(url: string): NextResponse {
   const res = NextResponse.redirect(url);
@@ -20,7 +21,7 @@ function redirectWithClearedState(url: string): NextResponse {
 
 export async function GET(req: NextRequest) {
   await ensureBootstrapped();
-  const origin = req.nextUrl.origin;
+  const origin = resolvePublicOrigin(req);
 
   const oauthError = req.nextUrl.searchParams.get("error");
   if (oauthError) {

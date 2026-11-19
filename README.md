@@ -10,7 +10,8 @@
     <img src="https://img.shields.io/badge/TypeScript-5.8-2573B8?style=for-the-badge&logo=typescript&logoColor=white" alt="TypeScript 5" />
     <img src="https://img.shields.io/badge/Prisma-6.5-3A53B4?style=for-the-badge&logo=prisma&logoColor=white" alt="Prisma 6.5" />
     <img src="https://img.shields.io/badge/Tailwind_CSS-4.1-38286E?style=for-the-badge&logo=tailwindcss&logoColor=white" alt="Tailwind CSS 4" />
-    <img src="https://img.shields.io/badge/Vercel-Multi--Device_Demo-181240?style=for-the-badge&logo=vercel&logoColor=white" alt="Vercel Cloud Demo" />
+    <img src="https://img.shields.io/badge/Vercel-Demo_Host-181240?style=for-the-badge&logo=vercel&logoColor=white" alt="Vercel Cloud Demo" />
+    <img src="https://img.shields.io/badge/Cloudflare_&_Docker-Portable-F38020?style=for-the-badge&logo=cloudflare&logoColor=white" alt="Cloudflare & Docker Portable" />
   </p>
 </div>
 
@@ -18,7 +19,7 @@
 
 ## Overview
 
-**Samanvay** is a full-stack, multi-organization ERP, HRMS, and Operations Management web portal engineered with **Next.js 15 App Router**, **React 19**, **Prisma ORM**, and **Tailwind CSS 4**. Designed for **cloud-first access on Vercel + Cloud PostgreSQL** with zero local server required, it includes a pre-hydrated **29-model database snapshot**, granular role-based access control (**RBAC**), dynamic per-organization white-label branding with automatic Samanvay defaults, and a **1-Tap Web Demo ON/OFF Remote** (`/demo-control`) accessible from any phone, tablet, or desktop browser.
+**Samanvay** is a full-stack, multi-organization ERP, HRMS, and Operations Management web portal engineered with **Next.js 15 App Router**, **React 19**, **Prisma ORM**, and **Tailwind CSS 4**. Currently hosted on **Vercel + Cloud PostgreSQL for live multi-device demoing**, it is architected to be **100% hosting-agnostic**—ready for production cutover to **Cloudflare** (Workers/Hyperdrive or Containers), **Docker Compose**, **Railway**, **Render**, **Fly.io**, **Coolify**, **AWS**, or any **Linux VPS** with zero vendor lock-in. It includes a pre-hydrated **29-model database snapshot**, granular role-based access control (**RBAC**), dynamic per-organization white-label branding with automatic Samanvay defaults, `/api/health` container readiness checks, and a **1-Tap Web Demo ON/OFF Remote** (`/demo-control`) accessible from any phone, tablet, or desktop browser.
 
 ### Core Modules (Mapped to Samanvay's Four Interwoven Loops)
 
@@ -156,18 +157,26 @@ npm run dev
 
 Open [http://localhost:3000](http://localhost:3000).
 
-### Cloud PostgreSQL Switch (For Vercel Production)
+### Portable Cloud PostgreSQL & Cloudflare / Docker Cutover (Zero Vendor Lock-In)
+
+Vercel hosts the current multi-device demo, while the codebase is fully portable to Cloudflare, Docker, Railway, Render, Fly.io, AWS, or your own VPS:
 
 ```bash
-# Switches prisma/schema.prisma datasource provider to "postgresql" and regenerates Prisma Client
+# 1. Self-hosted / VPS / Docker Compose (PostgreSQL 16 + Samanvay standalone container)
+docker compose up -d --build
+
+# 2. Cloudflare (Hyperdrive / Workers / Containers via wrangler.jsonc + Dockerfile)
+# Set secrets (DATABASE_URL / HYPERDRIVE_URL, JWT_SECRET, NEXT_PUBLIC_APP_URL) & deploy
+
+# 3. Manual PostgreSQL switch for any PaaS (switches schema provider -> postgresql)
 npm run db:use-postgres
 npx prisma db push
 npm run db:snapshot:restore
 ```
 
-> To switch back to local SQLite development at any time: `npm run db:use-sqlite`.
+> To switch back to local SQLite development at any time: `npm run db:use-sqlite`. See [`docs/CLOUD_DEPLOY_AND_GITHUB_SYNC.md`](docs/CLOUD_DEPLOY_AND_GITHUB_SYNC.md) for full Cloudflare, Docker, and multi-host steps.
 
-### Push Local Changes to GitHub (Auto-Deploys Vercel)
+### Push Local Changes to GitHub (Auto-Updates GitHub & Connected Vercel Demo)
 
 ```bash
 # Stage & push code changes cleanly

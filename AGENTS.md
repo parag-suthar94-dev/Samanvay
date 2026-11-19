@@ -15,7 +15,7 @@ Before planning or implementing any change, read the relevant Knowledge Base fil
 | [docs/KNOWLEDGE_BASE.md](docs/KNOWLEDGE_BASE.md) | Review multi-organization workspace rules, 6 RBAC levels, role defaults, approval notification inbox, `/demo-control`, and Samanvay vs. custom organization white-labeling. |
 | [docs/MODULES_AND_WORKFLOWS.md](docs/MODULES_AND_WORKFLOWS.md) | Modify functional behavior for Stock, Invoices, Employees, Attendance & Leaves, Company Calendar, 6-stage Employee Loans + E-Sign Sanction/NOC + auto-adjusting EMI/penalty math, or Document Vault. |
 | [docs/ARCHITECTURE_AND_DATABASE.md](docs/ARCHITECTURE_AND_DATABASE.md) | Work with the 29-model Prisma schema, Edge JWT middleware (`src/middleware.ts`), pooled Cloud Postgres connections (`src/lib/prisma.ts`), or the gzipped demo snapshot engine (`src/lib/demo-snapshot.ts`). |
-| [docs/CLOUD_DEPLOY_AND_GITHUB_SYNC.md](docs/CLOUD_DEPLOY_AND_GITHUB_SYNC.md) | Deploy to Vercel + Cloud Postgres, use the GitHub owner `/demo-control` remote, or sync updates via `npm run github:sync`. |
+| [docs/CLOUD_DEPLOY_AND_GITHUB_SYNC.md](docs/CLOUD_DEPLOY_AND_GITHUB_SYNC.md) | Deploy the current demo on Vercel + Cloud Postgres, move later to Cloudflare / Docker / any PaaS, use the GitHub owner `/demo-control` remote, or sync updates via `npm run github:sync`. |
 
 ---
 
@@ -45,7 +45,8 @@ you **MUST** in the same change:
 3. **GitHub Owner-Only `/demo-control` (`src/lib/demo-control.ts`)**:
    - Never grant `admin@office.com` or generic `ADMIN` users access to `/demo-control` or the `Demo: ON` header pill, and never let them bypass `Demo: OFF`.
    - `/demo-control` access is strictly locked to verified GitHub repository owner(s) listed in `DEMO_OWNER_GITHUB_LOGIN` (default `parag-suthar94-dev`) via the signed `HttpOnly` `samanvay_demo_owner` cookie.
-4. **Prisma Dual-Mode (Local SQLite <-> Cloud PostgreSQL)**:
-   - Keep `scripts/db-snapshot.ts` supporting `use-sqlite` / `use-postgres` and keep `outputFileTracingIncludes` in `next.config.ts` bundling `prisma/demo-snapshot.json.gz` for Vercel.
+4. **Hosting-Agnostic Portability & Prisma Dual-Mode (Local SQLite <-> Cloud PostgreSQL)**:
+   - Keep Samanvay vendor-neutral so it runs identically on Cloudflare (`wrangler.jsonc`, `HYPERDRIVE_URL`), Docker (`Dockerfile`, `docker-compose.yml`), any Node PaaS, and the Vercel demo (`scripts/cloud-build.ts`, `src/lib/public-origin.ts`, `/api/health`).
+   - Keep `scripts/db-snapshot.ts` supporting `use-sqlite` / `use-postgres` and keep `outputFileTracingIncludes` in `next.config.ts` bundling `prisma/demo-snapshot.json.gz`.
 5. **Security & Git Hygiene**:
    - Never commit `.env*`, `.vercel`, `prisma/*.db*`, or GitHub/OAuth tokens. Run `npx tsc --noEmit` after TypeScript edits.

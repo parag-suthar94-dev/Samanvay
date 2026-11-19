@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getGoogleOAuthConfig } from "@/lib/auth-emails";
+import { resolvePublicOrigin } from "@/lib/public-origin";
 
 export async function GET(req: NextRequest) {
   const google = getGoogleOAuthConfig();
@@ -8,6 +9,6 @@ export async function GET(req: NextRequest) {
     emailConfigured: Boolean(process.env.RESEND_API_KEY),
     devGoogleSimulatorAllowed:
       process.env.NODE_ENV !== "production" && !google.configured,
-    googleCallbackUrl: `${req.nextUrl.origin}/api/auth/google/callback`,
+    googleCallbackUrl: `${resolvePublicOrigin(req)}/api/auth/google/callback`,
   });
 }

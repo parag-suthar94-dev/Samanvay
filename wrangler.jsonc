@@ -1,0 +1,22 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "samanvay-portal",
+  "compatibility_date": "2026-03-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "observability": {
+    "enabled": true
+  }
+  // Cloudflare Deployment Options (zero vendor lock-in):
+  //
+  // Option A — Cloudflare Containers (uses included Dockerfile directly, full Node + Prisma support):
+  //   Deploy Dockerfile cleanly or connect Cloudflare Hyperdrive / Managed Postgres.
+  //
+  // Option B — Cloudflare Workers (vinext or @opennextjs/cloudflare):
+  //   1. Connect PostgreSQL via Cloudflare Hyperdrive or Postgres URL:
+  //      npx wrangler secret put DATABASE_URL
+  //      npx wrangler secret put HYPERDRIVE_URL
+  //   2. Set auth secrets:
+  //      npx wrangler secret put JWT_SECRET
+  //      npx wrangler secret put DEMO_OWNER_GITHUB_LOGIN
+  //   3. Build & deploy with vinext / OpenNext for Cloudflare Workers.
+}

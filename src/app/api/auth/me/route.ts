@@ -25,6 +25,7 @@ import {
   getDemoControlState,
   isDemoRepoOwnerRequest,
 } from "@/lib/demo-control";
+import { resolvePublicOrigin } from "@/lib/public-origin";
 
 export async function GET() {
   await ensureBootstrapped();
@@ -400,7 +401,7 @@ export async function POST(req: NextRequest) {
         userId: currentUser.id,
       });
       const targetOrg = orgCtx.activeOrganization;
-      const origin = req.nextUrl.origin;
+      const origin = resolvePublicOrigin(req);
       const inviteUrl = `${origin}/accept-invite?token=${inviteToken}`;
       const emailResult = await trySendInviteEmail({
         recipientName: name,

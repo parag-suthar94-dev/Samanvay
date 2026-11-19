@@ -6,17 +6,19 @@ import {
   processVerifiedGoogleIdentity,
   setAuthSessionCookie,
 } from "@/lib/auth-emails";
+import { resolvePublicOrigin } from "@/lib/public-origin";
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 export async function GET(req: NextRequest) {
+  const origin = resolvePublicOrigin(req);
   const modeParam = req.nextUrl.searchParams.get("mode");
   const mode: "login" | "signup" = modeParam === "signup" ? "signup" : "login";
   const google = getGoogleOAuthConfig();
 
   if (!google.configured) {
     return NextResponse.redirect(
-      `${req.nextUrl.origin}/login?googleSetup=1&mode=${mode}`
+      `${origin}/login?googleSetup=1&mode=${mode}`
     );
   }
 
@@ -25,7 +27,7 @@ export async function GET(req: NextRequest) {
   authUrl.searchParams.set("client_id", google.clientId);
   authUrl.searchParams.set(
     "redirect_uri",
-    `${req.nextUrl.origin}/api/auth/google/callback`
+    `${origin}/api/auth/google/callback`
   );
   authUrl.searchParams.set("response_type", "code");
   authUrl.searchParams.set("scope", "openid email profile");
@@ -45,6 +47,7 @@ export async function GET(req: NextRequest) {
 export async function POST(req: NextRequest) {
   try {
     await ensureBootstrapped();
+    const origin = resolvePublicOrigin(req);
     const google = getGoogleOAuthConfig();
     if (process.env.NODE_ENV === "production" || google.configured) {
       return NextResponse.json(
@@ -73,7 +76,7 @@ export async function POST(req: NextRequest) {
       email,
       name,
       mode,
-      origin: req.nextUrl.origin,
+      origin,
     });
 
     if (result.signedIn) {

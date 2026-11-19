@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { jwtVerify } from "jose";
+import { resolvePublicOrigin } from "@/lib/public-origin";
 
 const AUTH_COOKIE = "stock_att_session";
 
@@ -18,6 +19,7 @@ export async function middleware(req: NextRequest) {
     pathname.startsWith("/_next") ||
     pathname.startsWith("/favicon") ||
     pathname === "/api/favicon" ||
+    pathname === "/api/health" ||
     pathname.startsWith("/brand/") ||
     pathname.startsWith("/icon") ||
     pathname === "/login" ||
@@ -57,7 +59,7 @@ export async function middleware(req: NextRequest) {
     if (pathname.startsWith("/api/")) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
-    const loginUrl = new URL("/login", req.url);
+    const loginUrl = new URL("/login", resolvePublicOrigin(req));
     return NextResponse.redirect(loginUrl);
   }
 

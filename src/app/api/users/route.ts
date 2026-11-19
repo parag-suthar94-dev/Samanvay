@@ -5,6 +5,7 @@ import { prisma, ensureBootstrapped } from "@/lib/prisma";
 import { getSessionUser } from "@/lib/auth";
 import { canManageAccessSettings, isSystemAdminRole } from "@/lib/rbac";
 import { trySendInviteEmail } from "@/lib/email-invite";
+import { resolvePublicOrigin } from "@/lib/public-origin";
 import {
   doesEmployeeBelongToOrg,
   doesUserBelongToOrganizations,
@@ -27,7 +28,7 @@ export async function GET(req: NextRequest) {
     );
   }
 
-  const origin = req.nextUrl.origin;
+  const origin = resolvePublicOrigin(req);
   const [users, employees, roles, policies, callerOrgCtx] = await Promise.all([
     prisma.user.findMany({
       include: {
@@ -338,7 +339,7 @@ export async function POST(req: NextRequest) {
         userId: currentUser.id,
       });
       const mailOrg = matchedAssignOrg || orgCtx.activeOrganization;
-      const origin = req.nextUrl.origin;
+      const origin = resolvePublicOrigin(req);
       const inviteUrl = `${origin}/accept-invite?token=${inviteToken}`;
       const emailResult = await trySendInviteEmail({
         recipientName: name,
@@ -507,7 +508,7 @@ export async function PATCH(req: NextRequest) {
         userId: currentUser.id,
       });
       const mailOrg = orgCtx.activeOrganization;
-      const inviteUrl = `${req.nextUrl.origin}/accept-invite?token=${inviteToken}`;
+      const inviteUrl = `${resolvePublicOrigin(req)}/accept-invite?token=${inviteToken}`;
       const emailResult = await trySendInviteEmail({
         recipientName: updated.name,
         recipientEmail: updated.email,

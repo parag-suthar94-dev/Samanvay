@@ -162,8 +162,14 @@ export async function restoreDatabaseSnapshotIfEmpty(
   const targetPath =
     options?.filePath || path.join(process.cwd(), DEMO_SNAPSHOT_RELATIVE_PATH);
 
-  if (!fs.existsSync(targetPath)) {
-    return { restored: false, reason: "snapshot-file-missing" };
+  let compressed: Buffer;
+  try {
+    if (!fs.existsSync(targetPath)) {
+      return { restored: false, reason: "snapshot-file-missing" };
+    }
+    compressed = fs.readFileSync(targetPath);
+  } catch {
+    return { restored: false, reason: "snapshot-fs-unavailable" };
   }
 
   const existingUsers = await prisma.user.count();
@@ -171,7 +177,6 @@ export async function restoreDatabaseSnapshotIfEmpty(
     return { restored: false, reason: "database-already-populated" };
   }
 
-  const compressed = fs.readFileSync(targetPath);
   const jsonText = zlib.gunzipSync(compressed).toString("utf8");
   const parsed = JSON.parse(jsonText) as DemoSnapshotPayload;
 

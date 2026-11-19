@@ -1,7 +1,16 @@
 import type { NextConfig } from "next";
 
+const isStandalone = process.env.NEXT_OUTPUT_MODE === "standalone";
+const isUnoptimizedImages = Boolean(
+  process.env.CF_PAGES ||
+    process.env.WORKERS_CI ||
+    process.env.NEXT_UNOPTIMIZED_IMAGES === "1"
+);
+
 const nextConfig: NextConfig = {
   reactStrictMode: true,
+  ...(isStandalone ? { output: "standalone" } : {}),
+  ...(isUnoptimizedImages ? { images: { unoptimized: true } } : {}),
   outputFileTracingIncludes: {
     "/**": ["./prisma/demo-snapshot.json.gz"],
   },

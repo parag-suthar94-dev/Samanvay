@@ -23,6 +23,7 @@ import {
   resolveOrgAssignment,
 } from "@/lib/organization-store";
 import { applyEmployeePortalAccessUpdate } from "@/lib/employee-portal-access";
+import { resolvePublicOrigin } from "@/lib/public-origin";
 import {
   computeHourlyRate,
   isContractBasedEmployment,
@@ -831,7 +832,7 @@ export async function POST(req: NextRequest) {
         actingUserId: ctx.userId,
         actingUserName: ctx.userName,
         actingUserEmail: ctx.userEmail,
-        origin: req.nextUrl.origin,
+        origin: resolvePublicOrigin(req),
         input: body.portalAccess,
       });
       if (pRes.error) {

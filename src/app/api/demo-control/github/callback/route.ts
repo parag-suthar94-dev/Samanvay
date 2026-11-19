@@ -7,6 +7,7 @@ import {
   verifyGithubAccessTokenWithApi,
   verifyGithubOAuthState,
 } from "@/lib/demo-control";
+import { resolvePublicOrigin } from "@/lib/public-origin";
 
 function clearOAuthStateRedirect(url: string): NextResponse {
   const res = NextResponse.redirect(url);
@@ -21,7 +22,7 @@ function clearOAuthStateRedirect(url: string): NextResponse {
 }
 
 export async function GET(req: NextRequest) {
-  const origin = req.nextUrl.origin;
+  const origin = resolvePublicOrigin(req);
   const oauthError = req.nextUrl.searchParams.get("error");
   if (oauthError) {
     return clearOAuthStateRedirect(
@@ -66,6 +67,7 @@ export async function GET(req: NextRequest) {
         headers: {
           Accept: "application/json",
           "Content-Type": "application/json",
+          "User-Agent": "Samanvay-Operations-Portal",
         },
         body: JSON.stringify({
           client_id: gh.clientId,

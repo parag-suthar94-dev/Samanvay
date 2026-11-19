@@ -5,6 +5,7 @@ import {
   signPasswordResetToken,
 } from "@/lib/auth";
 import { sendPasswordResetEmail } from "@/lib/auth-emails";
+import { resolvePublicOrigin } from "@/lib/public-origin";
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -39,7 +40,7 @@ export async function POST(req: NextRequest) {
       email: user.email,
       pwdFingerprint,
     });
-    const resetUrl = `${req.nextUrl.origin}/reset-password?token=${encodeURIComponent(
+    const resetUrl = `${resolvePublicOrigin(req)}/reset-password?token=${encodeURIComponent(
       token
     )}`;
 

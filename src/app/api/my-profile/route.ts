@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma, ensureBootstrapped } from "@/lib/prisma";
+import { resolvePublicOrigin } from "@/lib/public-origin";
 import { ensureHrRecordsSeeded } from "@/lib/hr-seed";
 import {
   createChangeApprovalRequest,
@@ -875,7 +876,7 @@ export async function PATCH(req: NextRequest) {
       actingUserId: ctx.userId,
       actingUserName: ctx.userName,
       actingUserEmail: ctx.userEmail,
-      origin: req.nextUrl.origin,
+      origin: resolvePublicOrigin(req),
       input: {
         enablePortalLogin: Boolean(portalUpdates?.enablePortalLogin),
         linkedRole:

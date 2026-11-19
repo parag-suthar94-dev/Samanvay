@@ -4,10 +4,11 @@ import {
   getGithubOAuthConfig,
   signGithubOAuthState,
 } from "@/lib/demo-control";
+import { resolvePublicOrigin } from "@/lib/public-origin";
 
 export async function GET(req: NextRequest) {
   const gh = getGithubOAuthConfig();
-  const origin = req.nextUrl.origin;
+  const origin = resolvePublicOrigin(req);
 
   if (!gh.configured) {
     return NextResponse.redirect(`${origin}/demo-control?ghSetup=1`);

@@ -11,6 +11,7 @@ import {
   getDemoControlState,
   isDemoRepoOwnerRequest,
 } from "@/lib/demo-control";
+import { resolvePublicOrigin } from "@/lib/public-origin";
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -128,7 +129,7 @@ export async function POST(req: NextRequest) {
       email: savedUser.email,
       nonce,
     });
-    const verifyUrl = `${req.nextUrl.origin}/verify-email?token=${encodeURIComponent(
+    const verifyUrl = `${resolvePublicOrigin(req)}/verify-email?token=${encodeURIComponent(
       token
     )}`;
 

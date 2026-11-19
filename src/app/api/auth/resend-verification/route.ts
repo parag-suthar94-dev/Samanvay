@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { prisma, ensureBootstrapped } from "@/lib/prisma";
 import { signEmailVerificationToken } from "@/lib/auth";
 import { sendSignupVerificationEmail } from "@/lib/auth-emails";
+import { resolvePublicOrigin } from "@/lib/public-origin";
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -58,7 +59,7 @@ export async function POST(req: NextRequest) {
       email: user.email,
       nonce,
     });
-    const verifyUrl = `${req.nextUrl.origin}/verify-email?token=${encodeURIComponent(
+    const verifyUrl = `${resolvePublicOrigin(req)}/verify-email?token=${encodeURIComponent(
       token
     )}`;
 

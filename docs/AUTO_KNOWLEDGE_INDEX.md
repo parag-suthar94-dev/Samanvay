@@ -10,7 +10,7 @@
 | Command | Purpose |
 |---|---|
 | `npm run dev` | `next dev` |
-| `npm run build` | `tsx scripts/vercel-build.ts` |
+| `npm run build` | `tsx scripts/cloud-build.ts` |
 | `npm run start` | `next start` |
 | `npm run lint` | `next lint` |
 | `npm run postinstall` | `prisma generate` |
@@ -93,7 +93,7 @@
 
 ---
 
-## 4. API Endpoints (68 Route Handlers)
+## 4. API Endpoints (69 Route Handlers)
 
 | Endpoint | HTTP Methods | File |
 |---|---|---|
@@ -133,6 +133,7 @@
 | `/api/documents/[id]` | GET, POST, PATCH, DELETE | `src/app/api/documents/[id]/route.ts` |
 | `/api/documents` | GET, POST | `src/app/api/documents/route.ts` |
 | `/api/favicon` | GET | `src/app/api/favicon/route.ts` |
+| `/api/health` | GET | `src/app/api/health/route.ts` |
 | `/api/hr-records/[id]` | PATCH, DELETE | `src/app/api/hr-records/[id]/route.ts` |
 | `/api/hr-records` | GET, POST | `src/app/api/hr-records/route.ts` |
 | `/api/invoices/[id]` | GET, PATCH, DELETE | `src/app/api/invoices/[id]/route.ts` |
@@ -168,7 +169,7 @@
 
 ---
 
-## 5. Core Domain & Utility Libraries (40 Files in `src/lib/`)
+## 5. Core Domain & Utility Libraries (41 Files in `src/lib/`)
 
 | File | Lines | Key Exports |
 |---|---:|---|
@@ -180,7 +181,7 @@
 | `src/lib/csv-utils.ts` | 133 | `parseCsvLine`, `splitCsvRecords`, `parseCsvText`, `escapeCsvCell`, `serializeToCsv`, `downloadCsvFile` |
 | `src/lib/datetime-format.ts` | 297 | `DateFormatPattern`, `TimeFormatPattern`, `DEFAULT_DATE_FORMAT`, `DEFAULT_TIME_FORMAT`, `DATE_FORMAT_OPTIONS`, `TIME_FORMAT_OPTIONS`, `normalizeDateFormat`, `normalizeTimeFormat` |
 | `src/lib/demo-control.ts` | 403 | `DEMO_OWNER_COOKIE`, `DEMO_OWNER_OAUTH_STATE_COOKIE`, `DEFAULT_DEMO_PAUSED_MESSAGE`, `DemoControlState`, `DemoOwnerSession`, `getAllowedGithubOwners`, `getPrimaryGithubOwner`, `getGithubOAuthConfig` |
-| `src/lib/demo-snapshot.ts` | 219 | `DEMO_SNAPSHOT_RELATIVE_PATH`, `SNAPSHOT_TIERS`, `ALL_SNAPSHOT_MODELS`, `DemoSnapshotPayload`, `buildDatabaseSnapshot`, `exportDatabaseSnapshotToFile`, `restoreDatabaseSnapshotIfEmpty` |
+| `src/lib/demo-snapshot.ts` | 224 | `DEMO_SNAPSHOT_RELATIVE_PATH`, `SNAPSHOT_TIERS`, `ALL_SNAPSHOT_MODELS`, `DemoSnapshotPayload`, `buildDatabaseSnapshot`, `exportDatabaseSnapshotToFile`, `restoreDatabaseSnapshotIfEmpty` |
 | `src/lib/document-file-importer.ts` | 1249 | `ImportedDocumentResult`, `sanitizeRichHtmlBlock`, `splitTopLevelHtmlBlocks`, `importDocumentToHtmlBlocks` |
 | `src/lib/document-studio.ts` | 3516 | `HeaderMode`, `FooterMode`, `BannerImageFit`, `BannerImageSpan`, `BannerImageAlign`, `BANNER_FIT_OPTIONS`, `BANNER_SPAN_OPTIONS`, `getBannerImageLayout` |
 | `src/lib/email-invite.ts` | 81 | `InviteEmailPayload`, `buildInviteEmailContent`, `trySendInviteEmail` |
@@ -205,7 +206,8 @@
 | `src/lib/pdf-esign-stamper.ts` | 794 | `ESignSlotRect`, `ParsedESignMeta`, `serializeESignMeta`, `parseESignMeta`, `stampESignatureIntoPdfDataUrl` |
 | `src/lib/pdf-export.ts` | 1441 | `ensurePdfFileName`, `triggerBlobDownload`, `encodeJpegPagesToA4Pdf`, `renderLetterheadElementToPdf`, `downloadLetterheadSheetAsPdf`, `downloadVaultDocumentAsPdf` |
 | `src/lib/portal-theme.ts` | 490 | `SidebarThemeStyle`, `PortalCardRadius`, `PortalThemeConfig`, `PortalThemePreset`, `DEFAULT_PORTAL_THEME`, `normalizeHexColor`, `mixHexColors`, `isLightHexColor` |
-| `src/lib/prisma.ts` | 466 | `prisma`, `ensureBootstrapped` |
+| `src/lib/prisma.ts` | 467 | `prisma`, `ensureBootstrapped` |
+| `src/lib/public-origin.ts` | 105 | `resolvePublicOrigin` |
 | `src/lib/rbac.ts` | 1509 | `AccessLevel`, `RoleDataScope`, `ProfileSectionAccess`, `PolicyAccessLevel`, `ModuleAccessMap`, `maxAccessLevel`, `isReadOnlyAccess`, `isAllDataAccess` |
 | `src/lib/rent-payroll.ts` | 398 | `RentItemType`, `RentTdsMode`, `PaidByParty`, `RentDocCategory`, `RentPayrollRowItem`, `RentPayrollSummary`, `round2`, `normalizePaidBy` |
 | `src/lib/rent-pdf-merger.ts` | 343 | `RentPdfMergeSource`, `dataUrlToBuffer`, `mergeRentDocumentsToPdfBuffer` |

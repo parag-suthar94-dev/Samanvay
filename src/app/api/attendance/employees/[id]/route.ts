@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
+import { resolvePublicOrigin } from "@/lib/public-origin";
 import {
   createChangeApprovalRequest,
   getAccessContext,
@@ -478,7 +479,7 @@ export async function PATCH(
         actingUserId: ctx.userId,
         actingUserName: ctx.userName,
         actingUserEmail: ctx.userEmail,
-        origin: req.nextUrl.origin,
+        origin: resolvePublicOrigin(req),
         input: body.portalAccess,
       });
       if (portalRes.error) {
