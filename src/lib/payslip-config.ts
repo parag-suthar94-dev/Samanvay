@@ -137,9 +137,19 @@ export interface TextColorConfig {
   gradientAngle: number;
 }
 
+export const DEFAULT_BRAND_NAME_COLOR: TextColorConfig = {
+  mode: "DEFAULT",
+  colors: ["#181240", "#1CA39E"],
+  wordStrategy: "SPLIT",
+  wordCounts: [1],
+  customWordColorIndices: [],
+  lengthPercentages: [50, 50],
+  gradientAngle: 90,
+};
+
 export const DEFAULT_COMPANY_NAME_COLOR: TextColorConfig = {
   mode: "DEFAULT",
-  colors: ["#0f172a", "#4f46e5"],
+  colors: ["#181240", "#2573B8"],
   wordStrategy: "SPLIT",
   wordCounts: [1],
   customWordColorIndices: [],
@@ -149,7 +159,7 @@ export const DEFAULT_COMPANY_NAME_COLOR: TextColorConfig = {
 
 export const DEFAULT_TAGLINE_COLOR: TextColorConfig = {
   mode: "DEFAULT",
-  colors: ["#4f46e5", "#0d9488"],
+  colors: ["#1CA39E", "#2573B8"],
   wordStrategy: "SPLIT",
   wordCounts: [2],
   customWordColorIndices: [],
@@ -209,6 +219,7 @@ export interface PayslipConfig {
   logoSize: LogoSize;
   taglineSource: PayslipTaglineSource;
   customTagline: string;
+  brandNameColor: TextColorConfig;
   companyNameColor: TextColorConfig;
   taglineColor: TextColorConfig;
   headerStyle: HeaderStyle;
@@ -291,6 +302,7 @@ export const DEFAULT_PAYSLIP_CONFIG: PayslipConfig = {
   logoSize: "MD",
   taglineSource: "ORGANIZATION",
   customTagline: "",
+  brandNameColor: DEFAULT_BRAND_NAME_COLOR,
   companyNameColor: DEFAULT_COMPANY_NAME_COLOR,
   taglineColor: DEFAULT_TAGLINE_COLOR,
   headerStyle: "CLASSIC_SPLIT",
@@ -793,6 +805,10 @@ export function parsePayslipConfig(rawJson?: string | null): PayslipConfig {
       payslipTitle: titleConfig.prefixText,
       titleConfig,
       refConfig,
+      brandNameColor: normalizeTextColorConfig(
+        parsed.brandNameColor,
+        DEFAULT_BRAND_NAME_COLOR
+      ),
       companyNameColor: normalizeTextColorConfig(
         parsed.companyNameColor,
         DEFAULT_COMPANY_NAME_COLOR

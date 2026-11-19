@@ -41,6 +41,7 @@ import {
   DEFAULT_PAYSLIP_CONFIG,
   type PayslipConfig,
 } from "@/lib/payslip-config";
+import { StyledBrandText } from "@/components/BrandTextColorEditor";
 import {
   buildPortalThemeCssVars,
   DEFAULT_PORTAL_THEME,
@@ -466,6 +467,15 @@ function WorkspaceTopBar() {
     activeOrgObj.portalTheme?.primaryColor ||
     organization.portalTheme?.primaryColor ||
     "#4f46e5";
+  const activeBrandColorConfig =
+    activeOrgObj.payslipConfig?.brandNameColor ||
+    organization.payslipConfig?.brandNameColor;
+  const hasOnlyLightBrandColor = Boolean(
+    activeBrandColorConfig &&
+      activeBrandColorConfig.mode !== "DEFAULT" &&
+      activeBrandColorConfig.colors.length > 0 &&
+      activeBrandColorConfig.colors.every((c) => isLightHexColor(c))
+  );
 
   return (
     <div
@@ -490,7 +500,14 @@ function WorkspaceTopBar() {
               data-testid="header-org-pill-label"
               className="text-xs font-semibold text-slate-800 truncate min-w-0"
             >
-              {activeWorkspaceShortName}
+              {hasOnlyLightBrandColor ? (
+                activeWorkspaceShortName
+              ) : (
+                <StyledBrandText
+                  text={activeWorkspaceShortName}
+                  config={activeBrandColorConfig}
+                />
+              )}
             </span>
             {isSwitchingOrg ? (
               <RefreshCw className="w-3 h-3 text-indigo-600 animate-spin shrink-0" />
@@ -535,7 +552,14 @@ function WorkspaceTopBar() {
               data-testid="header-org-pill-label"
               className="text-xs font-semibold text-slate-800 truncate min-w-0"
             >
-              {activeWorkspaceShortName}
+              {hasOnlyLightBrandColor ? (
+                activeWorkspaceShortName
+              ) : (
+                <StyledBrandText
+                  text={activeWorkspaceShortName}
+                  config={activeBrandColorConfig}
+                />
+              )}
             </span>
           </div>
         )}
@@ -2220,6 +2244,21 @@ function AppShellContainer({
     ]
   );
 
+  const resolvedLogo =
+    organization.companyLogo?.trim() || "/brand/samanvay-icon.png";
+  const resolvedBrandName = organization.brandName?.trim() || "Samanvay";
+  const resolvedCompanyName =
+    organization.companyName?.trim() || "Samanvay Unified Operations";
+  const resolvedTagline =
+    organization.companyTagline?.trim() || "UNIFIED OPERATIONS PORTAL";
+  const isDefaultSamanvayIdentity =
+    resolvedBrandName.toLowerCase() === "samanvay" &&
+    (resolvedCompanyName.toLowerCase() === "samanvay unified operations" ||
+      resolvedCompanyName.toLowerCase() === "samanvay");
+  const brandTitleDisplay = isDefaultSamanvayIdentity
+    ? "SAMANVAY"
+    : resolvedBrandName;
+
   return (
     <InsideAppShellContext.Provider value={true}>
       <WorkspaceSessionContext.Provider value={contextValue}>
@@ -2254,23 +2293,31 @@ function AppShellContainer({
             <div className="w-9 h-9 rounded-xl bg-white/95 p-1 flex items-center justify-center shrink-0 shadow-xs">
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img
-                src="/brand/samanvay-icon.png"
-                alt="Samanvay"
+                src={resolvedLogo}
+                alt={resolvedBrandName}
                 className="max-h-full max-w-full object-contain"
               />
             </div>
             <div className="min-w-0">
-              <span className="font-samanvay-heading font-extrabold text-sm uppercase tracking-[0.04em] block leading-tight truncate">
-                SAMANVAY
+              <span
+                className={`font-samanvay-heading font-extrabold text-sm tracking-[0.04em] block leading-tight truncate ${
+                  isDefaultSamanvayIdentity ? "uppercase" : ""
+                } ${isLightSidebar ? "text-[#181240]" : "text-white"}`}
+              >
+                <StyledBrandText
+                  text={brandTitleDisplay}
+                  config={organization.payslipConfig?.brandNameColor}
+                />
               </span>
               <span
                 className={`font-samanvay-tagline text-[9px] font-medium uppercase block truncate ${
                   isLightSidebar ? "text-[#1A5E63]" : "text-[#1CA39E]"
                 }`}
               >
-                {organization.brandName && organization.brandName !== "Samanvay"
-                  ? organization.brandName
-                  : "UNIFIED OPERATIONS PORTAL"}
+                <StyledBrandText
+                  text={resolvedTagline}
+                  config={organization.payslipConfig?.taglineColor}
+                />
               </span>
             </div>
           </div>
@@ -2297,40 +2344,52 @@ function AppShellContainer({
           } lg:flex lg:w-68 lg:shrink-0 flex-col justify-between lg:h-screen lg:sticky lg:top-0 border-r`}
         >
           <div className="p-4 overflow-y-auto flex-1">
-            {/* Official Samanvay Portal Masthead */}
+            {/* Dynamic Organization / Samanvay Default Masthead */}
             <div className="hidden lg:flex items-center gap-3 px-2 pt-1 pb-3">
               <div className="w-10 h-10 rounded-xl bg-white p-1 flex items-center justify-center shadow-md shrink-0">
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img
-                  src="/brand/samanvay-icon.png"
-                  alt="Samanvay Unified Operations Portal"
+                  src={resolvedLogo}
+                  alt={resolvedCompanyName}
                   className="max-h-full max-w-full object-contain"
                 />
               </div>
               <div className="min-w-0">
                 <div
-                  className={`font-samanvay-heading font-extrabold text-base uppercase leading-none truncate ${
-                    isLightSidebar ? "text-[#181240]" : "text-white"
-                  }`}
+                  className={`font-samanvay-heading font-extrabold text-base leading-tight truncate ${
+                    isDefaultSamanvayIdentity ? "uppercase" : ""
+                  } ${isLightSidebar ? "text-[#181240]" : "text-white"}`}
+                  title={resolvedBrandName}
                 >
-                  SAMANVAY
+                  <StyledBrandText
+                    text={brandTitleDisplay}
+                    config={organization.payslipConfig?.brandNameColor}
+                  />
                 </div>
                 <div
-                  className={`font-samanvay-tagline text-[9px] font-semibold uppercase mt-1 truncate ${
+                  className={`font-samanvay-tagline text-[9px] font-semibold uppercase mt-0.5 truncate ${
                     isLightSidebar ? "text-[#1A5E63]" : "text-[#1CA39E]"
                   }`}
+                  title={resolvedTagline}
                 >
-                  UNIFIED OPERATIONS PORTAL
+                  <StyledBrandText
+                    text={resolvedTagline}
+                    config={organization.payslipConfig?.taglineColor}
+                  />
                 </div>
-                {organization.companyName &&
-                  organization.companyName !== "Samanvay Unified Operations" && (
+                {!isDefaultSamanvayIdentity &&
+                  resolvedCompanyName.toLowerCase() !==
+                    resolvedBrandName.toLowerCase() && (
                     <div
                       className={`text-[10.5px] font-medium mt-0.5 truncate ${
-                        isLightSidebar ? "text-slate-500" : "text-slate-300/75"
+                        isLightSidebar ? "text-slate-500" : "text-slate-300/80"
                       }`}
-                      title={organization.companyName}
+                      title={resolvedCompanyName}
                     >
-                      {organization.companyName}
+                      <StyledBrandText
+                        text={resolvedCompanyName}
+                        config={organization.payslipConfig?.companyNameColor}
+                      />
                     </div>
                   )}
               </div>

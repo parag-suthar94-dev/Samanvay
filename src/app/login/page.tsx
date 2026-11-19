@@ -4,6 +4,13 @@ import React, { Suspense, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { primeWorkspaceSessionFromApi } from "@/components/AppShell";
+import { StyledBrandText } from "@/components/BrandTextColorEditor";
+import { type TextColorConfig } from "@/lib/payslip-config";
+import {
+  isLightHexColor,
+  parsePortalThemeConfig,
+  type PortalThemeConfig,
+} from "@/lib/portal-theme";
 import {
   AlertCircle,
   ArrowLeft,
@@ -92,6 +99,16 @@ function LoginPageContent() {
   const [companyLogo, setCompanyLogo] = useState<string | null>(
     "/brand/samanvay-icon.png"
   );
+  const [brandNameColor, setBrandNameColor] =
+    useState<TextColorConfig | null>(null);
+  const [companyNameColor, setCompanyNameColor] =
+    useState<TextColorConfig | null>(null);
+  const [taglineColor, setTaglineColor] = useState<TextColorConfig | null>(
+    null
+  );
+  const [portalTheme, setPortalTheme] = useState<PortalThemeConfig | null>(
+    null
+  );
 
   // Provider configuration
   const [providers, setProviders] = useState<ProvidersState>({
@@ -150,11 +167,33 @@ function LoginPageContent() {
       .then((r) => (r.ok ? r.json() : null))
       .then((data) => {
         if (!data) return;
-        if (data.brandName) setBrandName(data.brandName);
-        if (data.companyName) setCompanyName(data.companyName);
-        if (data.companyTagline !== undefined)
-          setCompanyTagline(data.companyTagline || "");
-        if (data.companyLogo) setCompanyLogo(data.companyLogo);
+        if (typeof data.brandName === "string") {
+          setBrandName(data.brandName.trim() || "Samanvay");
+        }
+        if (typeof data.companyName === "string") {
+          setCompanyName(
+            data.companyName.trim() || "Samanvay Unified Operations"
+          );
+        }
+        if (data.companyTagline !== undefined) {
+          setCompanyTagline(
+            String(data.companyTagline || "").trim() ||
+              "UNIFIED OPERATIONS PORTAL"
+          );
+        }
+        if (data.companyLogo !== undefined) {
+          setCompanyLogo(
+            data.companyLogo ? String(data.companyLogo) : "/brand/samanvay-icon.png"
+          );
+        }
+        if (data.portalTheme) {
+          setPortalTheme(parsePortalThemeConfig(data.portalTheme));
+        }
+        if (data.payslipConfig) {
+          setBrandNameColor(data.payslipConfig.brandNameColor || null);
+          setCompanyNameColor(data.payslipConfig.companyNameColor || null);
+          setTaglineColor(data.payslipConfig.taglineColor || null);
+        }
       })
       .catch(() => {});
 
@@ -479,63 +518,133 @@ function LoginPageContent() {
     }
   }
 
+  const resolvedLogo = companyLogo?.trim() || "/brand/samanvay-icon.png";
+  const resolvedBrandName = brandName.trim() || "Samanvay";
+  const resolvedCompanyName =
+    companyName.trim() || "Samanvay Unified Operations";
+  const resolvedTagline =
+    companyTagline.trim() || "UNIFIED OPERATIONS PORTAL";
+  const isDefaultSamanvay =
+    resolvedBrandName.toLowerCase() === "samanvay" &&
+    (resolvedCompanyName.toLowerCase() === "samanvay unified operations" ||
+      resolvedCompanyName.toLowerCase() === "samanvay");
+  const hasCustomPanelTheme = Boolean(
+    portalTheme && portalTheme.presetId && portalTheme.presetId !== "samanvay"
+  );
+  const isLightBrandPanel = Boolean(
+    hasCustomPanelTheme &&
+      portalTheme?.sidebarBg &&
+      isLightHexColor(portalTheme.sidebarBg)
+  );
+
   return (
-    <div className="min-h-screen bg-[#0F1035] flex items-center justify-center p-4">
+    <div
+      style={
+        hasCustomPanelTheme && portalTheme?.sidebarBg && !isLightBrandPanel
+          ? { backgroundColor: portalTheme.sidebarBg }
+          : undefined
+      }
+      className="min-h-screen bg-[#0F1035] flex items-center justify-center p-4"
+    >
       <div className="w-full max-w-4xl grid grid-cols-1 md:grid-cols-2 bg-white rounded-3xl shadow-2xl overflow-hidden border border-[#E2E8F0]">
         {/* Left Brand Panel */}
-        <div className="relative bg-gradient-to-br from-[#0F1035] via-[#181240] to-[#38286E] text-white p-8 sm:p-10 flex flex-col justify-between overflow-hidden">
+        <div
+          style={
+            hasCustomPanelTheme && portalTheme?.sidebarBg
+              ? {
+                  backgroundColor: portalTheme.sidebarBg,
+                  color: isLightBrandPanel ? "#181240" : "#FFFFFF",
+                }
+              : undefined
+          }
+          className={`relative p-8 sm:p-10 flex flex-col justify-between overflow-hidden ${
+            hasCustomPanelTheme
+              ? ""
+              : "bg-gradient-to-br from-[#0F1035] via-[#181240] to-[#38286E] text-white"
+          }`}
+        >
           <div
-            style={{ backgroundImage: "var(--samanvay-gradient)" }}
+            style={
+              hasCustomPanelTheme && portalTheme?.primaryColor
+                ? { backgroundColor: portalTheme.primaryColor }
+                : { backgroundImage: "var(--samanvay-gradient)" }
+            }
             className="absolute top-0 left-0 right-0 h-1.5"
           />
           <div>
             <div className="flex items-center gap-3.5">
-              <div className="w-12 h-12 rounded-2xl bg-white p-1.5 flex items-center justify-center shadow-lg shrink-0">
+              <div className="w-12 h-12 rounded-2xl bg-white p-1.5 flex items-center justify-center shadow-lg shrink-0 border border-slate-200/40">
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img
-                  src={companyLogo || "/brand/samanvay-icon.png"}
-                  alt="Samanvay"
+                  src={resolvedLogo}
+                  alt={resolvedBrandName}
                   className="max-h-full max-w-full object-contain"
                 />
               </div>
               <div className="min-w-0">
-                <span className="font-samanvay-heading text-2xl font-extrabold uppercase tracking-[0.04em] block leading-none truncate">
-                  SAMANVAY
+                <span
+                  className={`font-samanvay-heading text-2xl font-extrabold tracking-[0.04em] block leading-none truncate ${
+                    isDefaultSamanvay ? "uppercase" : ""
+                  }`}
+                >
+                  <StyledBrandText
+                    text={isDefaultSamanvay ? "SAMANVAY" : resolvedBrandName}
+                    config={brandNameColor}
+                  />
                 </span>
-                <span className="font-samanvay-tagline text-[10px] font-medium uppercase text-[#1CA39E] block mt-1.5 truncate">
-                  UNIFIED OPERATIONS PORTAL
+                <span
+                  className={`font-samanvay-tagline text-[10px] font-medium uppercase block mt-1.5 truncate ${
+                    isLightBrandPanel ? "text-[#1A5E63]" : "text-[#1CA39E]"
+                  }`}
+                >
+                  <StyledBrandText
+                    text={resolvedTagline}
+                    config={taglineColor}
+                  />
                 </span>
               </div>
             </div>
 
-            {companyName && companyName !== "Samanvay Unified Operations" && (
-              <div className="mt-4 inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-white/10 border border-white/15 text-[11px] text-slate-200 max-w-full">
-                <span className="font-semibold truncate">{companyName}</span>
-                {brandName && brandName !== "Samanvay" && (
-                  <span className="text-[#1CA39E] font-medium shrink-0">
-                    • {brandName}
+            {!isDefaultSamanvay &&
+              resolvedCompanyName.toLowerCase() !==
+                resolvedBrandName.toLowerCase() && (
+                <div
+                  className={`mt-4 inline-flex items-center gap-2 px-3 py-1.5 rounded-xl border text-[11px] max-w-full ${
+                    isLightBrandPanel
+                      ? "bg-slate-100 border-slate-200 text-slate-800"
+                      : "bg-white/10 border-white/15 text-slate-200"
+                  }`}
+                >
+                  <span className="font-semibold truncate">
+                    <StyledBrandText
+                      text={resolvedCompanyName}
+                      config={companyNameColor}
+                    />
                   </span>
-                )}
-              </div>
-            )}
+                </div>
+              )}
 
             <h1 className="mt-7 font-samanvay-heading text-2xl sm:text-3xl font-bold leading-tight tracking-tight">
               Unified Stock, HRMS, Payroll &amp; Self-Service Portal
             </h1>
-            <p className="mt-3 text-sm text-slate-300 leading-relaxed">
-              Sign in once with your email or Google account — your Samanvay
-              workspace role, module access, and organization permissions resolve
-              automatically.
+            <p
+              className={`mt-3 text-sm leading-relaxed ${
+                isLightBrandPanel ? "text-slate-600" : "text-slate-300"
+              }`}
+            >
+              Sign in once with your email or Google account — your{" "}
+              {resolvedBrandName} workspace role, module access, and organization
+              permissions resolve automatically.
             </p>
-            {companyTagline &&
-              companyTagline !== "UNIFIED OPERATIONS PORTAL" && (
-                <p className="mt-2 text-[11px] text-[#1CA39E] font-medium tracking-wider uppercase">
-                  {companyTagline}
-                </p>
-              )}
           </div>
 
-          <div className="mt-8 space-y-3 pt-6 border-t border-white/10 text-xs text-slate-300">
+          <div
+            className={`mt-8 space-y-3 pt-6 border-t text-xs ${
+              isLightBrandPanel
+                ? "border-slate-200 text-slate-600"
+                : "border-white/10 text-slate-300"
+            }`}
+          >
             <div className="flex items-center gap-2.5">
               <UserCheck className="w-4 h-4 text-emerald-400 shrink-0" />
               <span>

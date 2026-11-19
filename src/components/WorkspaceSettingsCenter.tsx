@@ -42,7 +42,10 @@ import {
   DEFAULT_TIME_FORMAT,
 } from "@/lib/datetime-format";
 import {
+  DEFAULT_BRAND_NAME_COLOR,
+  DEFAULT_COMPANY_NAME_COLOR,
   DEFAULT_PAYSLIP_CONFIG,
+  DEFAULT_TAGLINE_COLOR,
   type PayslipConfig,
 } from "@/lib/payslip-config";
 import {
@@ -503,6 +506,24 @@ export default function WorkspaceSettingsCenter({
     } catch {
       alert("Could not read logo image file.");
     }
+  }
+
+  function handleResetSamanvayBranding() {
+    setCompanyLogo(null);
+    setBrandName("Samanvay");
+    setCompanyName("Samanvay Unified Operations");
+    setCompanyTagline("UNIFIED OPERATIONS PORTAL");
+    setOrgPayslipConfig((prev) => ({
+      ...prev,
+      brandNameColor: DEFAULT_BRAND_NAME_COLOR,
+      companyNameColor: DEFAULT_COMPANY_NAME_COLOR,
+      taglineColor: DEFAULT_TAGLINE_COLOR,
+    }));
+    setOrgPortalTheme((prev) => ({
+      ...DEFAULT_PORTAL_THEME,
+      dateFormat: prev.dateFormat,
+      timeFormat: prev.timeFormat,
+    }));
   }
 
   function handleStartCreateOrg() {
@@ -1408,15 +1429,12 @@ export default function WorkspaceSettingsCenter({
                   >
                     <div className="flex items-start gap-3">
                       <div className="w-11 h-11 rounded-xl bg-white border border-slate-200 flex items-center justify-center p-1.5 shrink-0 overflow-hidden">
-                        {org.companyLogo ? (
-                          <img
-                            src={org.companyLogo}
-                            alt={org.companyName}
-                            className="max-h-full max-w-full object-contain"
-                          />
-                        ) : (
-                          <Building2 className="w-5 h-5 text-slate-400" />
-                        )}
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img
+                          src={org.companyLogo || "/brand/samanvay-icon.png"}
+                          alt={org.companyName || org.brandName || "Samanvay"}
+                          className="max-h-full max-w-full object-contain"
+                        />
                       </div>
                       <div className="min-w-0 flex-1">
                         <div className="flex flex-wrap items-center gap-1.5">
@@ -1546,14 +1564,23 @@ export default function WorkspaceSettingsCenter({
                   Salary Slips
                 </p>
               </div>
-              <div className="flex items-center gap-3">
-                {selectedOrgId === "__NEW__" && (
+              <div className="flex flex-wrap items-center gap-3">
+                {selectedOrgId === "__NEW__" ? (
                   <button
                     type="button"
                     onClick={() => loadAll(activeOrganizationId)}
                     className="px-3 py-1.5 rounded-xl border border-slate-200 text-xs font-semibold text-slate-600 hover:bg-slate-50 cursor-pointer"
                   >
                     Cancel New Org
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={handleResetSamanvayBranding}
+                    className="px-3 py-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 inline-flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5 text-teal-600" />
+                    <span>Use Samanvay Default Branding</span>
                   </button>
                 )}
                 <Link
@@ -1601,32 +1628,38 @@ export default function WorkspaceSettingsCenter({
 
           {/* Logo Upload Card */}
           <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200/80 flex flex-col sm:flex-row items-start sm:items-center gap-5">
-            <div className="w-24 h-24 rounded-2xl bg-white border border-slate-200 flex items-center justify-center p-2 shrink-0 overflow-hidden shadow-2xs">
-              {companyLogo ? (
-                <img
-                  src={companyLogo}
-                  alt="Company Logo"
-                  className="max-h-full max-w-full object-contain"
-                />
-              ) : (
-                <div className="text-center text-[11px] text-slate-400">
-                  <Building2 className="w-7 h-7 mx-auto mb-1 text-slate-300" />
-                  <span>No Logo</span>
-                </div>
-              )}
+            <div className="w-24 h-24 rounded-2xl bg-white border border-slate-200 flex items-center justify-center p-2 shrink-0 overflow-hidden shadow-2xs relative">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src={companyLogo || "/brand/samanvay-icon.png"}
+                alt={companyLogo ? "Company Logo" : "Samanvay Default Logo"}
+                className="max-h-full max-w-full object-contain"
+              />
             </div>
             <div className="space-y-2 flex-1">
-              <div className="text-sm font-bold text-slate-900">
-                Organization Logo
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="text-sm font-bold text-slate-900">
+                  Organization Logo
+                </div>
+                {(!companyLogo || companyLogo === "/brand/samanvay-icon.png") && (
+                  <span className="px-2 py-0.5 rounded-full bg-teal-50 text-teal-700 border border-teal-200 text-[10px] font-bold">
+                    Using Samanvay Default Logo
+                  </span>
+                )}
               </div>
               <p className="text-xs text-slate-500">
-                Upload a PNG, JPG, SVG, or WebP logo. Transparent PNG/SVG
-                recommended for crisp Salary Slip headers.
+                Upload a custom PNG, JPG, SVG, or WebP logo for this organization.
+                When no custom logo is uploaded, the official Samanvay emblem is
+                displayed automatically across Sidebar, Login &amp; Documents.
               </p>
               <div className="flex flex-wrap items-center gap-2 pt-1">
                 <label className="px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition">
                   <ImagePlus className="w-3.5 h-3.5" />
-                  <span>{companyLogo ? "Change Logo" : "Upload Logo"}</span>
+                  <span>
+                    {companyLogo && companyLogo !== "/brand/samanvay-icon.png"
+                      ? "Change Custom Logo"
+                      : "Upload Custom Logo"}
+                  </span>
                   <input
                     type="file"
                     accept="image/png,image/jpeg,image/webp,image/svg+xml"
@@ -1634,13 +1667,13 @@ export default function WorkspaceSettingsCenter({
                     className="hidden"
                   />
                 </label>
-                {companyLogo && (
+                {companyLogo && companyLogo !== "/brand/samanvay-icon.png" && (
                   <button
                     type="button"
                     onClick={() => setCompanyLogo(null)}
                     className="px-3 py-2 rounded-xl border border-rose-200 text-rose-600 hover:bg-rose-50 text-xs font-semibold cursor-pointer"
                   >
-                    Remove Logo
+                    Remove Custom Logo (Use Samanvay Default)
                   </button>
                 )}
               </div>
@@ -1654,24 +1687,24 @@ export default function WorkspaceSettingsCenter({
               </label>
               <input
                 type="text"
-                required
+                required={selectedOrgId === "__NEW__"}
                 value={brandName}
                 onChange={(e) => setBrandName(e.target.value)}
-                placeholder="e.g. Samanvay"
+                placeholder="Samanvay (Default when blank)"
                 className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-indigo-500"
               />
             </div>
 
             <div>
               <label className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1.5">
-                Company Legal Name *
+                Company Legal Name {selectedOrgId === "__NEW__" ? "*" : ""}
               </label>
               <input
                 type="text"
-                required
+                required={selectedOrgId === "__NEW__"}
                 value={companyName}
                 onChange={(e) => setCompanyName(e.target.value)}
-                placeholder="e.g. Samanvay Unified Operations"
+                placeholder="Samanvay Unified Operations (Default when blank)"
                 className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-indigo-500"
               />
             </div>
@@ -1684,16 +1717,27 @@ export default function WorkspaceSettingsCenter({
                 type="text"
                 value={companyTagline}
                 onChange={(e) => setCompanyTagline(e.target.value)}
-                placeholder="e.g. Empowering People, Inventory & Operations"
+                placeholder="UNIFIED OPERATIONS PORTAL (Default when blank)"
                 className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
               />
             </div>
 
-            {/* Company Name & Tagline Font Color / Multi-Color Styling */}
-            <div className="md:col-span-2 grid grid-cols-1 xl:grid-cols-2 gap-4 pt-1">
+            {/* Brand Name, Company Name & Tagline Font Color / Multi-Color Styling */}
+            <div className="md:col-span-2 grid grid-cols-1 xl:grid-cols-2 gap-4 pt-1 items-start">
+              <BrandTextColorEditor
+                label="Workspace Short / Brand Name Font Color"
+                sampleText={brandName || "Samanvay"}
+                value={orgPayslipConfig.brandNameColor}
+                onChange={(nextCfg) =>
+                  setOrgPayslipConfig((prev) => ({
+                    ...prev,
+                    brandNameColor: nextCfg,
+                  }))
+                }
+              />
               <BrandTextColorEditor
                 label="Company Name Font Color"
-                sampleText={companyName || "One Two This Is Name"}
+                sampleText={companyName || "Samanvay Unified Operations"}
                 value={orgPayslipConfig.companyNameColor}
                 onChange={(nextCfg) =>
                   setOrgPayslipConfig((prev) => ({
@@ -1704,9 +1748,7 @@ export default function WorkspaceSettingsCenter({
               />
               <BrandTextColorEditor
                 label="Tagline Font Color"
-                sampleText={
-                  companyTagline || "Empowering People, Inventory & Operations"
-                }
+                sampleText={companyTagline || "UNIFIED OPERATIONS PORTAL"}
                 value={orgPayslipConfig.taglineColor}
                 onChange={(nextCfg) =>
                   setOrgPayslipConfig((prev) => ({
@@ -1715,39 +1757,71 @@ export default function WorkspaceSettingsCenter({
                   }))
                 }
               />
-            </div>
 
-            {/* Live Letterhead Header Preview */}
-            <div className="md:col-span-2 p-4 rounded-2xl border border-slate-200 bg-white flex items-center gap-3.5 shadow-2xs">
-              {companyLogo ? (
-                <img
-                  src={companyLogo}
-                  alt={companyName}
-                  className="h-11 w-auto max-w-[140px] object-contain shrink-0"
-                />
-              ) : (
-                <div className="w-11 h-11 rounded-xl bg-slate-100 border border-slate-200 flex items-center justify-center shrink-0">
-                  <Building2 className="w-5 h-5 text-slate-400" />
-                </div>
-              )}
-              <div className="min-w-0">
+              {/* Live Sidebar & Letterhead Font Color Preview */}
+              <div className="p-3.5 rounded-2xl border border-slate-200 bg-white flex flex-col justify-between gap-3 shadow-2xs">
                 <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                  Letterhead Font Color Preview
+                  Live Sidebar Masthead &amp; Letterhead Preview
                 </div>
-                <div className="text-lg font-extrabold text-slate-900 truncate">
-                  <StyledBrandText
-                    text={companyName || "Company Legal Name"}
-                    config={orgPayslipConfig.companyNameColor}
-                  />
-                </div>
-                {companyTagline && (
-                  <div className="text-xs font-medium italic text-indigo-700 truncate">
-                    <StyledBrandText
-                      text={companyTagline}
-                      config={orgPayslipConfig.taglineColor}
+
+                {/* Sidebar Masthead Preview */}
+                <div
+                  className="p-3 rounded-xl border flex items-center gap-3"
+                  style={{
+                    backgroundColor: orgPortalTheme.sidebarBg,
+                    color: orgPortalTheme.sidebarText,
+                    borderColor: orgPortalTheme.sidebarBorder,
+                  }}
+                >
+                  <div className="w-9 h-9 rounded-lg bg-white p-1 flex items-center justify-center shrink-0 shadow-xs">
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img
+                      src={companyLogo || "/brand/samanvay-icon.png"}
+                      alt={brandName || "Samanvay"}
+                      className="max-h-full max-w-full object-contain"
                     />
                   </div>
-                )}
+                  <div className="min-w-0">
+                    <div className="font-samanvay-heading font-extrabold text-sm leading-tight truncate">
+                      <StyledBrandText
+                        text={brandName || "Samanvay"}
+                        config={orgPayslipConfig.brandNameColor}
+                      />
+                    </div>
+                    <div className="font-samanvay-tagline text-[9px] font-semibold uppercase truncate mt-0.5 text-[#1CA39E]">
+                      <StyledBrandText
+                        text={companyTagline || "UNIFIED OPERATIONS PORTAL"}
+                        config={orgPayslipConfig.taglineColor}
+                      />
+                    </div>
+                  </div>
+                </div>
+
+                {/* Light Letterhead Preview */}
+                <div className="p-3 rounded-xl border border-slate-200 bg-slate-50/70 flex items-center gap-3">
+                  <div className="w-9 h-9 rounded-lg bg-white border border-slate-200 p-1 flex items-center justify-center shrink-0">
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img
+                      src={companyLogo || "/brand/samanvay-icon.png"}
+                      alt={companyName || "Samanvay Unified Operations"}
+                      className="max-h-full max-w-full object-contain"
+                    />
+                  </div>
+                  <div className="min-w-0">
+                    <div className="text-sm font-extrabold text-slate-900 truncate">
+                      <StyledBrandText
+                        text={companyName || "Samanvay Unified Operations"}
+                        config={orgPayslipConfig.companyNameColor}
+                      />
+                    </div>
+                    <div className="text-[11px] font-medium italic text-indigo-700 truncate">
+                      <StyledBrandText
+                        text={companyTagline || "UNIFIED OPERATIONS PORTAL"}
+                        config={orgPayslipConfig.taglineColor}
+                      />
+                    </div>
+                  </div>
+                </div>
               </div>
             </div>
 
@@ -2165,7 +2239,10 @@ export default function WorkspaceSettingsCenter({
                   >
                     <div className="space-y-1.5">
                       <div className="text-[11px] font-extrabold truncate">
-                        {brandName || "Org Brand"}
+                        <StyledBrandText
+                          text={brandName || "Samanvay"}
+                          config={orgPayslipConfig.brandNameColor}
+                        />
                       </div>
                       <div
                         className="px-2 py-1 rounded-md text-[10px] font-bold text-white truncate"
@@ -2214,7 +2291,10 @@ export default function WorkspaceSettingsCenter({
                         }}
                       >
                         <div className="text-[11px] font-bold text-slate-800">
-                          {companyName || "Company Legal Name"}
+                          <StyledBrandText
+                            text={companyName || "Samanvay Unified Operations"}
+                            config={orgPayslipConfig.companyNameColor}
+                          />
                         </div>
                         <div className="text-[10px] text-slate-500 mt-0.5">
                           Sidebar, accent buttons &amp; workspace canvas update

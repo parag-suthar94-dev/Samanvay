@@ -480,10 +480,7 @@ function buildOrgFieldPatch(
   if (input.brandName !== undefined) {
     const cleanBrand = String(input.brandName || "").trim();
     patch.brandName =
-      cleanBrand ||
-      options.fallbackBrand ||
-      deriveShortBrandName(String(patch.companyName || "")) ||
-      "Samanvay";
+      cleanBrand || options.fallbackBrand || "Samanvay";
   }
 
   if (input.companyTagline !== undefined) {
@@ -493,7 +490,9 @@ function buildOrgFieldPatch(
     patch.companyAddress = String(input.companyAddress || "");
   }
   if (input.companyLogo !== undefined) {
-    patch.companyLogo = input.companyLogo ? String(input.companyLogo) : null;
+    const rawLogo =
+      typeof input.companyLogo === "string" ? input.companyLogo.trim() : "";
+    patch.companyLogo = rawLogo ? rawLogo : null;
   }
   if (input.companyEmail !== undefined) {
     patch.companyEmail = String(input.companyEmail || "").trim();

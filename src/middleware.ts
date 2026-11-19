@@ -17,6 +17,8 @@ export async function middleware(req: NextRequest) {
   if (
     pathname.startsWith("/_next") ||
     pathname.startsWith("/favicon") ||
+    pathname.startsWith("/brand/") ||
+    pathname.startsWith("/icon") ||
     pathname === "/login" ||
     pathname === "/demo-control" ||
     pathname === "/accept-invite" ||

@@ -54,6 +54,11 @@ export async function GET(req: NextRequest) {
       companyTagline: active.companyTagline,
       companyLogo: active.companyLogo,
       portalTheme: active.portalTheme,
+      payslipConfig: {
+        brandNameColor: active.payslipConfig.brandNameColor,
+        companyNameColor: active.payslipConfig.companyNameColor,
+        taglineColor: active.payslipConfig.taglineColor,
+      },
       activeOrganizationId: orgCtx.activeOrganizationId,
       organizations: orgCtx.organizations.map((o) => ({
         id: o.id,
@@ -63,6 +68,11 @@ export async function GET(req: NextRequest) {
         companyTagline: o.companyTagline,
         companyLogo: o.companyLogo,
         portalTheme: o.portalTheme,
+        payslipConfig: {
+          brandNameColor: o.payslipConfig.brandNameColor,
+          companyNameColor: o.payslipConfig.companyNameColor,
+          taglineColor: o.payslipConfig.taglineColor,
+        },
       })),
     });
   }

@@ -9,12 +9,25 @@ import {
 } from "@/lib/payslip-config";
 
 const EXTRA_PALETTE = [
-  "#0f172a",
-  "#4f46e5",
-  "#0d9488",
+  "#181240",
+  "#1CA39E",
+  "#2573B8",
+  "#3A53B4",
+  "#38286E",
+  "#1A5E63",
+  "#ffffff",
   "#e11d48",
   "#d97706",
-  "#7c3aed",
+];
+
+const SAMANVAY_BRAND_SWATCHES = [
+  { hex: "#181240", name: "Deep Indigo Navy" },
+  { hex: "#1CA39E", name: "Vibrant Teal" },
+  { hex: "#2573B8", name: "Cerulean Blue" },
+  { hex: "#3A53B4", name: "Royal Cobalt" },
+  { hex: "#38286E", name: "Violet-Indigo" },
+  { hex: "#1A5E63", name: "Slate Teal" },
+  { hex: "#FFFFFF", name: "Crisp White" },
 ];
 
 export function normalizePercentages(
@@ -242,13 +255,21 @@ export default function BrandTextColorEditor({
   onChange: (next: TextColorConfig) => void;
   disabled?: boolean;
 }) {
+  const [activeSwatchStop, setActiveSwatchStop] = React.useState(0);
   const previewStr = sampleText.trim() || "One Two This Is Name";
   const words = previewStr.split(/\s+/).filter(Boolean);
   const colors =
     value.colors && value.colors.length > 0
       ? value.colors
-      : ["#0f172a", "#4f46e5"];
+      : ["#181240", "#1CA39E"];
   const pcts = normalizePercentages(value.lengthPercentages, colors.length);
+  const targetStopIdx =
+    value.mode === "SINGLE"
+      ? 0
+      : Math.min(activeSwatchStop, Math.max(0, colors.length - 1));
+  const hasLightColorInPalette = colors.some(
+    (c) => /^#f[0-9a-f]{5}$|^#e[89a-f][0-9a-f]{4}$|^#ffffff$/i.test(c.trim())
+  );
 
   function handleModeSelect(mode: TextColorMode) {
     if (mode === "SINGLE") {
@@ -707,10 +728,60 @@ export default function BrandTextColorEditor({
         </div>
       )}
 
+      {/* Quick Samanvay Brand Color Swatches */}
+      {value.mode !== "DEFAULT" && (
+        <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+          <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 mr-1">
+            Brand Swatches
+            {value.mode !== "SINGLE" ? ` (Stop #${targetStopIdx + 1})` : ""}:
+          </span>
+          {value.mode !== "SINGLE" && colors.length > 1 && (
+            <div className="inline-flex items-center rounded-md border border-slate-200 bg-white p-0.5 mr-1">
+              {colors.map((_, idx) => (
+                <button
+                  key={idx}
+                  type="button"
+                  disabled={disabled}
+                  onClick={() => setActiveSwatchStop(idx)}
+                  className={`px-1.5 py-0.5 rounded text-[10px] font-bold cursor-pointer ${
+                    targetStopIdx === idx
+                      ? "bg-indigo-600 text-white"
+                      : "text-slate-600 hover:bg-slate-100"
+                  }`}
+                >
+                  #{idx + 1}
+                </button>
+              ))}
+            </div>
+          )}
+          {SAMANVAY_BRAND_SWATCHES.map((sw) => (
+            <button
+              key={sw.hex}
+              type="button"
+              disabled={disabled}
+              title={`${sw.name} (${sw.hex})`}
+              onClick={() => handleColorAt(targetStopIdx, sw.hex)}
+              style={{ backgroundColor: sw.hex }}
+              className="w-5 h-5 rounded-md border border-slate-300 shadow-2xs hover:scale-110 transition cursor-pointer"
+            />
+          ))}
+        </div>
+      )}
+
       {/* Live Preview Strip */}
       {value.mode !== "DEFAULT" && (
-        <div className="px-3.5 py-2 rounded-xl bg-white border border-slate-200/90 flex items-center justify-between gap-3">
-          <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 shrink-0">
+        <div
+          className={`px-3.5 py-2 rounded-xl border flex items-center justify-between gap-3 ${
+            hasLightColorInPalette
+              ? "bg-[#0F1035] border-[#181240]"
+              : "bg-white border-slate-200/90"
+          }`}
+        >
+          <span
+            className={`text-[10px] font-bold uppercase tracking-wider shrink-0 ${
+              hasLightColorInPalette ? "text-slate-300" : "text-slate-400"
+            }`}
+          >
             Live Font Preview
           </span>
           <div className="text-sm font-extrabold truncate">
