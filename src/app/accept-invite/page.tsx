@@ -163,12 +163,14 @@ function AcceptInviteForm() {
             className="h-14 w-auto object-contain mx-auto mb-2"
           />
         ) : (
-          <div className="w-12 h-12 rounded-2xl bg-indigo-600 flex items-center justify-center mx-auto shadow-md shadow-indigo-600/25">
-            <Boxes className="w-6 h-6 text-white" />
-          </div>
+          <img
+            src="/brand/samanvay-icon.png"
+            alt="Samanvay"
+            className="h-14 w-14 object-contain mx-auto mb-2"
+          />
         )}
-        <div className="text-xs font-bold uppercase tracking-wider text-indigo-600">
-          {org?.companyName || "Workspace Invitation"}
+        <div className="text-xs font-samanvay-heading font-extrabold uppercase tracking-wider text-[#2573B8]">
+          {org?.companyName || "Samanvay Invitation"}
         </div>
         <h1 className="text-xl font-bold text-slate-900">
           Set Your Login Password

@@ -410,7 +410,7 @@ export async function GET(req: NextRequest) {
       firstName: derivedFirst,
       lastName: derivedLast,
       organizationId: rest.organizationId || null,
-      company: rest.company || policy?.companyName || "OpsPulse Enterprises Pvt. Ltd.",
+      company: rest.company || policy?.companyName || "Samanvay Unified Operations",
       salaryPerHour: derivedHourly,
       leaveUsage: {
         freeUsed: freeBal.usedThisYear,

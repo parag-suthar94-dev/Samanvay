@@ -31,7 +31,7 @@ if git diff --cached --quiet; then
   echo "Working tree clean — checking if branch needs push..."
 else
   if [ -z "$COMMIT_MSG" ]; then
-    COMMIT_MSG="Update OpsPulse ($(date '+%Y-%m-%d %H:%M'))"
+    COMMIT_MSG="Update Samanvay ($(date '+%Y-%m-%d %H:%M'))"
   fi
   git commit -m "$COMMIT_MSG"
 fi

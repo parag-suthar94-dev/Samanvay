@@ -79,7 +79,7 @@ export default function HolidaySettingsPanel({
     String(new Date().getFullYear())
   );
   const [companyName, setCompanyName] = useState(
-    "OpsPulse Enterprises Pvt. Ltd."
+    "Samanvay Unified Operations"
   );
   const [companyAddress, setCompanyAddress] = useState(
     "2nd Floor, Corporate Tech Park, Mumbai - 400001"

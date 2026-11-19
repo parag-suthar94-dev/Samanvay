@@ -344,8 +344,8 @@ export async function POST(req: NextRequest) {
         recipientName: name,
         recipientEmail: email,
         roleLabel: role,
-        companyName: mailOrg.companyName || "OpsPulse Enterprises Pvt. Ltd.",
-        brandName: mailOrg.brandName || "OpsPulse",
+        companyName: mailOrg.companyName || "Samanvay Unified Operations",
+        brandName: mailOrg.brandName || "Samanvay",
         inviteUrl,
         invitedByName: currentUser.name,
       });
@@ -512,8 +512,8 @@ export async function PATCH(req: NextRequest) {
         recipientName: updated.name,
         recipientEmail: updated.email,
         roleLabel: updated.role,
-        companyName: mailOrg.companyName || "OpsPulse Enterprises Pvt. Ltd.",
-        brandName: mailOrg.brandName || "OpsPulse",
+        companyName: mailOrg.companyName || "Samanvay Unified Operations",
+        brandName: mailOrg.brandName || "Samanvay",
         inviteUrl,
         invitedByName: currentUser.name,
       });

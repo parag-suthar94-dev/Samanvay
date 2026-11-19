@@ -37,7 +37,7 @@ export function serializeOrganization(policy: AttendancePolicy): OrganizationDat
   return {
     id: policy.id,
     isDefault: Boolean(policy.isDefault),
-    brandName: policy.brandName || "OpsPulse",
+    brandName: policy.brandName || "Samanvay",
     companyName: policy.companyName,
     companyTagline: policy.companyTagline || "",
     companyAddress: policy.companyAddress,
@@ -96,12 +96,12 @@ export async function ensureOrganizationsLoaded(): Promise<AttendancePolicy[]> {
           id: "default",
           isDefault: true,
           isActive: true,
-          brandName: "OpsPulse",
-          companyName: "OpsPulse Enterprises Pvt. Ltd.",
+          brandName: "Samanvay",
+          companyName: "Samanvay Unified Operations",
           companyAddress: "2nd Floor, Corporate Tech Park, Mumbai - 400001",
-          companyEmail: "hr@opspulse.in",
+          companyEmail: "hr@samanvay.in",
           companyPhone: "+91 22 4000 8800",
-          companyWebsite: "https://opspulse.in",
+          companyWebsite: "https://samanvay.in",
           companyTaxId: "GSTIN: 27AABCO1234F1Z5 • TAN: MUMO12345B",
           workingDays: "1,2,3,4,5,6",
           weeklyWorkingHours: 48,
@@ -459,7 +459,7 @@ export function doesEmployeeBelongToOrg(
 
 function deriveShortBrandName(companyName: string): string {
   const words = companyName.trim().split(/\s+/).filter(Boolean);
-  if (words.length === 0) return "OpsPulse";
+  if (words.length === 0) return "Samanvay";
   return words.slice(0, 2).join(" ");
 }
 
@@ -474,7 +474,7 @@ function buildOrgFieldPatch(
     if (options.requireCompanyName && !cleanCompany) {
       throw new OrganizationStoreError("Company Legal Name is required.", 400);
     }
-    patch.companyName = cleanCompany || "OpsPulse Enterprises Pvt. Ltd.";
+    patch.companyName = cleanCompany || "Samanvay Unified Operations";
   }
 
   if (input.brandName !== undefined) {
@@ -483,7 +483,7 @@ function buildOrgFieldPatch(
       cleanBrand ||
       options.fallbackBrand ||
       deriveShortBrandName(String(patch.companyName || "")) ||
-      "OpsPulse";
+      "Samanvay";
   }
 
   if (input.companyTagline !== undefined) {
@@ -630,7 +630,7 @@ export async function updateOrganization(
   }
 
   const updateData = buildOrgFieldPatch(input, {
-    fallbackBrand: existing?.brandName || "OpsPulse",
+    fallbackBrand: existing?.brandName || "Samanvay",
   });
 
   if (input.isDefault === true) {

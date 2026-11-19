@@ -382,8 +382,8 @@ export async function applyEmployeePortalAccessUpdate(params: {
     recipientEmail: email,
     roleLabel: nextRole,
     companyName:
-      orgCtx.activeOrganization.companyName || "OpsPulse Enterprises Pvt. Ltd.",
-    brandName: orgCtx.activeOrganization.brandName || "OpsPulse",
+      orgCtx.activeOrganization.companyName || "Samanvay Unified Operations",
+    brandName: orgCtx.activeOrganization.brandName || "Samanvay",
     inviteUrl,
     invitedByName: actingUserName,
   });

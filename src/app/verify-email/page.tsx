@@ -110,9 +110,11 @@ function VerifyEmailBody() {
 
   return (
     <div className="bg-white rounded-3xl shadow-2xl border border-slate-200/80 p-8 sm:p-10 text-center space-y-5">
-      <div className="w-12 h-12 rounded-2xl bg-indigo-600 flex items-center justify-center mx-auto shadow-md shadow-indigo-600/25">
-        <Boxes className="w-6 h-6 text-white" />
-      </div>
+      <img
+        src="/brand/samanvay-icon.png"
+        alt="Samanvay"
+        className="w-14 h-14 object-contain mx-auto"
+      />
 
       {state.status === "loading" && (
         <div className="space-y-2 py-4">

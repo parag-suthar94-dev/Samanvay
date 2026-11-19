@@ -115,8 +115,12 @@ export default function DemoControlPage() {
   const isLive = state?.enabled !== false;
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-slate-950 via-slate-900 to-indigo-950 p-4 sm:p-8 flex items-center justify-center">
-      <div className="w-full max-w-2xl bg-white rounded-3xl shadow-2xl border border-slate-200/80 overflow-hidden">
+    <div className="min-h-screen bg-gradient-to-br from-[#0F1035] via-[#181240] to-[#38286E] p-4 sm:p-8 flex items-center justify-center">
+      <div className="w-full max-w-2xl bg-white rounded-3xl shadow-2xl border border-[#E2E8F0] overflow-hidden">
+        <div
+          style={{ backgroundImage: "var(--samanvay-gradient)" }}
+          className="h-1.5 w-full"
+        />
         {/* Header */}
         <div
           className={`px-6 py-5 border-b flex flex-wrap items-center justify-between gap-3 ${
@@ -126,33 +130,32 @@ export default function DemoControlPage() {
           }`}
         >
           <div className="flex items-center gap-3">
-            <div
-              className={`w-11 h-11 rounded-2xl flex items-center justify-center shadow-xs ${
-                isLive
-                  ? "bg-emerald-600 text-white"
-                  : "bg-rose-600 text-white"
-              }`}
-            >
-              <Power className="w-5 h-5" />
+            <div className="w-11 h-11 rounded-2xl bg-white border border-slate-200 p-1.5 flex items-center justify-center shadow-xs shrink-0">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src="/brand/samanvay-icon.png"
+                alt="Samanvay"
+                className="max-h-full max-w-full object-contain"
+              />
             </div>
             <div>
-              <div className="flex items-center gap-2">
-                <h1 className="text-lg font-bold text-slate-900">
-                  Live Web Demo ON / OFF Remote
+              <div className="flex flex-wrap items-center gap-2">
+                <h1 className="font-samanvay-heading text-lg font-extrabold uppercase text-[#181240]">
+                  SAMANVAY • Demo Remote
                 </h1>
                 <span
                   data-testid="demo-status-badge"
                   className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold uppercase tracking-wider ${
                     isLive
-                      ? "bg-emerald-600 text-white"
+                      ? "bg-[#1CA39E] text-white"
                       : "bg-rose-600 text-white"
                   }`}
                 >
                   {loading ? "Loading..." : isLive ? "Demo ON" : "Demo OFF"}
                 </span>
               </div>
-              <p className="text-xs text-slate-600 mt-0.5">
-                Control public demo access instantly from any phone, tablet, or browser.
+              <p className="text-xs text-[#4A5568] mt-0.5">
+                Turn Samanvay live demo access ON or OFF from any phone, tablet, or browser.
               </p>
             </div>
           </div>

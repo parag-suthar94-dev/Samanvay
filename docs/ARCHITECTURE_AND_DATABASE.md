@@ -1,4 +1,4 @@
-# OpsPulse Architecture & Database Reference
+# Samanvay Architecture & Database Reference
 
 ## 1. Technology Stack
 - **Framework**: Next.js 15 (`15.5.0`) with App Router (`src/app/`)

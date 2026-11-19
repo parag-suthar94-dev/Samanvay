@@ -263,7 +263,7 @@ function EmployeesSectionContent() {
   const [orgFilter, setOrgFilter] = useState<string>("ALL");
   const [shiftOptions, setShiftOptions] = useState<string[]>(DEFAULT_SHIFTS);
   const [companyDefaultName, setCompanyDefaultName] = useState(
-    "OpsPulse Enterprises Pvt. Ltd."
+    "Samanvay Unified Operations"
   );
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
@@ -345,7 +345,7 @@ function EmployeesSectionContent() {
     employeeType: "Permanent",
     shiftName: DEFAULT_SHIFTS[0],
     organizationId: "",
-    company: "OpsPulse Enterprises Pvt. Ltd.",
+    company: "Samanvay Unified Operations",
 
     // 7. Reporting & Location
     managerId: "",

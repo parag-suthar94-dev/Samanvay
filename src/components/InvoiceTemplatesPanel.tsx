@@ -782,7 +782,7 @@ export default function InvoiceTemplatesPanel() {
                             onChange={(e) =>
                               setForm({ ...form, name: e.target.value })
                             }
-                            placeholder="e.g. OpsPulse Consulting LLP"
+                            placeholder="e.g. Samanvay Consulting LLP"
                             className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm"
                           />
                         </div>

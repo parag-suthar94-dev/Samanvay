@@ -259,8 +259,8 @@ export default function RaiseInvoicePanel() {
       billerLogo: "",
       recipientName: "Accounts Payable Department",
       recipientCompany:
-        pickedOrg?.companyName || "OpsPulse Enterprises Pvt. Ltd.",
-      recipientEmail: pickedOrg?.companyEmail || "accounts@opspulse.com",
+        pickedOrg?.companyName || "Samanvay Unified Operations",
+      recipientEmail: pickedOrg?.companyEmail || "accounts@samanvay.in",
       recipientPhone: pickedOrg?.companyPhone || "",
       recipientAddress: pickedOrg?.companyAddress || "",
       recipientGstin: "",

@@ -704,7 +704,7 @@ export interface LetterheadConfig {
 export const DEFAULT_LETTERHEAD_CONFIG: LetterheadConfig = {
   useOrgDefaults: true,
   syncOrgBrandColors: true,
-  companyName: "OpsPulse Enterprises Pvt. Ltd.",
+  companyName: "Samanvay Unified Operations",
   tagline: "Excellence in Operations & People Management",
   companyNameColor: DEFAULT_COMPANY_NAME_COLOR,
   taglineColor: DEFAULT_TAGLINE_COLOR,
@@ -717,8 +717,8 @@ export const DEFAULT_LETTERHEAD_CONFIG: LetterheadConfig = {
   branchAddress: "",
   phone: "+91 22 4000 8800",
   altPhone: "",
-  email: "hr@opspulse.in",
-  website: "www.opspulse.in",
+  email: "hr@samanvay.in",
+  website: "www.samanvay.in",
   jurisdictionCity: "Mumbai",
 
   headerMode: "DESIGNED",

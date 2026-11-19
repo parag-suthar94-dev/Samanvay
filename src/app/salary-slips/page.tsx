@@ -171,7 +171,7 @@ function SalarySlipsContent() {
 
   // Organization & Payslip Customization State
   const [companyName, setCompanyName] = useState(
-    "OpsPulse Enterprises Pvt. Ltd."
+    "Samanvay Unified Operations"
   );
   const [companyTagline, setCompanyTagline] = useState("");
   const [companyAddress, setCompanyAddress] = useState(

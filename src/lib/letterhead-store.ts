@@ -32,8 +32,8 @@ export async function loadOrganizationIdentity(
   const org = orgCtx.activeOrganization;
 
   return {
-    brandName: org.brandName || "OpsPulse",
-    companyName: org.companyName || "OpsPulse Enterprises Pvt. Ltd.",
+    brandName: org.brandName || "Samanvay",
+    companyName: org.companyName || "Samanvay Unified Operations",
     companyTagline: org.companyTagline || "",
     companyAddress: org.companyAddress || "",
     companyLogo: org.companyLogo || null,
@@ -145,8 +145,8 @@ export async function loadLetterheadTemplates(
   const targetOrgId = explicitOrgId || orgCtx.activeOrganizationId;
   const orgRow = orgCtx.activeOrganization;
   const organization: OrganizationIdentity = explicitIdentity || {
-    brandName: orgRow.brandName || "OpsPulse",
-    companyName: orgRow.companyName || "OpsPulse Enterprises Pvt. Ltd.",
+    brandName: orgRow.brandName || "Samanvay",
+    companyName: orgRow.companyName || "Samanvay Unified Operations",
     companyTagline: orgRow.companyTagline || "",
     companyAddress: orgRow.companyAddress || "",
     companyLogo: orgRow.companyLogo || null,

@@ -318,11 +318,11 @@ export default function InvoiceGeneratorPanel() {
       billerName:
         defTpl?.companyName ||
         activeOrg?.companyName ||
-        "OpsPulse Enterprises Pvt. Ltd.",
+        "Samanvay Unified Operations",
       billerCompany:
         defTpl?.companyName ||
         activeOrg?.companyName ||
-        "OpsPulse Enterprises Pvt. Ltd.",
+        "Samanvay Unified Operations",
       billerEmail: defTpl?.companyEmail || activeOrg?.companyEmail || "",
       billerPhone: defTpl?.companyPhone || activeOrg?.companyPhone || "",
       billerAddress: defTpl?.companyAddress || activeOrg?.companyAddress || "",

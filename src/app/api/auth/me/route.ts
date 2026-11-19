@@ -398,8 +398,8 @@ export async function POST(req: NextRequest) {
         recipientName: name,
         recipientEmail: email,
         roleLabel: role,
-        companyName: targetOrg.companyName || "OpsPulse Enterprises Pvt. Ltd.",
-        brandName: targetOrg.brandName || "OpsPulse",
+        companyName: targetOrg.companyName || "Samanvay Unified Operations",
+        brandName: targetOrg.brandName || "Samanvay",
         inviteUrl,
         invitedByName: currentUser.name,
       });

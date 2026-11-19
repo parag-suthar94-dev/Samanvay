@@ -1433,7 +1433,7 @@ export async function downloadVaultDocumentAsPdf(doc: {
     .replace(/&/g, "&amp;")
     .replace(/</g, "&lt;")
     .replace(/>/g, "&gt;");
-  const fallbackHtml = `<!DOCTYPE html><html><body style="font-family:sans-serif;padding:48px;color:#0f172a;"><h2>${safeTitle}</h2><p style="font-size:12px;color:#475569;">Exported from OpsPulse Employee Document Vault</p></body></html>`;
+  const fallbackHtml = `<!DOCTYPE html><html><body style="font-family:sans-serif;padding:48px;color:#0f172a;"><h2>${safeTitle}</h2><p style="font-size:12px;color:#475569;">Exported from Samanvay Employee Document Vault</p></body></html>`;
   const htmlUrl = `data:text/html;charset=utf-8,${encodeURIComponent(fallbackHtml)}`;
   const blob = await convertStandaloneHtmlDataUrlToPdfBlob(htmlUrl);
   triggerBlobDownload(blob, outName);

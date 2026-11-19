@@ -206,12 +206,15 @@ function ResetPasswordBody() {
             className="h-12 w-auto object-contain mx-auto"
           />
         ) : (
-          <div className="w-12 h-12 rounded-2xl bg-indigo-600 flex items-center justify-center mx-auto shadow-md shadow-indigo-600/25">
-            <Boxes className="w-6 h-6 text-white" />
-          </div>
+          // eslint-disable-next-line @next/next/no-img-element
+          <img
+            src="/brand/samanvay-icon.png"
+            alt="Samanvay"
+            className="h-12 w-12 object-contain mx-auto"
+          />
         )}
-        <div className="text-xs font-bold uppercase tracking-wider text-indigo-600">
-          {org?.companyName || "Workspace Account"}
+        <div className="text-xs font-samanvay-heading font-extrabold uppercase tracking-wider text-[#2573B8]">
+          {org?.companyName || "Samanvay Account"}
         </div>
         <h1 className="text-xl font-bold text-slate-900">
           Choose a New Password

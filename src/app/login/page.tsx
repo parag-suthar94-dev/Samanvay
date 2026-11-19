@@ -82,12 +82,16 @@ function LoginPageContent() {
   const [mode, setMode] = useState<AuthViewMode>("login");
 
   // Shared branding state
-  const [brandName, setBrandName] = useState("OpsPulse");
+  const [brandName, setBrandName] = useState("Samanvay");
   const [companyName, setCompanyName] = useState(
-    "OpsPulse Enterprises Pvt. Ltd."
+    "Samanvay Unified Operations"
   );
-  const [companyTagline, setCompanyTagline] = useState("");
-  const [companyLogo, setCompanyLogo] = useState<string | null>(null);
+  const [companyTagline, setCompanyTagline] = useState(
+    "UNIFIED OPERATIONS PORTAL"
+  );
+  const [companyLogo, setCompanyLogo] = useState<string | null>(
+    "/brand/samanvay-icon.png"
+  );
 
   // Provider configuration
   const [providers, setProviders] = useState<ProvidersState>({
@@ -476,49 +480,59 @@ function LoginPageContent() {
   }
 
   return (
-    <div className="min-h-screen bg-slate-950 flex items-center justify-center p-4">
-      <div className="w-full max-w-4xl grid grid-cols-1 md:grid-cols-2 bg-white rounded-3xl shadow-2xl overflow-hidden border border-slate-200/80">
+    <div className="min-h-screen bg-[#0F1035] flex items-center justify-center p-4">
+      <div className="w-full max-w-4xl grid grid-cols-1 md:grid-cols-2 bg-white rounded-3xl shadow-2xl overflow-hidden border border-[#E2E8F0]">
         {/* Left Brand Panel */}
-        <div className="bg-gradient-to-br from-slate-900 via-indigo-950 to-slate-900 text-white p-8 sm:p-10 flex flex-col justify-between">
+        <div className="relative bg-gradient-to-br from-[#0F1035] via-[#181240] to-[#38286E] text-white p-8 sm:p-10 flex flex-col justify-between overflow-hidden">
+          <div
+            style={{ backgroundImage: "var(--samanvay-gradient)" }}
+            className="absolute top-0 left-0 right-0 h-1.5"
+          />
           <div>
-            <div className="flex items-center gap-3">
-              {companyLogo ? (
-                <div className="w-11 h-11 rounded-xl bg-white p-1.5 flex items-center justify-center shadow-lg">
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img
-                    src={companyLogo}
-                    alt={companyName}
-                    className="max-h-full max-w-full object-contain"
-                  />
-                </div>
-              ) : (
-                <div className="w-10 h-10 rounded-xl bg-indigo-500 flex items-center justify-center shadow-lg shadow-indigo-500/30">
-                  <Boxes className="w-5 h-5 text-white" />
-                </div>
-              )}
+            <div className="flex items-center gap-3.5">
+              <div className="w-12 h-12 rounded-2xl bg-white p-1.5 flex items-center justify-center shadow-lg shrink-0">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src={companyLogo || "/brand/samanvay-icon.png"}
+                  alt="Samanvay"
+                  className="max-h-full max-w-full object-contain"
+                />
+              </div>
               <div className="min-w-0">
-                <span className="text-xl font-bold tracking-tight block truncate">
-                  {brandName}
+                <span className="font-samanvay-heading text-2xl font-extrabold uppercase tracking-[0.04em] block leading-none truncate">
+                  SAMANVAY
                 </span>
-                <span className="text-[11px] text-indigo-200/80 block truncate">
-                  {companyName}
+                <span className="font-samanvay-tagline text-[10px] font-medium uppercase text-[#1CA39E] block mt-1.5 truncate">
+                  UNIFIED OPERATIONS PORTAL
                 </span>
-                {companyTagline && (
-                  <span className="text-[10px] text-teal-200/85 italic block truncate mt-0.5">
-                    {companyTagline}
-                  </span>
-                )}
               </div>
             </div>
 
-            <h1 className="mt-8 text-2xl sm:text-3xl font-bold leading-tight">
+            {companyName && companyName !== "Samanvay Unified Operations" && (
+              <div className="mt-4 inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-white/10 border border-white/15 text-[11px] text-slate-200 max-w-full">
+                <span className="font-semibold truncate">{companyName}</span>
+                {brandName && brandName !== "Samanvay" && (
+                  <span className="text-[#1CA39E] font-medium shrink-0">
+                    • {brandName}
+                  </span>
+                )}
+              </div>
+            )}
+
+            <h1 className="mt-7 font-samanvay-heading text-2xl sm:text-3xl font-bold leading-tight tracking-tight">
               Unified Stock, HRMS, Payroll &amp; Self-Service Portal
             </h1>
             <p className="mt-3 text-sm text-slate-300 leading-relaxed">
-              Sign in once with your email or Google account — your workspace
-              role, module access, and organization permissions resolve
-              automatically from your account.
+              Sign in once with your email or Google account — your Samanvay
+              workspace role, module access, and organization permissions resolve
+              automatically.
             </p>
+            {companyTagline &&
+              companyTagline !== "UNIFIED OPERATIONS PORTAL" && (
+                <p className="mt-2 text-[11px] text-[#1CA39E] font-medium tracking-wider uppercase">
+                  {companyTagline}
+                </p>
+              )}
           </div>
 
           <div className="mt-8 space-y-3 pt-6 border-t border-white/10 text-xs text-slate-300">
@@ -716,7 +730,8 @@ function LoginPageContent() {
                 <button
                   type="submit"
                   disabled={loginLoading}
-                  className="w-full py-2.5 px-4 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 text-white font-semibold text-sm flex items-center justify-center gap-2 transition shadow-sm cursor-pointer"
+                  style={{ backgroundImage: "var(--samanvay-gradient)" }}
+                  className="w-full py-2.5 px-4 rounded-xl hover:opacity-95 disabled:opacity-60 text-white font-semibold text-sm flex items-center justify-center gap-2 transition shadow-md cursor-pointer"
                 >
                   <span>
                     {loginLoading ? "Signing in..." : "Sign In to Workspace"}

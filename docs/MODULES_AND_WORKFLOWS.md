@@ -1,4 +1,4 @@
-# OpsPulse Modules & Business Workflows
+# Samanvay Modules & Business Workflows
 
 ## 1. Stock Management (`/stock`)
 - **Tabs**: `Stock Inventory` (`inventory`), `Stock In/Out History` (`history`), `Vendors & Bills` (`vendors`).

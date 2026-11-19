@@ -3,13 +3,56 @@
 @layer base {
   :root {
     color-scheme: light;
+
+    /* Brand Core */
+    --samanvay-navy: #181240;
+    --samanvay-midnight: #0F1035;
+    --samanvay-teal: #1CA39E;
+    --samanvay-blue: #2573B8;
+    --samanvay-cobalt: #3A53B4;
+    --samanvay-indigo: #38286E;
+    --samanvay-slate-teal: #1A5E63;
+
+    /* Surfaces & Text */
+    --bg-canvas: #F4F7FA;
+    --bg-surface: #FFFFFF;
+    --text-primary: #181240;
+    --text-secondary: #4A5568;
+    --border-subtle: #E2E8F0;
+
+    /* Signature Brand Gradient (Buttons, Login Banner, Progress Bars) */
+    --samanvay-gradient: linear-gradient(135deg, #1CA39E 0%, #2573B8 50%, #38286E 100%);
   }
 
   body {
-    @apply text-slate-900 antialiased selection:bg-indigo-100 selection:text-indigo-900;
-    background-color: var(--org-canvas-bg, #f8fafc);
+    @apply antialiased selection:bg-[#2573B8]/15 selection:text-[#181240];
+    font-family: var(--font-samanvay-sans), system-ui, -apple-system, sans-serif;
+    color: var(--text-primary, #181240);
+    background-color: var(--org-canvas-bg, var(--bg-canvas, #F4F7FA));
     font-feature-settings: "cv02", "cv03", "cv04", "cv11";
   }
+
+  h1, h2, h3 {
+    font-family: var(--font-samanvay-heading), var(--font-samanvay-sans), sans-serif;
+  }
+
+  table, th, td, input[type="number"], .tabular-nums {
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+.font-samanvay-heading {
+  font-family: var(--font-samanvay-heading), var(--font-samanvay-sans), sans-serif;
+  letter-spacing: 0.04em;
+}
+
+.font-samanvay-tagline {
+  font-family: var(--font-samanvay-tagline), var(--font-samanvay-sans), sans-serif;
+  letter-spacing: 0.12em;
+}
+
+.bg-samanvay-gradient {
+  background-image: var(--samanvay-gradient);
 }
 
 .workspace-main-scroll {

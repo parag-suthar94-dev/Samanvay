@@ -59,8 +59,8 @@ export async function GET(req: NextRequest) {
       designation: user.employee?.designation || null,
     },
     organization: {
-      brandName: policy?.brandName || "OpsPulse",
-      companyName: policy?.companyName || "OpsPulse Enterprises Pvt. Ltd.",
+      brandName: policy?.brandName || "Samanvay",
+      companyName: policy?.companyName || "Samanvay Unified Operations",
       companyLogo: policy?.companyLogo || null,
     },
   });

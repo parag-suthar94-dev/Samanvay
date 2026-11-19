@@ -1,7 +1,7 @@
-# OpsPulse Master Knowledge Base
+# Samanvay Master Knowledge Base
 
 ## 1. Platform Summary
-OpsPulse is an integrated multi-company Operations & HR management platform designed for Indian SMEs and multi-entity organizations. It combines:
+Samanvay is an integrated multi-company Operations & HR management platform designed for Indian SMEs and multi-entity organizations. It combines:
 - **Operations**: Office Stock Inventory, Vendors & Bills, Invoices, Multi-Brand Invoice Templates, Property Rent & Rent Payroll, Asset Inventory & Batches.
 - **HRMS & Workforce**: Employees, Organization Chart, Work Schedules, Shift/Document Requests, Policies & Discipline, Recruitment Pipeline, Onboarding & Offboarding Exit Process.
 - **Time, Attendance & Leave**: Daily Attendance Logs, Biometric/Shift Time Policies, Late/Early tracking, Compensatory Off, Leave Balances, Sandwich vs. Just-Taken Leave Deduction rules, Public Holidays with Indian Festive Icon Studio, Automated Jan 1 Holiday Rollover, and Company Calendar (Marked Days + Birthdays + Work Anniversaries).
@@ -10,7 +10,7 @@ OpsPulse is an integrated multi-company Operations & HR management platform desi
 ---
 
 ## 2. Multi-Organization Architecture
-OpsPulse supports multiple legal entities / companies within a single deployment (`src/lib/organization-store.ts`):
+Samanvay supports multiple legal entities / companies within a single deployment (`src/lib/organization-store.ts`):
 - **Default Organization** (`id: "default"`, e.g. *Sibyll Software (OPC) Private Limited*) and **Additional Organizations** (e.g. *Sibyll Software Copy*) created and edited under **Organization Details & Theme** (`/settings?tab=organization`).
 - **Active Organization Switcher**: Admins and multi-org users can switch organizations cleanly from the top-left header dropdown (`/api/organization/switch`), stored per browser via cookie `opspulse_active_org` (`ACTIVE_ORG_COOKIE`), with optimistic header/theme transitions.
 - **Custom Portal Theme**: Each organization stores its own brand colors, sidebar background, topbar tint, canvas background, logo, address, GST/PAN/CIN, bank details, and payslip configuration (`AttendancePolicy.portalThemeJson` & `payslipConfigJson`).
@@ -48,3 +48,34 @@ To let the owner turn public demo access ON or OFF from any mobile or desktop br
   - `/api/auth/login` returns HTTP `503` with the configurable `pausedMessage` for all non-Admin roles.
   - Existing non-Admin sessions receive `503` from `/api/auth/me` and are redirected to `/login?paused=1`, while API mutations via `getAccessContext()` fail closed (`401`).
   - `ADMIN` login and `/demo-control` remain accessible so the owner can sign in, inspect data, or flip the demo back `ON` in one tap.
+
+---
+
+## 5. Official Samanvay Brand Identity, Palette & Typography
+
+**Portal Name**: **SAMANVAY — UNIFIED OPERATIONS PORTAL**
+
+### Brand Logo Assets (`public/brand/` & `src/app/icon.png`)
+- `public/brand/samanvay-icon.png` — Transparent PNG interwoven 4-loop emblem (`src/app/icon.png` for app favicon)
+- `public/brand/samanvay-logo-horizontal-light.jpg` — Horizontal wordmark for light surfaces
+- `public/brand/samanvay-logo-stacked-light.jpg` — Stacked emblem + wordmark
+- `public/brand/samanvay-logo-horizontal-dark.jpg` — Horizontal wordmark for Midnight Navy dark surfaces
+- `public/brand/samanvay-emblem.jpg` — Source emblem artwork
+
+### Official Color Palette (`src/app/globals.css`, `src/lib/portal-theme.ts`)
+| Role / Module Mapping | Color Name | Hex |
+|---|---|---|
+| Wordmark & Primary Text | Deep Indigo Navy | `#181240` |
+| Dark Sidebar & Auth Backdrop | Midnight Navy | `#0F1035` |
+| Loop 1 — Attendance & Shifts | Vibrant Teal | `#1CA39E` |
+| Loop 2 — HR & Workforce (Primary Theme) | Cerulean Blue | `#2573B8` |
+| Loop 3 — Payroll & Finance | Royal Cobalt | `#3A53B4` |
+| Loop 4 — Stock & Inventory | Deep Violet-Indigo | `#38286E` |
+| Subtitles & Muted Labels | Slate Teal | `#1A5E63` |
+| Light Canvas Background | Ice Gray-White | `#F4F7FA` |
+
+### Typography (`next/font/google` in `src/app/layout.tsx`)
+- **Headings & Brand**: `Montserrat` (`700` Bold / `800` ExtraBold, `0.04em` letter spacing)
+- **Taglines & Section Subtitles**: `Plus Jakarta Sans` (`500` Medium / `600`, `0.12em` tracking)
+- **UI Body & Data Tables**: `Inter` (`400`–`700` with `font-variant-numeric: tabular-nums`)
+

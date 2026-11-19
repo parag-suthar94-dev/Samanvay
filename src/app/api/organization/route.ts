@@ -198,11 +198,11 @@ export async function PUT(req: NextRequest) {
     if (!ctx.isFullAccess) {
       const approvalPatch: Record<string, unknown> = {};
       if (body.brandName !== undefined) {
-        approvalPatch.brandName = String(body.brandName).trim() || "OpsPulse";
+        approvalPatch.brandName = String(body.brandName).trim() || "Samanvay";
       }
       if (body.companyName !== undefined) {
         approvalPatch.companyName =
-          String(body.companyName).trim() || "OpsPulse Enterprises Pvt. Ltd.";
+          String(body.companyName).trim() || "Samanvay Unified Operations";
       }
       if (body.companyTagline !== undefined) {
         approvalPatch.companyTagline = String(body.companyTagline).trim();

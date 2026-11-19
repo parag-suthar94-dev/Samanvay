@@ -195,11 +195,11 @@ export interface WorkspaceSessionContextValue {
 const DEFAULT_ORG: OrganizationInfo = {
   id: "default",
   isDefault: true,
-  brandName: "OpsPulse",
-  companyName: "OpsPulse Enterprises Pvt. Ltd.",
-  companyTagline: "",
+  brandName: "Samanvay",
+  companyName: "Samanvay Unified Operations",
+  companyTagline: "UNIFIED OPERATIONS PORTAL",
   companyAddress: "2nd Floor, Corporate Tech Park, Mumbai - 400001",
-  companyLogo: null,
+  companyLogo: "/brand/samanvay-icon.png",
   companyEmail: "",
   companyPhone: "",
   companyWebsite: "",
@@ -2233,8 +2233,11 @@ function AppShellContainer({
         >
           {/* Smooth Top Route & Org Switch Transition Progress Bar */}
           {(isNavigating || isSwitchingOrg) && (
-            <div className="no-print fixed top-0 left-0 right-0 h-[2.5px] z-50 overflow-hidden bg-indigo-100/60 pointer-events-none">
-              <div className="h-full w-full bg-gradient-to-r from-indigo-500 via-violet-500 to-teal-400 opspulse-nav-progress" />
+            <div className="no-print fixed top-0 left-0 right-0 h-[3px] z-50 overflow-hidden bg-[#F4F7FA]/70 pointer-events-none">
+              <div
+                style={{ backgroundImage: "var(--samanvay-gradient)" }}
+                className="h-full w-full opspulse-nav-progress"
+              />
             </div>
           )}
 
@@ -2248,22 +2251,28 @@ function AppShellContainer({
           className="no-print workspace-theme-surface lg:hidden px-4 py-3 flex items-center justify-between sticky top-0 z-30 border-b"
         >
           <div className="flex items-center gap-2.5 min-w-0">
-            {organization.companyLogo ? (
-              <div className="w-8 h-8 rounded-lg bg-white p-1 flex items-center justify-center shrink-0">
-                <img
-                  src={organization.companyLogo}
-                  alt={organization.companyName}
-                  className="max-h-full max-w-full object-contain"
-                />
-              </div>
-            ) : (
-              <div className="w-8 h-8 rounded-lg bg-indigo-500 flex items-center justify-center shrink-0">
-                <Boxes className="w-4 h-4 text-white" />
-              </div>
-            )}
-            <span className="font-bold tracking-tight truncate">
-              {organization.brandName}
-            </span>
+            <div className="w-9 h-9 rounded-xl bg-white/95 p-1 flex items-center justify-center shrink-0 shadow-xs">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src="/brand/samanvay-icon.png"
+                alt="Samanvay"
+                className="max-h-full max-w-full object-contain"
+              />
+            </div>
+            <div className="min-w-0">
+              <span className="font-samanvay-heading font-extrabold text-sm uppercase tracking-[0.04em] block leading-tight truncate">
+                SAMANVAY
+              </span>
+              <span
+                className={`font-samanvay-tagline text-[9px] font-medium uppercase block truncate ${
+                  isLightSidebar ? "text-[#1A5E63]" : "text-[#1CA39E]"
+                }`}
+              >
+                {organization.brandName && organization.brandName !== "Samanvay"
+                  ? organization.brandName
+                  : "UNIFIED OPERATIONS PORTAL"}
+              </span>
+            </div>
           </div>
           <button
             type="button"
@@ -2288,46 +2297,42 @@ function AppShellContainer({
           } lg:flex lg:w-68 lg:shrink-0 flex-col justify-between lg:h-screen lg:sticky lg:top-0 border-r`}
         >
           <div className="p-4 overflow-y-auto flex-1">
+            {/* Official Samanvay Portal Masthead */}
             <div className="hidden lg:flex items-center gap-3 px-2 pt-1 pb-3">
-              {organization.companyLogo ? (
-                <div className="w-10 h-10 rounded-xl bg-white p-1.5 flex items-center justify-center shadow-md shrink-0">
-                  <img
-                    src={organization.companyLogo}
-                    alt={organization.companyName}
-                    className="max-h-full max-w-full object-contain"
-                  />
-                </div>
-              ) : (
-                <div className="w-9 h-9 rounded-xl bg-indigo-500 flex items-center justify-center shadow-md shadow-indigo-500/20 shrink-0">
-                  <Boxes className="w-5 h-5 text-white" />
-                </div>
-              )}
+              <div className="w-10 h-10 rounded-xl bg-white p-1 flex items-center justify-center shadow-md shrink-0">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src="/brand/samanvay-icon.png"
+                  alt="Samanvay Unified Operations Portal"
+                  className="max-h-full max-w-full object-contain"
+                />
+              </div>
               <div className="min-w-0">
                 <div
-                  className={`font-bold tracking-tight leading-none truncate ${
-                    isLightSidebar ? "text-slate-900" : "text-white"
+                  className={`font-samanvay-heading font-extrabold text-base uppercase leading-none truncate ${
+                    isLightSidebar ? "text-[#181240]" : "text-white"
                   }`}
                 >
-                  {organization.brandName}
+                  SAMANVAY
                 </div>
                 <div
-                  className={`text-[11px] mt-1 truncate ${
-                    isLightSidebar ? "text-slate-500" : "text-slate-300/75"
+                  className={`font-samanvay-tagline text-[9px] font-semibold uppercase mt-1 truncate ${
+                    isLightSidebar ? "text-[#1A5E63]" : "text-[#1CA39E]"
                   }`}
-                  title={organization.companyName}
                 >
-                  {organization.companyName}
+                  UNIFIED OPERATIONS PORTAL
                 </div>
-                {organization.companyTagline && (
-                  <div
-                    className={`text-[10px] mt-0.5 truncate italic ${
-                      isLightSidebar ? "text-indigo-600" : "text-indigo-300/85"
-                    }`}
-                    title={organization.companyTagline}
-                  >
-                    {organization.companyTagline}
-                  </div>
-                )}
+                {organization.companyName &&
+                  organization.companyName !== "Samanvay Unified Operations" && (
+                    <div
+                      className={`text-[10.5px] font-medium mt-0.5 truncate ${
+                        isLightSidebar ? "text-slate-500" : "text-slate-300/75"
+                      }`}
+                      title={organization.companyName}
+                    >
+                      {organization.companyName}
+                    </div>
+                  )}
               </div>
             </div>
 

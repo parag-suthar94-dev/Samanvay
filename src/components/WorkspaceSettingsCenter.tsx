@@ -235,9 +235,9 @@ export default function WorkspaceSettingsCenter({
     selectedOrgIdRef.current = selectedOrgId;
   }, [selectedOrgId]);
   const [cloneFromCurrent, setCloneFromCurrent] = useState<boolean>(true);
-  const [brandName, setBrandName] = useState("OpsPulse");
+  const [brandName, setBrandName] = useState("Samanvay");
   const [companyName, setCompanyName] = useState(
-    "OpsPulse Enterprises Pvt. Ltd."
+    "Samanvay Unified Operations"
   );
   const [companyTagline, setCompanyTagline] = useState("");
   const [companyAddress, setCompanyAddress] = useState("");
@@ -321,7 +321,7 @@ export default function WorkspaceSettingsCenter({
   const [creatingRole, setCreatingRole] = useState(false);
 
   const populateOrgForm = useCallback((org: OrganizationInfo) => {
-    setBrandName(org.brandName || "OpsPulse");
+    setBrandName(org.brandName || "Samanvay");
     setCompanyName(org.companyName || "");
     setCompanyTagline(org.companyTagline || "");
     setCompanyAddress(org.companyAddress || "");
@@ -1657,7 +1657,7 @@ export default function WorkspaceSettingsCenter({
                 required
                 value={brandName}
                 onChange={(e) => setBrandName(e.target.value)}
-                placeholder="e.g. OpsPulse"
+                placeholder="e.g. Samanvay"
                 className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-indigo-500"
               />
             </div>
@@ -1671,7 +1671,7 @@ export default function WorkspaceSettingsCenter({
                 required
                 value={companyName}
                 onChange={(e) => setCompanyName(e.target.value)}
-                placeholder="e.g. OpsPulse Enterprises Pvt. Ltd."
+                placeholder="e.g. Samanvay Unified Operations"
                 className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-indigo-500"
               />
             </div>

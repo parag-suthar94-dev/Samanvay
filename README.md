@@ -1,6 +1,6 @@
-# OpsPulse — Unified Stock, HRMS, Attendance, Payroll, Invoices & Document Vault Suite
+# Samanvay — Unified Stock, HRMS, Attendance, Payroll, Invoices & Document Vault Suite
 
-**OpsPulse** is a full-stack multi-organization ERP & HRMS portal built with **Next.js 15 App Router**, **React 19**, **Prisma ORM**, and **Tailwind CSS 4**, ready to run entirely in the cloud on **GitHub + Vercel + Cloud PostgreSQL** with zero local server required, plus a built-in **1-Tap Web Demo ON / OFF Remote** (`/demo-control`).
+**Samanvay** is a full-stack multi-organization ERP & HRMS portal built with **Next.js 15 App Router**, **React 19**, **Prisma ORM**, and **Tailwind CSS 4**, ready to run entirely in the cloud on **GitHub + Vercel + Cloud PostgreSQL** with zero local server required, plus a built-in **1-Tap Web Demo ON / OFF Remote** (`/demo-control`).
 
 ---
 
@@ -28,7 +28,7 @@
 
 ## Web Demo ON / OFF Control (Any Phone, Tablet, or Computer)
 
-When hosted on Vercel, you can access OpsPulse from any browser worldwide with no local machine running.
+When hosted on Vercel, you can access Samanvay from any browser worldwide with no local machine running.
 
 1. **Software 1-Tap Visitor Switch (`/demo-control`)**:
    - Sign in as Admin and click the **`Demo: ON` / `Demo: OFF`** pill in the top header, **or** open `/demo-control` directly on any mobile phone / desktop browser (protected by Admin credentials or a custom **Quick Demo PIN**).

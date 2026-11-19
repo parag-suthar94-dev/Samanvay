@@ -214,8 +214,8 @@ function DocumentsContent() {
   // Document Studio & Letterhead Configuration State
   const [studioLoading, setStudioLoading] = useState(false);
   const [studioOrg, setStudioOrg] = useState<OrganizationIdentity>({
-    brandName: "OpsPulse",
-    companyName: "OpsPulse Enterprises Pvt. Ltd.",
+    brandName: "Samanvay",
+    companyName: "Samanvay Unified Operations",
     companyTagline: "",
     companyAddress: "",
     companyLogo: null,
