@@ -22,6 +22,7 @@ if (
 const runtimeDatabaseUrl =
   process.env.DATABASE_URL_POOLED ||
   process.env.POSTGRES_PRISMA_URL ||
+  process.env.POSTGRES_URL ||
   process.env.DATABASE_URL;
 
 export const prisma =

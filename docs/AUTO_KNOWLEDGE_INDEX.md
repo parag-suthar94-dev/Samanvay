@@ -10,7 +10,7 @@
 | Command | Purpose |
 |---|---|
 | `npm run dev` | `next dev` |
-| `npm run build` | `prisma generate && next build` |
+| `npm run build` | `tsx scripts/vercel-build.ts` |
 | `npm run start` | `next start` |
 | `npm run lint` | `next lint` |
 | `npm run postinstall` | `prisma generate` |
@@ -205,7 +205,7 @@
 | `src/lib/pdf-esign-stamper.ts` | 794 | `ESignSlotRect`, `ParsedESignMeta`, `serializeESignMeta`, `parseESignMeta`, `stampESignatureIntoPdfDataUrl` |
 | `src/lib/pdf-export.ts` | 1441 | `ensurePdfFileName`, `triggerBlobDownload`, `encodeJpegPagesToA4Pdf`, `renderLetterheadElementToPdf`, `downloadLetterheadSheetAsPdf`, `downloadVaultDocumentAsPdf` |
 | `src/lib/portal-theme.ts` | 490 | `SidebarThemeStyle`, `PortalCardRadius`, `PortalThemeConfig`, `PortalThemePreset`, `DEFAULT_PORTAL_THEME`, `normalizeHexColor`, `mixHexColors`, `isLightHexColor` |
-| `src/lib/prisma.ts` | 465 | `prisma`, `ensureBootstrapped` |
+| `src/lib/prisma.ts` | 466 | `prisma`, `ensureBootstrapped` |
 | `src/lib/rbac.ts` | 1509 | `AccessLevel`, `RoleDataScope`, `ProfileSectionAccess`, `PolicyAccessLevel`, `ModuleAccessMap`, `maxAccessLevel`, `isReadOnlyAccess`, `isAllDataAccess` |
 | `src/lib/rent-payroll.ts` | 398 | `RentItemType`, `RentTdsMode`, `PaidByParty`, `RentDocCategory`, `RentPayrollRowItem`, `RentPayrollSummary`, `round2`, `normalizePaidBy` |
 | `src/lib/rent-pdf-merger.ts` | 343 | `RentPdfMergeSource`, `dataUrlToBuffer`, `mergeRentDocumentsToPdfBuffer` |

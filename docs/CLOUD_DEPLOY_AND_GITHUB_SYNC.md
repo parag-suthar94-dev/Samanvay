@@ -59,7 +59,7 @@ DATABASE_URL="<cloud-postgres-url>" npx tsx scripts/db-snapshot.ts restore --for
 ## 4. Environment Variables Needed on Vercel
 Configure these in **Vercel Project Settings → Environment Variables**:
 - `DATABASE_URL` — Direct PostgreSQL connection string (used for `prisma db push`)
-- `DATABASE_URL_POOLED` *(recommended if provided by Neon / Prisma Postgres)* — Pooled PgBouncer connection string
+- `DATABASE_URL_POOLED` / `POSTGRES_PRISMA_URL` / `POSTGRES_URL` *(auto-injected by Vercel Marketplace Neon / Prisma Postgres integrations)* — Pooled runtime connection string (`scripts/vercel-build.ts` automatically detects cloud PostgreSQL / Vercel builds, switches Prisma to `postgresql`, runs `prisma db push`, and leaves local Mac `sqlite` untouched)
 - `JWT_SECRET` — Strong random string (32+ chars) for signing auth & GitHub Owner cookies
 - `DEMO_OWNER_GITHUB_LOGIN` *(optional, defaults to `parag-suthar94-dev`)* — Comma-separated GitHub username(s) permitted to unlock `/demo-control`
 - `GITHUB_OAUTH_CLIENT_ID` & `GITHUB_OAUTH_CLIENT_SECRET` *(optional)* — Enables 1-click GitHub OAuth sign-in on `/demo-control` (callback: `https://<your-domain>/api/demo-control/github/callback`)

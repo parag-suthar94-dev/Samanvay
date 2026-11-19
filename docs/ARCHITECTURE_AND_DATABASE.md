@@ -23,6 +23,7 @@
 │   └── demo-snapshot.json.gz       # Compressed export of full demo database (auto-restored in cloud)
 ├── scripts/
 │   ├── db-snapshot.ts              # Snapshot export/restore & sqlite <-> postgres provider switcher
+│   ├── vercel-build.ts             # Auto-detects Vercel / Postgres URLs, switches provider & pushes schema
 │   └── sync-to-github.sh           # One-command local commit + push updater
 ├── src/
 │   ├── middleware.ts               # Auth JWT verification & public route allowlist (Edge runtime)
@@ -85,6 +86,6 @@
 
 ## 4. Security & Runtime Architecture Notes
 
-1. **Pooled Connections on Serverless**: `src/lib/prisma.ts` prefers `DATABASE_URL_POOLED` / `POSTGRES_PRISMA_URL` for runtime queries on Vercel Functions while direct `DATABASE_URL` is used for `prisma db push` schema pushes.
+1. **Pooled Connections & Zero-Config Cloud Builds**: `src/lib/prisma.ts` prefers `DATABASE_URL_POOLED` / `POSTGRES_PRISMA_URL` / `POSTGRES_URL` for runtime queries on Vercel Functions while direct `DATABASE_URL` is used for schema pushes. `npm run build` (`scripts/vercel-build.ts`) automatically detects Cloud PostgreSQL / `VERCEL`, switches `prisma/schema.prisma` to `postgresql` and runs `prisma db push --skip-generate --accept-data-loss` in CI while leaving local SQLite untouched.
 2. **Automatic Empty-DB Snapshot Hydration**: On cold start, `ensureBootstrapped()` calls `restoreDatabaseSnapshotIfEmpty(prisma)`. When `user.count() === 0`, it decompresses `prisma/demo-snapshot.json.gz`, hydrates DateTime fields, and inserts all 29 models in 3 foreign-key dependency tiers using bounded batch sizes. If the database already contains users, it exits immediately in one `COUNT` query.
 3. **Edge Middleware + GitHub Repo Owner Demo Gate**: `src/middleware.ts` runs at the Edge using `jose` JWT verification and allows public routes (`/login`, `/demo-control`, `/api/favicon`, `/brand/*`, `/api/demo-control/*`, `/api/auth/*`, `GET /api/organization`). Prisma-backed Demo ON/OFF enforcement and `DEMO_OWNER_GITHUB_LOGIN` owner checks execute in Node API routes (`/api/demo-control/*`, `/api/auth/login`, `/api/auth/signup`, `/api/auth/me`, and `getAccessContext`).
