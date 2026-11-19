@@ -1,0 +1,794 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id              String    @id @default(cuid())
+  name            String
+  email           String    @unique
+  passwordHash    String    @default("")
+  role            String    @default("ADMIN") // ADMIN | MANAGER | EMPLOYEE | custom role
+  status          String    @default("ACTIVE") // ACTIVE | INVITED | DISABLED
+  employeeId      String?   @unique
+  employee        Employee? @relation(fields: [employeeId], references: [id], onDelete: SetNull)
+  inviteToken     String?   @unique
+  inviteExpiresAt DateTime?
+  invitedBy       String?
+  lastLoginAt     DateTime?
+  organizationId  String?
+  allowedOrgIdsJson String  @default("[]")
+  createdAt       DateTime  @default(now())
+}
+
+model RolePermission {
+  id                 String   @id @default(cuid())
+  roleName           String   @unique
+  label              String
+  description        String?
+  isSystem           Boolean  @default(false)
+  isContractBased    Boolean  @default(false)
+  moduleAccessJson   String   @default("{}") // { "employee": "WRITE", "employee:dashboard": "READ", ... }
+  profileAccessJson  String   @default("{}") // { "basicIdentity": "READ", "contactAddress": "WRITE", ... }
+  documentAccessJson String   @default("{}") // per-category view & download booleans
+  policyAccess       String   @default("READ") // HIDDEN | READ | WRITE
+  updatedBy          String?
+  updatedAt          DateTime @updatedAt
+  createdAt          DateTime @default(now())
+}
+
+model StockCategory {
+  id        String      @id @default(cuid())
+  name      String      @unique
+  slug      String      @unique
+  color     String      @default("indigo")
+  isSystem  Boolean     @default(false)
+  sortOrder Int         @default(100)
+  createdAt DateTime    @default(now())
+  items     StockItem[]
+}
+
+model StockItem {
+  id           String             @id @default(cuid())
+  sku          String?
+  name         String
+  categoryId   String
+  category     StockCategory      @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+  quantity     Float              @default(0)
+  unit         String             @default("pcs")
+  minThreshold Float              @default(5)
+  unitCost     Float              @default(0)
+  location     String?
+  supplier       String?
+  notes          String?
+  createdByEmail String?
+  updatedAt      DateTime           @updatedAt
+  createdAt      DateTime           @default(now())
+  transactions   StockTransaction[]
+}
+
+model StockTransaction {
+  id               String    @id @default(cuid())
+  itemId           String
+  item             StockItem @relation(fields: [itemId], references: [id], onDelete: Cascade)
+  type             String
+  quantity         Float
+  previousQty      Float
+  newQty           Float
+  reason           String?
+  performedBy      String?
+  performedByEmail String?
+  createdAt        DateTime  @default(now())
+}
+
+model AttendancePolicy {
+  id                      String   @id @default("default")
+  brandName               String   @default("OpsPulse")
+  companyName             String   @default("OpsPulse Enterprises Pvt. Ltd.")
+  companyTagline          String?  @default("")
+  companyAddress          String   @default("2nd Floor, Corporate Tech Park, Mumbai - 400001")
+  companyLogo             String?
+  companyEmail            String?
+  companyPhone            String?
+  companyWebsite          String?
+  companyTaxId            String?
+  payslipConfigJson       String   @default("{}")
+  portalThemeJson         String   @default("{}")
+  workingDays             String   @default("1,2,3,4,5,6") // 0=Sun,1=Mon..6=Sat
+  weeklyWorkingHours      Float    @default(48) // Total standard working hours per week across active workingDays
+  salaryDivisorMode       String   @default("WORKING_DAYS") // WORKING_DAYS | CALENDAR_30 | MONTH_DAYS
+  defaultYearlyFreeLeave  Float    @default(12)
+  maxFreeLeavePerMonth    Float    @default(2) // 0 = no monthly limit
+  maxConsecutiveFreeLeave Float    @default(3) // 0 = no consecutive limit
+  freeLeaveAccrualMode    String   @default("ANYTIME") // ANYTIME | MONTHLY_ACCRUAL | EARNED_MONTHLY_CARRY | EARNED_MONTHLY_LAPSE | EARNED_PERIODIC | EARNED_BY_WORKDAYS | AFTER_PROBATION
+  freeLeaveConfigJson     String   @default("{}")
+  probationDays           Int      @default(90)
+  allowHalfDayFreeLeave   Boolean  @default(true)
+  excessFreeLeaveAction   String   @default("AUTO_UNPAID") // AUTO_UNPAID | BLOCK
+  leaveDeductMode         String   @default("JUST_TAKEN") // JUST_TAKEN | SANDWICH
+  sandwichScope           String   @default("ALL_LEAVES") // ALL_LEAVES | UNPAID_AND_ABSENT_ONLY
+  sandwichBridgeSeparate  Boolean  @default(true)
+  autoSyncYearlyHolidays  Boolean  @default(true)
+  isDefault               Boolean  @default(false)
+  isActive                Boolean  @default(true)
+  createdAt               DateTime @default(now())
+  updatedAt               DateTime @updatedAt
+}
+
+model Holiday {
+  id         String   @id @default(cuid())
+  date       String   @unique // YYYY-MM-DD
+  name       String
+  type       String   @default("PUBLIC") // PUBLIC | FESTIVAL | COMPANY | OPTIONAL
+  icon       String?
+  notes      String?
+  sourceYear Int?
+  createdAt  DateTime @default(now())
+}
+
+model Employee {
+  id                       String             @id @default(cuid())
+  photoUrl                 String?
+  empCode                  String             @unique
+  firstName                String             @default("")
+  lastName                 String             @default("")
+  name                     String
+  email                    String?
+  phone                    String?
+  gender                   String?
+
+  // Contact & Address
+  address                  String?
+  country                  String?
+  state                    String?
+  city                     String?
+  zip                      String?
+
+  // Personal Details
+  dob                      String?
+  qualification            String?
+  experience               String?
+  maritalStatus            String?
+  children                 Int                @default(0)
+
+  // Emergency Contact
+  emergencyContactName     String?
+  emergencyContactPhone    String?
+  emergencyContactRelation String?
+
+  // Position
+  department               String             @default("Operations")
+  designation              String             @default("Executive")
+  jobRole                  String?
+
+  // Employment Details
+  workType                 String             @default("On-Site")
+  employeeType             String             @default("Permanent")
+  shiftName                String             @default("General Shift (09:00 - 18:00)")
+  organizationId           String?
+  company                  String?
+
+  // Reporting & Location
+  managerId                String?
+  workLocation             String?
+  tags                     String?
+
+  // Contact & Compensation
+  workEmail                String?
+  workPhone                String?
+  joinDate                 String
+  contractEndDate          String?
+
+  // Salary (from Contract) & Tax Deductions
+  standardHours            Float              @default(8.5)
+  monthlySalary            Float              @default(30000)
+  salaryPerHour            Float              @default(0)
+  basicSalary              Float              @default(15000)
+  hraSalary                Float              @default(9000)
+  specialAllowance         Float              @default(6000)
+  pfDeduction              Float              @default(0)
+  ptDeduction              Float              @default(200)
+  tdsDeduction             Float              @default(0)
+  tdsMode                  String             @default("AMOUNT") // AMOUNT | PERCENT
+  tdsPercent               Float              @default(0)
+
+  // Leave Policy
+  freeLeaveQuota           Float              @default(12)
+  freeLeavePerMonthCap     Float?
+  freeLeaveCustomJson      String?
+  casualLeaveQuota     Float              @default(12)
+  sickLeaveQuota           Float              @default(10)
+  paidLeaveQuota           Float              @default(15)
+
+  // Account Information
+  bankName                 String?
+  bankAccountNo            String?
+  ifscCode                 String?
+  bankBranch               String?
+  panNumber                String?
+
+  // Bank Address
+  bankAddress              String?
+  bankCountry              String?
+  bankState                String?
+  bankCity                 String?
+
+  isActive                 Boolean            @default(true)
+  createdAt                DateTime           @default(now())
+  user                     User?
+  attendances              AttendanceRecord[]
+  leaves                   LeaveRecord[]
+  payrollRecords           PayrollRecord[]
+  hrRecords                HrRecord[]
+  documents                EmployeeDocument[]
+  loans                    EmployeeLoan[]
+}
+
+model ChangeApprovalRequest {
+  id                String    @id @default(cuid())
+  requesterId       String
+  requesterName     String
+  requesterEmail    String
+  requesterRole     String
+  employeeId        String?
+  module            String    // PROFILE, EMPLOYEE, ATTENDANCE, LEAVE, HR_RECORD, STOCK, DOCUMENTS, POLICIES, PAYROLL, CONFIGURATION
+  actionType        String    // UPDATE_PROFILE, MARK_ATTENDANCE, CREATE_LEAVE, CREATE_HR_RECORD, UPDATE_HR_RECORD, DELETE_HR_RECORD, CREATE_STOCK, UPDATE_STOCK, DELETE_STOCK, STOCK_TXN, UPLOAD_DOCUMENT, SAVE_POLICY, UPDATE_PAYROLL, UPDATE_ORGANIZATION
+  targetId          String?
+  title             String
+  beforeDataJson    String    @default("{}")
+  proposedDataJson  String    @default("{}")
+  status            String    @default("PENDING") // PENDING | APPROVED | REJECTED
+  reviewedBy        String?
+  reviewedByRole    String?
+  reviewNote        String?
+  reviewedAt        DateTime?
+  requesterNotified Boolean   @default(true)
+  createdAt         DateTime  @default(now())
+
+  @@index([status, createdAt])
+  @@index([requesterId, requesterNotified])
+}
+
+model Announcement {
+  id        String   @id @default(cuid())
+  title     String
+  message   String
+  priority  String   @default("INFO") // INFO | IMPORTANT | CELEBRATION
+  isActive  Boolean  @default(true)
+  expiresAt String?
+  createdBy String?
+  createdAt DateTime @default(now())
+}
+
+model EmployeeDocument {
+  id                String    @id @default(cuid())
+  employeeId        String
+  employee          Employee  @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  category          String    // KYC_ID | NDA_AGREEMENT | OFFER_CONTRACT | ACADEMIC_EXP | TDS_CERTIFICATE | TAX_DECLARATION | OTHER_DOC
+  title             String
+  description       String?
+  financialYear     String?
+  fileName          String
+  mimeType          String    @default("application/pdf")
+  fileSize          Int       @default(0)
+  fileDataUrl       String
+  allowDownload     Boolean?  // null = follow role permission, true = allow if role allows, false = lock download
+  requiresESign     Boolean   @default(false)
+  eSignAllowedRoles String?   // JSON array of role names; null / "[]" = any role with canESign access
+  eSignStatus       String    @default("NONE") // NONE | PENDING | SIGNED
+  eSignLabel        String?
+  eSignedAt         DateTime?
+  eSignedByName     String?
+  eSignedByEmail    String?
+  eSignedByRole     String?
+  eSignatureDataUrl String?
+  uploadedByName    String
+  uploadedByRole    String
+  status            String    @default("APPROVED") // APPROVED | PENDING
+  createdAt         DateTime  @default(now())
+
+  @@index([employeeId, category])
+}
+
+model OrganizationPolicy {
+  id                 String   @id @default(cuid())
+  title              String
+  category           String   @default("HR Handbook")
+  version            String   @default("v1.0")
+  effectiveDate      String?
+  summary            String?
+  content            String
+  fileName           String?
+  fileDataUrl        String?
+  isPublished        Boolean  @default(true)
+  acknowledgedByJson String   @default("[]")
+  updatedBy          String?
+  updatedAt          DateTime @updatedAt
+  createdAt          DateTime @default(now())
+}
+
+model HrRecord {
+  id         String    @id @default(cuid())
+  module     String    // EMPLOYEE, ATTENDANCE, PAYROLL, HOLIDAY_POLICY, TAX, RECRUITMENT, ONBOARDING, OFFBOARDING, ASSETS, SALARY_SLIP
+  category   String    // REQUEST, DISCIPLINE, WORK_SCHEDULE, COMP_OFF, TIME_POLICY, LOAN_ADVANCE, REIMBURSEMENT, CONTRACT, LEAVE_ALLOCATION, RESTRICTED_PERIOD, TAX_SLAB, TDS_ENTRY, JOB_OPENING, CANDIDATE, INTERVIEW, SURVEY, TALENT_POOL, ONBOARDING_CANDIDATE, ONBOARDING_TASK, EXIT_PROCESS, ASSET, ASSET_BATCH, ASSET_ALLOCATION, ASSET_HISTORY, CONFIG
+  title      String
+  subtitle   String?
+  status     String    @default("ACTIVE")
+  employeeId String?
+  employee   Employee? @relation(fields: [employeeId], references: [id], onDelete: SetNull)
+  amount     Float?
+  date       String?
+  endDate    String?
+  metaJson   String    @default("{}")
+  createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @updatedAt
+
+  @@index([module, category])
+}
+
+model AttendanceRecord {
+  id            String   @id @default(cuid())
+  employeeId    String
+  employee      Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  date          String   // YYYY-MM-DD
+  status        String   // PRESENT, ABSENT, HALF_DAY, LATE, ON_LEAVE
+  checkIn       String?  // HH:mm
+  checkOut      String?  // HH:mm
+  hoursWorked   Float?
+  overtimeHours Float    @default(0)
+  isValidated   Boolean  @default(true)
+  leaveType     String?  // FREE, UNPAID, CASUAL, SICK, PAID
+  deductSalary  Boolean  @default(false)
+  leaveRecordId String?
+  notes         String?
+  markedBy      String?
+  updatedAt     DateTime @updatedAt
+
+  @@unique([employeeId, date])
+}
+
+model LeaveRecord {
+  id                String   @id @default(cuid())
+  employeeId        String
+  employee          Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  leaveType         String   // FREE, UNPAID, CASUAL, SICK, PAID
+  startDate         String   // YYYY-MM-DD
+  endDate           String   // YYYY-MM-DD
+  isHalfDay         Boolean  @default(false)
+  daysCount         Float
+  workingDaysTaken  Float    @default(1)
+  sandwichDaysAdded Float    @default(0)
+  deductModeUsed    String   @default("JUST_TAKEN") // JUST_TAKEN | SANDWICH
+  paidPortionDays   Float    @default(0)
+  unpaidPortionDays Float    @default(0)
+  deductSalary      Boolean  @default(false)
+  deductionAmount   Float    @default(0)
+  reason            String?
+  rejectionReason   String?
+  status            String   @default("APPROVED") // APPROVED, PENDING, REJECTED
+  approvedBy        String?
+  createdAt         DateTime @default(now())
+}
+
+model PayrollRecord {
+  id                String   @id @default(cuid())
+  employeeId        String
+  employee          Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  month             String   // YYYY-MM
+  totalCalendarDays Int
+  scheduledWorkDays Int
+  presentDays       Float
+  paidLeaveDays     Float
+  freeLeaveDays     Float
+  unpaidLeaveDays   Float
+  absentDays        Float
+  sandwichExtraDays Float    @default(0)
+  totalLopDays      Float
+  basicEarned       Float
+  hraEarned         Float
+  allowanceEarned   Float
+  bonusAmount       Float    @default(0)
+  grossSalary       Float
+  lopDeduction      Float
+  pfDeduction       Float    @default(0)
+  ptDeduction       Float    @default(0)
+  tdsDeduction      Float    @default(0)
+  otherDeduction    Float    @default(0)
+  totalDeductions   Float
+  netPayable        Float
+  deductModeApplied String   @default("JUST_TAKEN")
+  status            String   @default("DRAFT") // DRAFT | FINALIZED | PAID
+  paidDate          String?
+  remarks           String?
+  updatedAt         DateTime @updatedAt
+  createdAt         DateTime @default(now())
+
+  @@unique([employeeId, month])
+}
+
+model StockVendor {
+  id              String       @id @default(cuid())
+  companyName     String
+  vendorName      String
+  phone           String?
+  email           String?
+  gstin           String?
+  address         String?
+  category        String?
+  visitingCardUrl String?
+  notes           String?
+  isActive        Boolean      @default(true)
+  createdAt       DateTime     @default(now())
+  updatedAt       DateTime     @updatedAt
+  bills           VendorBill[]
+}
+
+model VendorBill {
+  id          String      @id @default(cuid())
+  vendorId    String
+  vendor      StockVendor @relation(fields: [vendorId], references: [id], onDelete: Cascade)
+  billNumber  String
+  billDate    String
+  dueDate     String?
+  amount      Float       @default(0)
+  taxAmount   Float       @default(0)
+  status      String      @default("PAID") // PAID | UNPAID | PARTIAL
+  fileName    String
+  mimeType    String
+  fileSize    Int         @default(0)
+  fileDataUrl String
+  notes       String?
+  uploadedBy  String?
+  createdAt   DateTime    @default(now())
+}
+
+model InvoiceClient {
+  id              String             @id @default(cuid())
+  clientCode      String             @unique
+  clientName      String
+  companyName     String
+  email           String?
+  phone           String?
+  logoUrl         String?
+  billingAddress  String?
+  shippingAddress String?
+  city            String?
+  state           String?
+  country         String?            @default("India")
+  pincode         String?
+  gstin           String?
+  cin             String?
+  pan             String?
+  website         String?
+  currency        String             @default("INR")
+  paymentTerms    String?            @default("Net 15 Days")
+  notes           String?
+  isActive        Boolean            @default(true)
+  createdAt       DateTime           @default(now())
+  updatedAt       DateTime           @updatedAt
+  invoices        WorkspaceInvoice[]
+}
+
+model InvoiceTemplate {
+  id                   String             @id @default(cuid())
+  name                 String
+  description          String?
+  isDefault            Boolean            @default(false)
+  organizationId       String?
+  companyName          String
+  companyTagline       String?
+  companyLogo          String?
+  companyAddress       String?
+  companyEmail         String?
+  companyPhone         String?
+  companyWebsite       String?
+  gstin                String?
+  cin                  String?
+  pan                  String?
+  bankName             String?
+  bankAccountNo        String?
+  bankIfsc             String?
+  bankBranch           String?
+  upiId                String?
+  signatoryName        String?
+  signatoryDesignation String?
+  signatureUrl         String?
+  stampUrl             String?
+  invoicePrefix        String             @default("INV")
+  defaultCurrency      String             @default("INR")
+  defaultTerms         String?
+  defaultNotes         String?
+  styleConfigJson      String             @default("{}")
+  createdAt            DateTime           @default(now())
+  updatedAt            DateTime           @updatedAt
+  invoices             WorkspaceInvoice[]
+}
+
+model WorkspaceInvoice {
+  id                   String           @id @default(cuid())
+  kind                 String           @default("GENERATED") // GENERATED | RAISED
+  invoiceNumber        String
+  status               String           @default("SENT")
+  issueDate            String
+  dueDate              String?
+  currency             String           @default("INR")
+  clientId             String?
+  client               InvoiceClient?   @relation(fields: [clientId], references: [id], onDelete: SetNull)
+  templateId           String?
+  template             InvoiceTemplate? @relation(fields: [templateId], references: [id], onDelete: SetNull)
+  billerName           String
+  billerCompany        String?
+  billerEmail          String?
+  billerPhone          String?
+  billerAddress        String?
+  billerGstin          String?
+  billerCin            String?
+  billerPan            String?
+  billerLogo           String?
+  recipientName        String
+  recipientCompany     String?
+  recipientEmail       String?
+  recipientPhone       String?
+  recipientAddress     String?
+  recipientGstin       String?
+  recipientCin         String?
+  placeOfSupply        String?
+  poNumber             String?
+  subject              String?
+  lineItemsJson        String           @default("[]")
+  subtotal             Float            @default(0)
+  discountTotal        Float            @default(0)
+  taxMode              String           @default("CGST_SGST") // CGST_SGST | IGST | FLAT | NONE
+  taxTotal             Float            @default(0)
+  shippingAmount       Float            @default(0)
+  tdsPercent           Float            @default(0)
+  tdsAmount            Float            @default(0)
+  grandTotal           Float            @default(0)
+  amountPaid           Float            @default(0)
+  bankDetailsJson      String           @default("{}")
+  signatoryName        String?
+  signatoryDesignation String?
+  signatureUrl         String?
+  stampUrl             String?
+  terms                String?
+  notes                String?
+  styleConfigJson      String           @default("{}")
+  sourceMode           String           @default("BUILDER") // BUILDER | UPLOAD
+  uploadedFileName     String?
+  uploadedMimeType     String?
+  uploadedFileDataUrl  String?
+  createdByUserId      String?
+  createdByName        String?
+  createdByEmail       String?
+  createdByRole        String?
+  lastSentAt           DateTime?
+  lastReminderAt       DateTime?
+  reminderCount        Int              @default(0)
+  activityLogJson      String           @default("[]")
+  createdAt            DateTime         @default(now())
+  updatedAt            DateTime         @updatedAt
+
+  @@index([kind, createdAt])
+  @@index([createdByUserId, kind])
+}
+
+model EmployeeLoan {
+  id                          String               @id @default(cuid())
+  loanNumber                  String               @unique
+  kind                        String               @default("LOAN") // LOAN | SALARY_ADVANCE
+  employeeId                  String
+  employee                    Employee             @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  title                       String
+  purposeNotes                String?
+  principalAmount             Float
+  isInterestFree              Boolean              @default(true)
+  interestRateAnnual          Float                @default(0)
+  interestType                String               @default("REDUCING") // REDUCING | FLAT
+  emiInputMode                String               @default("TENURE_MONTHS") // TENURE_MONTHS | EMI_AMOUNT
+  tenureMonths                Int                  @default(1)
+  monthlyEmiAmount            Float                @default(0)
+  totalInterestAmount         Float                @default(0)
+  totalPayableAmount          Float                @default(0)
+  totalCollectedAmount        Float                @default(0)
+  remainingBalance            Float                @default(0)
+  requestDate                 String
+  disbursementDate            String?
+  emiStartMonth               String               // YYYY-MM
+  disbursementMode            String?
+  disbursementRef             String?
+  status                      String               @default("PENDING") // PENDING | APPROVED | ACTIVE | CLOSED | REJECTED
+  approvedByName              String?
+  approvedAt                  DateTime?
+  rejectionReason             String?
+  sanctionLetterAutoIssue     Boolean              @default(true)
+  sanctionLetterRequiresESign Boolean              @default(true)
+  sanctionDocumentId          String?
+  closureLetterAutoIssue      Boolean              @default(true)
+  closureLetterRequiresESign  Boolean              @default(true)
+  closureDocumentId           String?
+  closedAt                    DateTime?
+  closureRemarks              String?
+  proposedByName              String?
+  proposedAt                  DateTime?
+  employeeDecisionAt          DateTime?
+  employeeSignedAt            DateTime?
+  disbursedByName             String?
+  disbursedAt                 DateTime?
+  penaltyMode                 String               @default("NONE") // NONE | PERCENT | FIXED | LOWER_OF_BOTH
+  penaltyPercent              Float                @default(0)
+  penaltyFixedAmount          Float                @default(0)
+  totalPenaltyAmount          Float                @default(0)
+  createdByUserId             String?
+  workflowHistoryJson         String               @default("[]")
+  createdByName               String?
+  createdByRole               String?
+  createdAt                   DateTime             @default(now())
+  updatedAt                   DateTime             @updatedAt
+  installments                LoanEmiInstallment[]
+
+  @@index([employeeId, status])
+  @@index([kind, createdAt])
+}
+
+model LoanEmiInstallment {
+  id                 String       @id @default(cuid())
+  loanId             String
+  loan               EmployeeLoan @relation(fields: [loanId], references: [id], onDelete: Cascade)
+  installmentNo      Int
+  month              String       // YYYY-MM
+  dueDate            String?
+  openingBalance     Float        @default(0)
+  scheduledEmi       Float        @default(0)
+  principalComponent Float        @default(0)
+  interestComponent  Float        @default(0)
+  penaltyAmount      Float        @default(0)
+  closingBalance     Float        @default(0)
+  collectionStatus   String       @default("PENDING") // PENDING | COLLECTED | SKIPPED | PARTIAL
+  collectedAmount    Float        @default(0)
+  collectedDate      String?
+  paymentMethod      String?
+  referenceNo        String?
+  remarks            String?
+  recordedByName     String?
+  recordedAt         DateTime?
+  createdAt          DateTime     @default(now())
+  updatedAt          DateTime     @updatedAt
+
+  @@index([loanId, installmentNo])
+  @@index([month])
+}
+
+model RentProperty {
+  id                  String              @id @default(cuid())
+  organizationId      String              @default("org-default")
+  itemType            String              @default("PROPERTY")
+  title               String
+  ownerName           String              @default("")
+  ownerPhone          String              @default("")
+  ownerPan            String              @default("")
+  addressLine         String              @default("")
+  city                String              @default("")
+  state               String              @default("")
+  country             String              @default("India")
+  pincode             String              @default("")
+  rentInDate          String
+  rentOutDate         String              @default("")
+  isCurrentlyRenting  Boolean             @default(true)
+  rentAmount          Float               @default(0)
+  tdsMode             String              @default("PERCENTAGE")
+  tdsValue            Float               @default(0)
+  tdsAmount           Float               @default(0)
+  maintenanceAmount   Float               @default(0)
+  maintenancePaidBy   String              @default("ORGANIZATION")
+  electricityPaidBy   String              @default("ORGANIZATION")
+  municipalTaxPaidBy  String              @default("OWNER")
+  securityDeposit     Float               @default(0)
+  notes               String              @default("")
+  status              String              @default("ACTIVE")
+  documents           RentDocument[]
+  payrollRecords      RentPayrollRecord[]
+  createdAt           DateTime            @default(now())
+  updatedAt           DateTime            @updatedAt
+
+  @@index([organizationId])
+  @@index([status])
+}
+
+model RentDocument {
+  id             String       @id @default(cuid())
+  propertyId     String
+  property       RentProperty @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+  organizationId String       @default("org-default")
+  category       String
+  title          String
+  billingMonth   String       @default("")
+  billAmount     Float        @default(0)
+  paidBy         String       @default("ORGANIZATION")
+  fileName       String
+  mimeType       String
+  fileSize       Int          @default(0)
+  fileData       String
+  notes          String       @default("")
+  uploadedByName String       @default("")
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+
+  @@index([propertyId, category])
+  @@index([propertyId, billingMonth])
+  @@index([organizationId])
+}
+
+model RentPayrollRecord {
+  id             String       @id @default(cuid())
+  propertyId     String
+  property       RentProperty @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+  organizationId String       @default("org-default")
+  month          String
+  propertyTitle  String
+  itemType       String       @default("PROPERTY")
+  ownerName      String       @default("")
+  grossRent      Float        @default(0)
+  tdsMode        String       @default("PERCENTAGE")
+  tdsValue       Float        @default(0)
+  tdsAmount      Float        @default(0)
+  netRentPayable Float        @default(0)
+  status         String       @default("PENDING")
+  paidDate       String       @default("")
+  remarks        String       @default("")
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+
+  @@unique([propertyId, month])
+  @@index([organizationId, month])
+}
+
+model HolidayYearRollover {
+  id          String   @id @default(cuid())
+  targetYear  Int      @unique
+  sourceYear  Int
+  triggerMode String   @default("AUTO_JAN_1") // AUTO_JAN_1 | MANUAL_SYNC
+  syncedCount Int      @default(0)
+  summaryJson String   @default("[]")
+  executedAt  DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}
+
+model HolidayCustomIcon {
+  id                String   @id // built-in icon id (when overridden) or "custom-<slug>"
+  label             String
+  category          String   @default("INDIAN_FESTIVAL")
+  defaultType       String   @default("FESTIVAL")
+  defaultSubtitle   String   @default("Festive Celebration & Holiday")
+  keywordsJson      String   @default("[]")
+  themeKey          String   @default("amberGold")
+  artMode           String   @default("svg") // "svg" | "emoji" | "image"
+  artValue          String   @default("diwali")
+  isBuiltinOverride Boolean  @default(false)
+  updatedBy         String?
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+}
+
+model MarkedDay {
+  id                String   @id @default(cuid())
+  organizationId    String   @default("default")
+  date              String   // YYYY-MM-DD (original or selected date)
+  monthDay          String   // MM-DD (e.g. "06-15" for fast yearly projection)
+  originYear        Int?     // e.g. 2019 for Company Founding Year / Anniversary start year
+  title             String
+  category          String   @default("CELEBRATION") // COMPANY_FOUNDING | BIRTHDAY | ANNIVERSARY | MILESTONE | CELEBRATION
+  personOrSubLabel  String   @default("")
+  icon              String   @default("company-founding")
+  notes             String?
+  isRecurringYearly Boolean  @default(true)
+  createdBy         String?
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  @@index([organizationId, monthDay])
+  @@index([date])
+}
