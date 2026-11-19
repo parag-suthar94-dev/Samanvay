@@ -1,7 +1,7 @@
 "use client";
 
 import React from "react";
-import { Palette, Plus, X } from "lucide-react";
+import { Bold, Italic, Palette, Plus, Underline, X } from "lucide-react";
 import {
   type TextColorConfig,
   type TextColorMode,
@@ -190,8 +190,31 @@ export function StyledBrandText({
 }) {
   if (!text) return null;
 
-  if (!config || config.mode === "DEFAULT") {
+  if (!config) {
     return <span className={className}>{text}</span>;
+  }
+
+  const typoStyle: React.CSSProperties = {
+    ...(typeof config.bold === "boolean"
+      ? { fontWeight: config.bold ? 800 : 400 }
+      : {}),
+    ...(typeof config.italic === "boolean"
+      ? { fontStyle: config.italic ? "italic" : "normal" }
+      : {}),
+    ...(typeof config.underline === "boolean"
+      ? {
+          textDecorationLine: config.underline ? "underline" : "none",
+          textUnderlineOffset: "3px",
+        }
+      : {}),
+  };
+
+  if (config.mode === "DEFAULT") {
+    return (
+      <span className={className} style={typoStyle}>
+        {text}
+      </span>
+    );
   }
 
   if (config.mode === "GRADIENT") {
@@ -206,6 +229,10 @@ export function StyledBrandText({
       <span
         className={className}
         style={{
+          ...typoStyle,
+          ...(config.underline
+            ? { textDecorationColor: palette[0] || "#2573B8" }
+            : {}),
           backgroundImage: `linear-gradient(${angle}deg, ${palette.join(", ")})`,
           WebkitBackgroundClip: "text",
           backgroundClip: "text",
@@ -221,16 +248,36 @@ export function StyledBrandText({
 
   const segments = computeTextColorSegments(text, config);
   if (!segments) {
-    return <span className={className}>{text}</span>;
+    return (
+      <span className={className} style={typoStyle}>
+        {text}
+      </span>
+    );
   }
 
+  const outerTypo: React.CSSProperties = {
+    ...(typeof config.bold === "boolean"
+      ? { fontWeight: config.bold ? 800 : 400 }
+      : {}),
+    ...(typeof config.italic === "boolean"
+      ? { fontStyle: config.italic ? "italic" : "normal" }
+      : {}),
+  };
+
   return (
-    <span className={className}>
+    <span className={className} style={outerTypo}>
       {segments.map((seg, idx) => (
         <span
           key={idx}
           style={{
             color: seg.color,
+            ...(typeof config.underline === "boolean"
+              ? {
+                  textDecorationLine: config.underline ? "underline" : "none",
+                  textDecorationColor: seg.color,
+                  textUnderlineOffset: "3px",
+                }
+              : {}),
             WebkitPrintColorAdjust: "exact",
             printColorAdjust: "exact",
           }}
@@ -420,37 +467,93 @@ export default function BrandTextColorEditor({
 
   return (
     <div className="p-3.5 rounded-2xl border border-slate-200/90 bg-slate-50/70 space-y-3">
-      {/* Top Row: Label + Mode Selector */}
+      {/* Top Row: Label + Font Style (B / I / U) + Mode Selector */}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-slate-700">
           <Palette className="w-3.5 h-3.5 text-indigo-600" />
           <span>{label}</span>
         </div>
 
-        <div className="flex flex-wrap rounded-xl bg-white border border-slate-200 p-0.5 gap-0.5 text-[11px] font-bold">
-          {(
-            [
-              { id: "DEFAULT", label: "Default" },
-              { id: "SINGLE", label: "1 Color" },
-              { id: "BY_WORD", label: "By Word" },
-              { id: "BY_LENGTH", label: "By Length (%)" },
-              { id: "GRADIENT", label: "Gradient" },
-            ] as { id: TextColorMode; label: string }[]
-          ).map((m) => (
+        <div className="flex flex-wrap items-center gap-1.5">
+          {/* Bold / Italic / Underline Toggles */}
+          <div
+            className="inline-flex items-center rounded-xl bg-white border border-slate-200 p-0.5 gap-0.5"
+            role="group"
+            aria-label={`${label} typography styles`}
+          >
             <button
-              key={m.id}
               type="button"
               disabled={disabled}
-              onClick={() => handleModeSelect(m.id)}
-              className={`px-2.5 py-1 rounded-lg transition cursor-pointer disabled:opacity-50 ${
-                value.mode === m.id
-                  ? "bg-indigo-600 text-white"
+              title="Toggle Bold"
+              aria-pressed={value.bold !== false}
+              onClick={() =>
+                onChange({ ...value, bold: !(value.bold !== false) })
+              }
+              className={`w-7 h-7 rounded-lg flex items-center justify-center transition cursor-pointer disabled:opacity-50 ${
+                value.bold !== false
+                  ? "bg-slate-900 text-white shadow-2xs"
                   : "text-slate-600 hover:bg-slate-100"
               }`}
             >
-              {m.label}
+              <Bold className="w-3.5 h-3.5" />
             </button>
-          ))}
+            <button
+              type="button"
+              disabled={disabled}
+              title="Toggle Italic"
+              aria-pressed={Boolean(value.italic)}
+              onClick={() => onChange({ ...value, italic: !value.italic })}
+              className={`w-7 h-7 rounded-lg flex items-center justify-center transition cursor-pointer disabled:opacity-50 ${
+                value.italic
+                  ? "bg-slate-900 text-white shadow-2xs"
+                  : "text-slate-600 hover:bg-slate-100"
+              }`}
+            >
+              <Italic className="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
+              disabled={disabled}
+              title="Toggle Underline"
+              aria-pressed={Boolean(value.underline)}
+              onClick={() =>
+                onChange({ ...value, underline: !value.underline })
+              }
+              className={`w-7 h-7 rounded-lg flex items-center justify-center transition cursor-pointer disabled:opacity-50 ${
+                value.underline
+                  ? "bg-slate-900 text-white shadow-2xs"
+                  : "text-slate-600 hover:bg-slate-100"
+              }`}
+            >
+              <Underline className="w-3.5 h-3.5" />
+            </button>
+          </div>
+
+          <div className="flex flex-wrap rounded-xl bg-white border border-slate-200 p-0.5 gap-0.5 text-[11px] font-bold">
+            {(
+              [
+                { id: "DEFAULT", label: "Default" },
+                { id: "SINGLE", label: "1 Color" },
+                { id: "BY_WORD", label: "By Word" },
+                { id: "BY_LENGTH", label: "By Length (%)" },
+                { id: "GRADIENT", label: "Gradient" },
+              ] as { id: TextColorMode; label: string }[]
+            ).map((m) => (
+              <button
+                key={m.id}
+                type="button"
+                disabled={disabled}
+                onClick={() => handleModeSelect(m.id)}
+                className={`px-2.5 py-1 rounded-lg transition cursor-pointer disabled:opacity-50 ${
+                  value.mode === m.id
+                    ? "bg-indigo-600 text-white"
+                    : "text-slate-600 hover:bg-slate-100"
+                }`}
+              >
+                {m.label}
+              </button>
+            ))}
+          </div>
         </div>
       </div>
 
@@ -768,27 +871,27 @@ export default function BrandTextColorEditor({
         </div>
       )}
 
-      {/* Live Preview Strip */}
-      {value.mode !== "DEFAULT" && (
-        <div
-          className={`px-3.5 py-2 rounded-xl border flex items-center justify-between gap-3 ${
-            hasLightColorInPalette
-              ? "bg-[#0F1035] border-[#181240]"
-              : "bg-white border-slate-200/90"
+      {/* Live Preview Strip (Always shown so Bold / Italic / Underline updates live in every mode) */}
+      <div
+        className={`px-3.5 py-2 rounded-xl border flex items-center justify-between gap-3 ${
+          value.mode !== "DEFAULT" && hasLightColorInPalette
+            ? "bg-[#0F1035] border-[#181240]"
+            : "bg-white border-slate-200/90"
+        }`}
+      >
+        <span
+          className={`text-[10px] font-bold uppercase tracking-wider shrink-0 ${
+            value.mode !== "DEFAULT" && hasLightColorInPalette
+              ? "text-slate-300"
+              : "text-slate-400"
           }`}
         >
-          <span
-            className={`text-[10px] font-bold uppercase tracking-wider shrink-0 ${
-              hasLightColorInPalette ? "text-slate-300" : "text-slate-400"
-            }`}
-          >
-            Live Font Preview
-          </span>
-          <div className="text-sm font-extrabold truncate">
-            <StyledBrandText text={previewStr} config={value} />
-          </div>
+          Live Preview
+        </span>
+        <div className="text-sm text-slate-900 truncate">
+          <StyledBrandText text={previewStr} config={value} />
         </div>
-      )}
+      </div>
     </div>
   );
 }

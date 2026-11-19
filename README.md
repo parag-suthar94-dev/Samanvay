@@ -87,10 +87,10 @@ Samanvay uses an adaptive **per-organization branding resolver** across `AppShel
 2. **Dynamic Custom Organization Branding, Favicon & Font Customizer**:
    - When an organization configures a custom logo, **Browser Tab Favicon** (defaults to the org logo automatically or supports a dedicated custom upload), **Workspace Short / Brand Name**, **Company Legal Name**, **Organization Tagline**, or **Portal Theme**, switching organizations dynamically updates the browser favicon, Sidebar Masthead, Mobile Header, Topbar Pill, Login Screen, Salary Slips, Invoices, and A4 Letterheads.
    - Configurable **Sidebar Masthead Options** let each organization choose whether the sidebar top title shows **Workspace Short / Brand Name**, **Company Legal Name**, or **Show Both**, plus whether to **Show or Hide the Tagline** in the sidebar.
-   - Supports independent multi-color styling (`Default`, `1 Color`, `By Word` [Split / Alternate / Click Each Word], `By Length (%)`, and `Linear Gradient`) for:
-     - **Workspace Short / Brand Name Font Color** (`brandNameColor`)
-     - **Company Name Font Color** (`companyNameColor`)
-     - **Tagline Font Color** (`taglineColor`)
+   - Supports independent **Bold (`B`) · Italic (`I`) · Underline (`U`)** toggles alongside multi-color styling (`Default`, `1 Color`, `By Word` [Split / Alternate / Click Each Word], `By Length (%)`, and `Linear Gradient`) across Sidebar, Login, Salary Slips, and Document Letterheads for:
+     - **Workspace Short / Brand Name** (`brandNameColor`)
+     - **Company Legal Name** (`companyNameColor`)
+     - **Organization Tagline** (`taglineColor`)
 
 ---
 
@@ -179,10 +179,18 @@ npm run github:sync -- --with-snapshot "Updated demo data"
 
 ---
 
-## Knowledge Base & Technical Documentation
+## AI-Ready Living Knowledge Base (Auto-Updated on Every Change)
+
+Samanvay ships with a self-maintaining Knowledge Base designed so any AI coding assistant (Antigravity, Gemini, Claude Code, Codex, Cursor, GitHub Copilot) understands the exact architecture and **keeps documentation synchronized on every change**:
+
+- **`AGENTS.md`**, **`GEMINI.md`**, and **`.agents/rules/knowledge-base-sync.md`** instruct AI tools automatically on repository invariants and enforce doc updates whenever code, schema, UI, or APIs change.
+- **`npm run kb:update`** (`scripts/update-knowledge-base.ts`) introspects Prisma models, App Router pages, HTTP methods on every API endpoint, libraries, and UI components into **[`docs/AUTO_KNOWLEDGE_INDEX.md`](docs/AUTO_KNOWLEDGE_INDEX.md)**.
+- **Automatic Sync on Commit & Push**: `.githooks/pre-commit` (activated via `git config core.hooksPath .githooks` / `npm install`) and `npm run github:sync` run `npm run kb:update` automatically before commits and GitHub pushes.
 
 | Document | Contents |
 | :--- | :--- |
+| [AI Agent Guide (`AGENTS.md`)](AGENTS.md) | Architectural invariants, rules for future AI edits & Knowledge Base checklist |
+| [Auto Knowledge Index](docs/AUTO_KNOWLEDGE_INDEX.md) | Live auto-generated map of all Prisma models, routes, API endpoints, libs & components |
 | [Master Knowledge Base](docs/KNOWLEDGE_BASE.md) | Platform overview, multi-organization workspaces, RBAC model, approval workflow, theme & date/time settings, and demo credentials |
 | [Modules & Workflows](docs/MODULES_AND_WORKFLOWS.md) | Detailed functional specs for Stock, Invoices, Employees, Attendance & Leaves, Company Calendar, Payroll & Loans/Advances (6-stage E-Sign & Missed-EMI engine), Document Vault, Assets & Recruitment |
 | [Architecture & Database](docs/ARCHITECTURE_AND_DATABASE.md) | Directory structure, all 29 Prisma models, API endpoints, Edge JWT auth, Demo Gate middleware & compressed snapshot restore system |

@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Automatically refresh the repository AI Knowledge Base index before every commit
+if command -v npx >/dev/null 2>&1; then
+  npx --no-install tsx scripts/update-knowledge-base.ts
+  git add docs/AUTO_KNOWLEDGE_INDEX.md
+fi

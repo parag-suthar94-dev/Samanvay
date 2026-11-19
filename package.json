@@ -14,6 +14,8 @@
     "db:snapshot:restore": "tsx scripts/db-snapshot.ts restore",
     "db:use-postgres": "tsx scripts/db-snapshot.ts use-postgres && prisma generate",
     "db:use-sqlite": "tsx scripts/db-snapshot.ts use-sqlite && prisma generate",
+    "kb:update": "tsx scripts/update-knowledge-base.ts",
+    "prepare": "git config core.hooksPath .githooks 2>/dev/null || true",
     "github:sync": "bash scripts/sync-to-github.sh"
   },
   "dependencies": {

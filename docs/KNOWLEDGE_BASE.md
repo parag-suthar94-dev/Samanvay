@@ -58,7 +58,7 @@ To let the repository owner turn public demo access ON or OFF from any mobile or
 
 ### Brand Logo Assets & Dynamic Organization Favicon (`public/brand/` & `/api/favicon`)
 - `public/brand/samanvay-icon.png` — Transparent PNG interwoven 4-loop emblem (default portal emblem & default favicon)
-- **Dynamic Organization Branding & Favicon**: Active organizations automatically override sidebar masthead, login hero, and `/api/favicon` browser tab icons (supporting either the org logo automatically or a custom uploaded favicon, plus **Brand Name / Company Legal Name / Both** sidebar title selector and **Show / Hide Tagline** toggle).
+- **Dynamic Organization Branding, Font Styling & Favicon**: Active organizations automatically override sidebar masthead, login hero, and `/api/favicon` browser tab icons (supporting either the org logo automatically or a custom uploaded favicon, **Brand Name / Company Legal Name / Both** sidebar title selector, **Show / Hide Tagline** toggle, and independent **Bold / Italic / Underline + Multi-Color** styling for Brand Name, Company Legal Name, and Tagline).
 - `public/brand/samanvay-logo-horizontal-light.jpg` — Horizontal wordmark for light surfaces
 - `public/brand/samanvay-logo-stacked-light.jpg` — Stacked emblem + wordmark
 - `public/brand/samanvay-logo-horizontal-dark.jpg` — Horizontal wordmark for Midnight Navy dark surfaces

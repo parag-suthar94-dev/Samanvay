@@ -14,6 +14,9 @@ for arg in "$@"; do
   fi
 done
 
+echo "Refreshing AI Knowledge Base index (docs/AUTO_KNOWLEDGE_INDEX.md)..."
+npm run kb:update
+
 if [ "$WITH_SNAPSHOT" = true ]; then
   echo "Exporting current local database snapshot to prisma/demo-snapshot.json.gz..."
   npm run db:snapshot:export
@@ -39,4 +42,4 @@ fi
 CURRENT_BRANCH="$(git rev-parse --abbrev-ref HEAD)"
 echo "Pushing branch '$CURRENT_BRANCH' to GitHub origin..."
 git push -u origin "$CURRENT_BRANCH"
-echo "Done! Changes are on GitHub and Vercel auto-deployment has been triggered."
+echo "Done! Changes (and updated Knowledge Base) are on GitHub and Vercel auto-deployment has been triggered."

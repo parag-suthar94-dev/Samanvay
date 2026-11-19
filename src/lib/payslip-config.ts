@@ -137,6 +137,9 @@ export interface TextColorConfig {
   customWordColorIndices: number[];
   lengthPercentages: number[];
   gradientAngle: number;
+  bold?: boolean;
+  italic?: boolean;
+  underline?: boolean;
 }
 
 export const DEFAULT_BRAND_NAME_COLOR: TextColorConfig = {
@@ -147,6 +150,9 @@ export const DEFAULT_BRAND_NAME_COLOR: TextColorConfig = {
   customWordColorIndices: [],
   lengthPercentages: [50, 50],
   gradientAngle: 90,
+  bold: true,
+  italic: false,
+  underline: false,
 };
 
 export const DEFAULT_COMPANY_NAME_COLOR: TextColorConfig = {
@@ -157,6 +163,9 @@ export const DEFAULT_COMPANY_NAME_COLOR: TextColorConfig = {
   customWordColorIndices: [],
   lengthPercentages: [50, 50],
   gradientAngle: 90,
+  bold: true,
+  italic: false,
+  underline: false,
 };
 
 export const DEFAULT_TAGLINE_COLOR: TextColorConfig = {
@@ -167,6 +176,9 @@ export const DEFAULT_TAGLINE_COLOR: TextColorConfig = {
   customWordColorIndices: [],
   lengthPercentages: [50, 50],
   gradientAngle: 90,
+  bold: false,
+  italic: false,
+  underline: false,
 };
 
 export interface PayslipFieldVisibility {
@@ -435,6 +447,15 @@ export function normalizeTextColorConfig(
     ? Number(obj.gradientAngle)
     : fallback.gradientAngle;
 
+  const bold =
+    typeof obj.bold === "boolean" ? obj.bold : fallback.bold ?? true;
+  const italic =
+    typeof obj.italic === "boolean" ? obj.italic : fallback.italic ?? false;
+  const underline =
+    typeof obj.underline === "boolean"
+      ? obj.underline
+      : fallback.underline ?? false;
+
   return {
     mode,
     colors,
@@ -443,6 +464,9 @@ export function normalizeTextColorConfig(
     customWordColorIndices,
     lengthPercentages,
     gradientAngle,
+    bold,
+    italic,
+    underline,
   };
 }
 
