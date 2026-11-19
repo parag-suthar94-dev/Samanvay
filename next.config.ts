@@ -12,7 +12,10 @@ const nextConfig: NextConfig = {
   ...(isStandalone ? { output: "standalone" } : {}),
   ...(isUnoptimizedImages ? { images: { unoptimized: true } } : {}),
   outputFileTracingIncludes: {
-    "/**": ["./prisma/demo-snapshot.json.gz"],
+    "/**": [
+      "./prisma/demo-snapshot.json.gz",
+      "./prisma/cloud-demo.sqlite*",
+    ],
   },
   experimental: {
     staleTimes: {

@@ -46,22 +46,19 @@ function main() {
     /^(postgres|postgresql|prisma\+postgres):\/\//i.test(directUrl) ||
     /^(postgres|postgresql|prisma\+postgres):\/\//i.test(runtimeUrl);
 
-  const isManagedCloudBuild =
-    Boolean(
-      process.env.VERCEL ||
-        process.env.CF_PAGES ||
-        process.env.WORKERS_CI ||
-        process.env.CLOUDFLARE_ACCOUNT_ID ||
-        process.env.NETLIFY ||
-        process.env.RENDER ||
-        process.env.RAILWAY_ENVIRONMENT ||
-        process.env.FLY_APP_NAME ||
-        process.env.DOCKER_BUILD
-    ) &&
-    !directUrl.startsWith("file:") &&
-    explicitProvider !== "sqlite";
+  const isContainerBuild =
+    Boolean(process.env.DOCKER_BUILD) && explicitProvider !== "sqlite";
 
-  if (explicitProvider === "postgresql" || isPostgresUrl || isManagedCloudBuild) {
+  const isPostgresCloud =
+    explicitProvider === "postgresql" || isPostgresUrl || isContainerBuild;
+
+  const isZeroDbServerlessDemo =
+    Boolean(process.env.VERCEL || process.env.NETLIFY || process.env.CF_PAGES) &&
+    !directUrl.startsWith("file:") &&
+    !isPostgresUrl &&
+    explicitProvider !== "postgresql";
+
+  if (isPostgresCloud) {
     setSchemaProvider("postgresql");
     const migrationEnv: NodeJS.ProcessEnv = {
       ...process.env,
@@ -84,6 +81,37 @@ function main() {
       DATABASE_URL: isPostgresUrl
         ? runtimeUrl || directUrl
         : migrationEnv.DATABASE_URL,
+    };
+    run("npx next build", buildEnv);
+  } else if (isZeroDbServerlessDemo) {
+    setSchemaProvider("sqlite");
+    const bundledSqlitePath = path.join(
+      process.cwd(),
+      "prisma",
+      "cloud-demo.sqlite"
+    );
+    try {
+      if (fs.existsSync(bundledSqlitePath)) {
+        fs.unlinkSync(bundledSqlitePath);
+      }
+    } catch {
+      // Ignore cleanup error
+    }
+
+    const seedEnv: NodeJS.ProcessEnv = {
+      ...process.env,
+      DATABASE_URL: `file:${bundledSqlitePath}`,
+    };
+    console.log(
+      "[cloud-build] No PostgreSQL URL detected — preparing pre-hydrated serverless demo SQLite snapshot (/tmp/samanvay-cloud-demo.db)..."
+    );
+    run("npx prisma generate", seedEnv);
+    run("npx prisma db push --skip-generate --accept-data-loss", seedEnv);
+    run("npx tsx scripts/db-snapshot.ts restore --force", seedEnv);
+
+    const buildEnv: NodeJS.ProcessEnv = {
+      ...process.env,
+      DATABASE_URL: "file:/tmp/samanvay-cloud-demo.db",
     };
     run("npx next build", buildEnv);
   } else {

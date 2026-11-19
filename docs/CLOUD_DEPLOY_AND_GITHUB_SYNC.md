@@ -10,7 +10,10 @@ Local Mac edits ──▶ npm run github:sync ──▶ Private GitHub Repo (mai
 ```
 - Every push to the `main` branch on GitHub (`npm run github:sync -- "Your message"`) pushes your updated code, Knowledge Base, and snapshot to GitHub **and** automatically triggers a new production build on the connected Vercel demo project within ~1–2 minutes.
 - Local secrets (`.env`, `.env.local`) and local SQLite files (`prisma/dev.db`) are excluded by `.gitignore` and never uploaded to GitHub.
-- `scripts/cloud-build.ts` automatically detects `VERCEL` or any `postgres://` / `postgresql://` connection string during CI build, switches Prisma to `postgresql`, pushes the 29-model schema (`prisma db push`), and builds Next.js while keeping your local Mac SQLite workflow intact.
+- `scripts/cloud-build.ts` automatically detects your connected environment during CI build:
+  - **When a PostgreSQL URL is connected** (`DATABASE_URL`, `POSTGRES_URL`, `POSTGRES_PRISMA_URL`, `HYPERDRIVE_URL`), it switches Prisma to `postgresql`, pushes the 29-model schema (`prisma db push`), and builds Next.js for persistent cloud Postgres.
+  - **When deployed to Vercel / serverless with zero external DB configured yet**, it builds a pre-hydrated `prisma/cloud-demo.sqlite` seed copied into writable `/tmp/samanvay-cloud-demo.db` at runtime so your multi-device demo works immediately out-of-the-box, and automatically upgrades to PostgreSQL as soon as you attach any Postgres integration.
+  - **On your local Mac**, `prisma/schema.prisma` remains `sqlite` untouched.
 
 ---
 

@@ -1,3 +1,5 @@
+import fs from "fs";
+import path from "path";
 import { PrismaClient } from "@prisma/client";
 import bcrypt from "bcryptjs";
 import { getDefaultRolePermissions } from "@/lib/rbac";
@@ -19,12 +21,64 @@ if (
   globalForPrisma.bootstrapped = undefined;
 }
 
-const runtimeDatabaseUrl =
-  process.env.HYPERDRIVE_URL ||
-  process.env.DATABASE_URL_POOLED ||
-  process.env.POSTGRES_PRISMA_URL ||
-  process.env.POSTGRES_URL ||
-  process.env.DATABASE_URL;
+const TMP_CLOUD_SQLITE_PATH = "/tmp/samanvay-cloud-demo.db";
+
+function ensureWritableTmpSqliteSeed(): boolean {
+  try {
+    if (
+      fs.existsSync(TMP_CLOUD_SQLITE_PATH) &&
+      fs.statSync(TMP_CLOUD_SQLITE_PATH).size > 4096
+    ) {
+      return true;
+    }
+    const bundledPath = path.join(
+      process.cwd(),
+      "prisma",
+      "cloud-demo.sqlite"
+    );
+    if (fs.existsSync(bundledPath)) {
+      fs.copyFileSync(bundledPath, TMP_CLOUD_SQLITE_PATH);
+      return true;
+    }
+    return false;
+  } catch {
+    return false;
+  }
+}
+
+function resolveRuntimeDatabaseUrl(): string | undefined {
+  const configured =
+    process.env.HYPERDRIVE_URL ||
+    process.env.DATABASE_URL_POOLED ||
+    process.env.POSTGRES_PRISMA_URL ||
+    process.env.POSTGRES_URL ||
+    process.env.DATABASE_URL;
+
+  if (configured) {
+    if (configured === `file:${TMP_CLOUD_SQLITE_PATH}`) {
+      ensureWritableTmpSqliteSeed();
+    }
+    const isReadOnlyServerless = Boolean(
+      process.env.VERCEL ||
+        process.env.AWS_LAMBDA_FUNCTION_NAME ||
+        process.env.NETLIFY
+    );
+    if (!isReadOnlyServerless || !configured.startsWith("file:./")) {
+      return configured;
+    }
+  }
+
+  if (ensureWritableTmpSqliteSeed()) {
+    return `file:${TMP_CLOUD_SQLITE_PATH}`;
+  }
+
+  return configured;
+}
+
+const runtimeDatabaseUrl = resolveRuntimeDatabaseUrl();
+if (!process.env.DATABASE_URL && runtimeDatabaseUrl) {
+  process.env.DATABASE_URL = runtimeDatabaseUrl;
+}
 
 export const prisma =
   globalForPrisma.prisma ??

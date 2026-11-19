@@ -206,7 +206,7 @@
 | `src/lib/pdf-esign-stamper.ts` | 794 | `ESignSlotRect`, `ParsedESignMeta`, `serializeESignMeta`, `parseESignMeta`, `stampESignatureIntoPdfDataUrl` |
 | `src/lib/pdf-export.ts` | 1441 | `ensurePdfFileName`, `triggerBlobDownload`, `encodeJpegPagesToA4Pdf`, `renderLetterheadElementToPdf`, `downloadLetterheadSheetAsPdf`, `downloadVaultDocumentAsPdf` |
 | `src/lib/portal-theme.ts` | 490 | `SidebarThemeStyle`, `PortalCardRadius`, `PortalThemeConfig`, `PortalThemePreset`, `DEFAULT_PORTAL_THEME`, `normalizeHexColor`, `mixHexColors`, `isLightHexColor` |
-| `src/lib/prisma.ts` | 467 | `prisma`, `ensureBootstrapped` |
+| `src/lib/prisma.ts` | 521 | `prisma`, `ensureBootstrapped` |
 | `src/lib/public-origin.ts` | 105 | `resolvePublicOrigin` |
 | `src/lib/rbac.ts` | 1509 | `AccessLevel`, `RoleDataScope`, `ProfileSectionAccess`, `PolicyAccessLevel`, `ModuleAccessMap`, `maxAccessLevel`, `isReadOnlyAccess`, `isAllDataAccess` |
 | `src/lib/rent-payroll.ts` | 398 | `RentItemType`, `RentTdsMode`, `PaidByParty`, `RentDocCategory`, `RentPayrollRowItem`, `RentPayrollSummary`, `round2`, `normalizePaidBy` |
