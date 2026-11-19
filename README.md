@@ -87,7 +87,7 @@ Samanvay uses an adaptive **per-organization branding resolver** across the enti
 
 ### 1. Samanvay Login & Self-Service Activation (`/login`)
 ![Samanvay Login Portal](./docs/screenshots/01-login-portal.png)
-*Automatic role & organization detection, Google/Gmail sign-in support, and invitation linking.*
+*Unified 4-loop operations overview (`Attendance`, `HRMS`, `Payroll & E-Sign Loans`, `Stock & Billing`), automatic role & organization detection, email/Google sign-in, and self-service invitation/password recovery.*
 
 ### 2. Executive Operations Dashboard (`/dashboard`)
 ![Executive Operations Dashboard](./docs/screenshots/02-executive-dashboard.png)

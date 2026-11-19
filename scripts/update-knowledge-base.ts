@@ -1,8 +1,14 @@
 import fs from "fs";
 import path from "path";
+import zlib from "zlib";
 
 const ROOT = process.cwd();
 const OUT_FILE = path.join(ROOT, "docs", "AUTO_KNOWLEDGE_INDEX.md");
+const REPO_SHARE_SNAPSHOT_FILE = path.join(
+  ROOT,
+  "prisma",
+  "repo-share-snapshot.json.gz"
+);
 
 function walkFiles(dir: string, matcher: (relPath: string) => boolean): string[] {
   if (!fs.existsSync(dir)) return [];
@@ -163,6 +169,123 @@ function readPackageScripts(): Record<string, string> {
   }
 }
 
+function isExcludedFromRepoShare(relPath: string): boolean {
+  const norm = relPath.replace(/\\/g, "/");
+  if (
+    norm === "AGENTS.md" ||
+    norm === "GEMINI.md" ||
+    norm === "src/lib/demo-control.ts" ||
+    norm === "src/lib/repo-share.ts" ||
+    norm.startsWith(".agents/") ||
+    norm.startsWith("docs/") ||
+    norm.startsWith("src/app/demo-control/") ||
+    norm.startsWith("src/app/api/demo-control/") ||
+    norm.startsWith("src/app/repo-share/") ||
+    norm.startsWith("src/app/api/repo-share/") ||
+    norm.startsWith(".git/") ||
+    norm.startsWith("node_modules/") ||
+    norm.startsWith(".next/") ||
+    norm.startsWith(".vercel/")
+  ) {
+    return true;
+  }
+
+  const base = path.basename(norm);
+  if (base.startsWith(".env") && norm !== ".env.example") {
+    return true;
+  }
+
+  const lower = norm.toLowerCase();
+  if (
+    /\.(db|db-journal|db-wal|db-shm|sqlite|sqlite3|gz|zip|png|jpe?g|webp|gif|ico|bmp|pdf|woff2?|ttf|eot|mp4|mp3|wav)$/.test(
+      lower
+    )
+  ) {
+    return true;
+  }
+
+  return false;
+}
+
+function buildRepoShareSnapshot() {
+  const rootFiles = [
+    "README.md",
+    "package.json",
+    "tsconfig.json",
+    "next.config.ts",
+    "postcss.config.mjs",
+    "Dockerfile",
+    "docker-compose.yml",
+    "wrangler.jsonc",
+    ".env.example",
+  ].filter((rel) => fs.existsSync(path.join(ROOT, rel)));
+
+  const prismaFiles = ["prisma/schema.prisma", "prisma/seed.ts"].filter(
+    (rel) => fs.existsSync(path.join(ROOT, rel))
+  );
+
+  const scriptFiles = walkFiles(path.join(ROOT, "scripts"), (rel) =>
+    /\.(ts|tsx|js|mjs|sh|json)$/.test(rel)
+  );
+
+  const srcFiles = walkFiles(path.join(ROOT, "src"), (rel) =>
+    /\.(ts|tsx|js|jsx|mjs|css|json)$/.test(rel)
+  );
+
+  const candidatePaths = Array.from(
+    new Set([...rootFiles, ...prismaFiles, ...scriptFiles, ...srcFiles])
+  )
+    .filter((rel) => !isExcludedFromRepoShare(rel))
+    .sort((a, b) => a.localeCompare(b));
+
+  const files: Array<{
+    path: string;
+    size: number;
+    lines: number;
+    content: string;
+  }> = [];
+
+  for (const rel of candidatePaths) {
+    const abs = path.join(ROOT, rel);
+    try {
+      const stat = fs.statSync(abs);
+      if (!stat.isFile() || stat.size > 512 * 1024) continue;
+      const content = fs.readFileSync(abs, "utf8");
+      if (content.includes("\u0000")) continue;
+      files.push({
+        path: rel,
+        size: Buffer.byteLength(content, "utf8"),
+        lines: content.split(/\r?\n/).length,
+        content,
+      });
+    } catch {
+      // Skip unreadable file
+    }
+  }
+
+  const readmePath = path.join(ROOT, "README.md");
+  const readme = fs.existsSync(readmePath)
+    ? fs.readFileSync(readmePath, "utf8")
+    : "";
+
+  const payload = {
+    version: 1,
+    repoName: "Samanvay",
+    ownerLogin: "parag-suthar94-dev",
+    readme,
+    files,
+  };
+
+  const gz = zlib.gzipSync(Buffer.from(JSON.stringify(payload), "utf8"), {
+    level: 9,
+  });
+  fs.mkdirSync(path.dirname(REPO_SHARE_SNAPSHOT_FILE), { recursive: true });
+  fs.writeFileSync(REPO_SHARE_SNAPSHOT_FILE, gz);
+  console.log(
+    `Updated ${path.relative(ROOT, REPO_SHARE_SNAPSHOT_FILE)} (${files.length} shared read-only files, ${gz.byteLength} bytes gz)`
+  );
+}
+
 function main() {
   const models = parsePrismaModels();
   const pages = parsePageRoutes();
@@ -272,6 +395,7 @@ function main() {
   console.log(
     `Updated ${path.relative(ROOT, OUT_FILE)} (${models.length} models, ${pages.length} pages, ${apis.length} API routes, ${libs.length} libs, ${components.length} components)`
   );
+  buildRepoShareSnapshot();
 }
 
 main();

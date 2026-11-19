@@ -40,15 +40,17 @@ When any user requests a profile update, email change, or tracked change, `Chang
 
 ---
 
-## 4. Public Website Demo Access Control (`/demo-control`)
-To let the repository owner turn public demo access ON or OFF from any mobile or desktop browser:
-- Access is restricted exclusively to the verified **GitHub repository owner** (`DEMO_OWNER_GITHUB_LOGIN`, default `parag-suthar94-dev`), verified via GitHub OAuth or a GitHub Personal Access Token (`samanvay_demo_owner` `HttpOnly` JWT cookie). Public/demo logins including `admin@office.com` never see the `Demo: ON` button and cannot toggle `/demo-control`.
+## 4. Public Website Demo Access Control & Secret Repo Link (`/demo-control` & `/repo-share`)
+To let the repository owner manage demo access and share read-only repository access without making GitHub public:
+- Access is restricted exclusively to the verified **GitHub repository owner** (`DEMO_OWNER_GITHUB_LOGIN`, default `parag-suthar94-dev`), verified via GitHub OAuth or a GitHub Personal Access Token (`samanvay_demo_owner` `HttpOnly` JWT cookie). Public/demo logins including `admin@office.com` never see the `Demo: ON` button and cannot access or toggle `/demo-control`.
 - State is persisted in `HrRecord` (`module: "SYSTEM"`, `category: "DEMO_ACCESS_CONTROL"`).
-- **When `Demo: ON`**: Normal logins succeed for all active roles.
-- **When `Demo: OFF`**:
-  - `/api/auth/login`, `/api/auth/signup`, and Google login return HTTP `503` with the configurable `pausedMessage` for all non-owner visitors (including demo `admin@office.com`).
-  - Existing non-owner sessions receive `503` from `/api/auth/me` and are redirected to `/login?paused=1`, while API mutations via `getAccessContext()` fail closed (`401`).
-  - Any browser verified as the GitHub repository owner (`parag-suthar94-dev`) remains unlocked and can flip the demo back `ON` in one tap.
+- **Demo ON / OFF Remote**:
+  - **When `Demo: ON`**: Normal logins succeed for all active roles.
+  - **When `Demo: OFF`**: `/api/auth/login`, `/api/auth/signup`, and Google login return HTTP `503` with the configurable `pausedMessage` for all non-owner visitors (including demo `admin@office.com`). Existing non-owner sessions receive `503` from `/api/auth/me` and are redirected to `/login?paused=1`, while API mutations via `getAccessContext()` fail closed (`401`). Any browser verified as `@parag-suthar94-dev` remains unlocked.
+- **Secret Shareable Repo Link (`/repo-share?key=<token>`)**:
+  - While the GitHub repository stays `Private`, `/demo-control` → **Shareable Repo Link** generates an HMAC-signed secret URL (`computeRepoShareKey(repoShareSeed)` in `src/lib/repo-share.ts`) backed by `prisma/repo-share-snapshot.json.gz`.
+  - Recipients with the secret link can browse the `README.md` showcase, screenshots (`/api/repo-share/asset`), and sanitized read-only source files without a GitHub login. Private owner docs (`AGENTS.md`, `GEMINI.md`, `docs/*.md`, `demo-control`, `.env*`) are never included in `repo-share-snapshot.json.gz`.
+  - Owner controls in `/demo-control` can pause/enable the share link, toggle **README + Read-Only Code** vs **README & Screenshots Showcase Only**, or **Regenerate & Revoke Link** (`rotateRepoShareKey`).
 
 ---
 

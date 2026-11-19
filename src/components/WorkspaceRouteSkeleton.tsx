@@ -5,6 +5,8 @@ import { usePathname } from "next/navigation";
 
 const STANDALONE_ROUTES = [
   "/login",
+  "/demo-control",
+  "/repo-share",
   "/accept-invite",
   "/verify-email",
   "/reset-password",

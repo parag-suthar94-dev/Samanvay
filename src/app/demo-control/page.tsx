@@ -10,10 +10,13 @@ import {
   Check,
   CheckCircle2,
   Cloud,
+  Code2,
   Copy,
+  ExternalLink,
   FileText,
   Github,
   KeyRound,
+  Link2,
   Lock,
   LogOut,
   Power,
@@ -32,6 +35,9 @@ interface DemoOwnerInfo {
 interface DemoControlStatePayload {
   enabled?: boolean;
   pausedMessage?: string;
+  repoShareEnabled?: boolean;
+  repoShareIncludeCode?: boolean;
+  repoShareKey?: string;
   updatedBy?: string;
   updatedAt?: string;
   isOwnerAuthenticated: boolean;
@@ -53,7 +59,7 @@ function DemoControlContent() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
 
-  const [activeTab, setActiveTab] = useState<"remote" | "kb">("remote");
+  const [activeTab, setActiveTab] = useState<"remote" | "repo" | "kb">("remote");
   const [githubTokenInput, setGithubTokenInput] = useState("");
   const [verifyingToken, setVerifyingToken] = useState(false);
   const [showTokenBox, setShowTokenBox] = useState(false);
@@ -63,6 +69,9 @@ function DemoControlContent() {
     type: "success" | "error";
     text: string;
   } | null>(null);
+  const [siteOrigin, setSiteOrigin] = useState(
+    "https://samanvay-delta.vercel.app"
+  );
   const [callbackUrl, setCallbackUrl] = useState(
     "https://<your-domain>/api/demo-control/github/callback"
   );
@@ -74,9 +83,11 @@ function DemoControlContent() {
   const [kbSelectedId, setKbSelectedId] = useState("agents-guide");
   const [kbSearch, setKbSearch] = useState("");
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [copiedRepoUrl, setCopiedRepoUrl] = useState(false);
 
   useEffect(() => {
     if (typeof window !== "undefined") {
+      setSiteOrigin(window.location.origin);
       setCallbackUrl(
         `${window.location.origin}/api/demo-control/github/callback`
       );
@@ -156,7 +167,13 @@ function DemoControlContent() {
   }, [activeTab, state?.isOwnerAuthenticated, kbLoadedOnce, loadPrivateKb]);
 
   async function submitUpdate(
-    payload: { enabled?: boolean; pausedMessage?: string },
+    payload: {
+      enabled?: boolean;
+      pausedMessage?: string;
+      repoShareEnabled?: boolean;
+      repoShareIncludeCode?: boolean;
+      rotateRepoShareKey?: boolean;
+    },
     successMsg: string
   ) {
     setSaving(true);
@@ -186,6 +203,7 @@ function DemoControlContent() {
             ? {
                 ...prev,
                 ...data.state,
+                repoShareKey: data.repoShareKey ?? prev.repoShareKey,
                 isOwnerAuthenticated: Boolean(data.isOwnerAuthenticated),
                 owner: data.owner ?? prev.owner,
               }
@@ -268,8 +286,24 @@ function DemoControlContent() {
   }
 
   const isLive = state?.enabled !== false;
+  const isShareEnabled = state?.repoShareEnabled !== false;
+  const includeCodeInShare = state?.repoShareIncludeCode !== false;
+  const repoShareUrl = state?.repoShareKey
+    ? `${siteOrigin}/repo-share?key=${encodeURIComponent(state.repoShareKey)}`
+    : "";
   const isOwner = Boolean(state?.isOwnerAuthenticated);
   const expectedOwner = state?.expectedOwnerLogin || "parag-suthar94-dev";
+
+  async function copyShareableUrl() {
+    if (!repoShareUrl) return;
+    try {
+      await navigator.clipboard.writeText(repoShareUrl);
+      setCopiedRepoUrl(true);
+      setTimeout(() => setCopiedRepoUrl(false), 1800);
+    } catch {
+      // Ignore clipboard failures
+    }
+  }
 
   const filteredKbDocs = useMemo(() => {
     const q = kbSearch.trim().toLowerCase();
@@ -485,7 +519,11 @@ function DemoControlContent() {
     <div className="min-h-screen bg-gradient-to-br from-[#0F1035] via-[#181240] to-[#38286E] p-4 sm:p-8 flex items-center justify-center">
       <div
         className={`w-full ${
-          activeTab === "kb" ? "max-w-5xl" : "max-w-2xl"
+          activeTab === "kb"
+            ? "max-w-5xl"
+            : activeTab === "repo"
+            ? "max-w-3xl"
+            : "max-w-2xl"
         } bg-white rounded-3xl shadow-2xl border border-[#E2E8F0] overflow-hidden transition-all`}
       >
         <div
@@ -603,6 +641,18 @@ function DemoControlContent() {
             >
               <Power className="w-3.5 h-3.5" />
               <span>Demo ON / OFF Remote</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab("repo")}
+              className={`px-4 py-2 rounded-xl text-xs font-bold inline-flex items-center gap-2 cursor-pointer transition ${
+                activeTab === "repo"
+                  ? "bg-[#181240] text-white shadow-sm"
+                  : "bg-slate-100 text-slate-700 hover:bg-slate-200"
+              }`}
+            >
+              <Link2 className="w-3.5 h-3.5" />
+              <span>Shareable Repo Link</span>
             </button>
             <button
               type="button"
@@ -733,6 +783,202 @@ function DemoControlContent() {
                 </p>
               </div>
             </>
+          ) : activeTab === "repo" ? (
+            <div className="space-y-4">
+              {/* Repo Share Status Card */}
+              <div
+                className={`rounded-2xl border p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4 ${
+                  isShareEnabled
+                    ? "border-emerald-200 bg-emerald-50/50"
+                    : "border-rose-200 bg-rose-50/50"
+                }`}
+              >
+                <div className="flex items-start gap-3">
+                  {isShareEnabled ? (
+                    <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0 mt-0.5" />
+                  ) : (
+                    <AlertTriangle className="w-5 h-5 text-rose-600 shrink-0 mt-0.5" />
+                  )}
+                  <div>
+                    <div className="text-sm font-bold text-slate-900">
+                      {isShareEnabled
+                        ? "Secret Shareable Repo Link Is Active"
+                        : "Secret Shareable Repo Link Is Paused"}
+                    </div>
+                    <p className="text-xs text-slate-600 mt-0.5 leading-relaxed">
+                      {isShareEnabled
+                        ? "Only people you send this secret URL to can inspect Samanvay without a GitHub login. Your GitHub repo stays 100% Private (404 to outsiders)."
+                        : "All previously shared /repo-share links are currently paused until you enable the link again."}
+                    </p>
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  disabled={loading || saving}
+                  onClick={() =>
+                    submitUpdate(
+                      { repoShareEnabled: !isShareEnabled },
+                      !isShareEnabled
+                        ? "Secret Shareable Repo Link is now ACTIVE."
+                        : "Secret Shareable Repo Link has been PAUSED."
+                    )
+                  }
+                  className={`px-4 py-2.5 rounded-xl text-xs font-bold text-white shadow-sm inline-flex items-center justify-center gap-1.5 shrink-0 cursor-pointer disabled:opacity-60 transition ${
+                    isShareEnabled
+                      ? "bg-rose-600 hover:bg-rose-700"
+                      : "bg-emerald-600 hover:bg-emerald-700"
+                  }`}
+                >
+                  <Power className="w-3.5 h-3.5" />
+                  <span>
+                    {isShareEnabled ? "Pause Repo Link" : "Enable Repo Link"}
+                  </span>
+                </button>
+              </div>
+
+              {/* Secret URL Box */}
+              <div className="rounded-2xl border border-slate-200 p-4 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
+                    <Link2 className="w-4 h-4 text-[#2573B8]" />
+                    <span>Your Secret Shareable Repo URL</span>
+                  </div>
+                  <span className="text-[11px] font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 rounded-full">
+                    No GitHub Login Needed for Recipients
+                  </span>
+                </div>
+
+                <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 font-mono text-[11px] text-slate-800 break-all select-all">
+                  {repoShareUrl || "Generating share URL..."}
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2.5">
+                  <button
+                    type="button"
+                    disabled={!repoShareUrl}
+                    onClick={() => void copyShareableUrl()}
+                    className="px-4 py-2 rounded-xl bg-[#181240] hover:bg-[#0F1035] text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                  >
+                    {copiedRepoUrl ? (
+                      <>
+                        <Check className="w-3.5 h-3.5 text-emerald-400" />
+                        <span>Copied Repo Link!</span>
+                      </>
+                    ) : (
+                      <>
+                        <Copy className="w-3.5 h-3.5" />
+                        <span>Copy Repo Link</span>
+                      </>
+                    )}
+                  </button>
+
+                  {repoShareUrl && (
+                    <a
+                      href={repoShareUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="px-3.5 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-[#2573B8] inline-flex items-center gap-1.5"
+                    >
+                      <span>Preview Link</span>
+                      <ExternalLink className="w-3.5 h-3.5" />
+                    </a>
+                  )}
+
+                  <button
+                    type="button"
+                    disabled={saving}
+                    onClick={() =>
+                      submitUpdate(
+                        { rotateRepoShareKey: true },
+                        "Generated a new secret key — all older shared links are now revoked."
+                      )
+                    }
+                    className="px-3.5 py-2 rounded-xl border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60 ml-auto"
+                  >
+                    <RefreshCw className="w-3.5 h-3.5" />
+                    <span>Regenerate &amp; Revoke Link</span>
+                  </button>
+                </div>
+              </div>
+
+              {/* Access Scope Selector */}
+              <div className="rounded-2xl border border-slate-200 p-4 space-y-3">
+                <div className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
+                  <Code2 className="w-4 h-4 text-[#38286E]" />
+                  <span>What Link Recipients Can View</span>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <button
+                    type="button"
+                    disabled={saving}
+                    onClick={() => {
+                      if (!includeCodeInShare) {
+                        void submitUpdate(
+                          { repoShareIncludeCode: true },
+                          "Share link now shows README Showcase + Read-Only Source Code."
+                        );
+                      }
+                    }}
+                    className={`p-3 rounded-xl border text-left transition cursor-pointer ${
+                      includeCodeInShare
+                        ? "border-[#2573B8] bg-sky-50/70"
+                        : "border-slate-200 bg-white hover:bg-slate-50"
+                    }`}
+                  >
+                    <div className="text-xs font-bold text-[#181240]">
+                      README Showcase + Read-Only Source Code
+                    </div>
+                    <div className="text-[11px] text-slate-600 mt-0.5">
+                      Recipients can browse README, screenshots &amp; sanitized
+                      app source code (secrets &amp; private owner docs stay
+                      excluded).
+                    </div>
+                  </button>
+
+                  <button
+                    type="button"
+                    disabled={saving}
+                    onClick={() => {
+                      if (includeCodeInShare) {
+                        void submitUpdate(
+                          { repoShareIncludeCode: false },
+                          "Share link switched to README & Screenshots Showcase Only."
+                        );
+                      }
+                    }}
+                    className={`p-3 rounded-xl border text-left transition cursor-pointer ${
+                      !includeCodeInShare
+                        ? "border-[#2573B8] bg-sky-50/70"
+                        : "border-slate-200 bg-white hover:bg-slate-50"
+                    }`}
+                  >
+                    <div className="text-xs font-bold text-[#181240]">
+                      README &amp; Screenshots Showcase Only
+                    </div>
+                    <div className="text-[11px] text-slate-600 mt-0.5">
+                      Hide the Code Explorer tab so link visitors only see the
+                      README documentation and live portal screenshots.
+                    </div>
+                  </button>
+                </div>
+              </div>
+
+              {/* Privacy Guarantee Note */}
+              <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4 text-xs text-slate-600 space-y-1">
+                <div className="font-bold text-slate-800 flex items-center gap-1.5">
+                  <Github className="w-4 h-4 text-[#181240]" />
+                  <span>GitHub Visibility Protection</span>
+                </div>
+                <p>
+                  <code>https://github.com/parag-suthar94-dev/Samanvay</code>{" "}
+                  remains set to <b>Private</b> on GitHub (visitors without a
+                  GitHub collaborator invite get 404 on GitHub.com). Only people
+                  holding the secret <code>/repo-share?key=...</code> link above
+                  can view the repository online.
+                </p>
+              </div>
+            </div>
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-12 gap-4">
               {/* Document Selector Sidebar */}

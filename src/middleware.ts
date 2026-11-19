@@ -24,10 +24,12 @@ export async function middleware(req: NextRequest) {
     pathname.startsWith("/icon") ||
     pathname === "/login" ||
     pathname === "/demo-control" ||
+    pathname === "/repo-share" ||
     pathname === "/accept-invite" ||
     pathname === "/verify-email" ||
     pathname === "/reset-password" ||
     pathname.startsWith("/api/demo-control") ||
+    pathname.startsWith("/api/repo-share") ||
     pathname === "/api/auth/login" ||
     pathname === "/api/auth/signup" ||
     pathname === "/api/auth/verify-email" ||

@@ -8,6 +8,7 @@ import {
   updateDemoControlState,
   verifyDemoControlAccess,
 } from "@/lib/demo-control";
+import { computeRepoShareKey } from "@/lib/repo-share";
 
 export async function GET() {
   await ensureBootstrapped();
@@ -30,6 +31,7 @@ export async function GET() {
     {
       ...state,
       ...basePayload,
+      repoShareKey: computeRepoShareKey(state.repoShareSeed),
     },
     { headers: { "Cache-Control": "no-store" } }
   );
@@ -51,6 +53,9 @@ export async function POST(req: NextRequest) {
     const body = (await req.json()) as {
       enabled?: boolean;
       pausedMessage?: string;
+      repoShareEnabled?: boolean;
+      repoShareIncludeCode?: boolean;
+      rotateRepoShareKey?: boolean;
     };
 
     const updated = await updateDemoControlState({
@@ -60,12 +65,22 @@ export async function POST(req: NextRequest) {
         body.pausedMessage !== undefined
           ? String(body.pausedMessage)
           : undefined,
+      repoShareEnabled:
+        typeof body.repoShareEnabled === "boolean"
+          ? body.repoShareEnabled
+          : undefined,
+      repoShareIncludeCode:
+        typeof body.repoShareIncludeCode === "boolean"
+          ? body.repoShareIncludeCode
+          : undefined,
+      rotateRepoShareKey: Boolean(body.rotateRepoShareKey),
       updatedBy: auth.actorName,
     });
 
     return NextResponse.json({
       ok: true,
       state: updated,
+      repoShareKey: computeRepoShareKey(updated.repoShareSeed),
       isOwnerAuthenticated: true,
       owner: auth.owner,
     });

@@ -1,4 +1,10 @@
 import { PrismaClient } from "@prisma/client";
+import {
+  DEFAULT_BRAND_NAME_COLOR,
+  DEFAULT_COMPANY_NAME_COLOR,
+  DEFAULT_TAGLINE_COLOR,
+  parsePayslipConfig,
+} from "../src/lib/payslip-config";
 
 const prisma = new PrismaClient();
 
@@ -1122,21 +1128,87 @@ async function main() {
     }
   }
 
-  // Ensure Demo Control is ON before snapshot export
-  await prisma.hrRecord.updateMany({
-    where: { module: "SYSTEM", category: "DEMO_ACCESS_CONTROL" },
-    data: {
-      status: "ACTIVE",
-      subtitle: "Demo Live",
-      metaJson: JSON.stringify({
-        enabled: true,
-        pausedMessage:
-          "This live demo is currently paused by the owner. Please check back when demo access is turned ON.",
-        updatedBy: "@parag-suthar94-dev",
-        updatedAt: new Date().toISOString(),
-      }),
+  // Ensure default Samanvay organization has clean default masthead branding (white wordmark + teal tagline on dark backdrop)
+  const existingDefaultPolicy = await prisma.attendancePolicy.findUnique({
+    where: { id: "default" },
+  });
+  const cleanedDefaultPayslipConfig = {
+    ...parsePayslipConfig(existingDefaultPolicy?.payslipConfigJson),
+    logoSource: "ORGANIZATION" as const,
+    customLogoUrl: null,
+    sidebarTitleSource: "BRAND_NAME" as const,
+    showSidebarTagline: true,
+    faviconSource: "LOGO" as const,
+    customFaviconUrl: null,
+    brandNameColor: DEFAULT_BRAND_NAME_COLOR,
+    companyNameColor: DEFAULT_COMPANY_NAME_COLOR,
+    taglineColor: DEFAULT_TAGLINE_COLOR,
+  };
+  await prisma.attendancePolicy.upsert({
+    where: { id: "default" },
+    update: {
+      brandName: "Samanvay",
+      companyName: "Samanvay Unified Operations",
+      companyTagline: "UNIFIED OPERATIONS PORTAL",
+      companyLogo: null,
+      payslipConfigJson: JSON.stringify(cleanedDefaultPayslipConfig),
+    },
+    create: {
+      id: "default",
+      isDefault: true,
+      isActive: true,
+      brandName: "Samanvay",
+      companyName: "Samanvay Unified Operations",
+      companyTagline: "UNIFIED OPERATIONS PORTAL",
+      companyAddress: "2nd Floor, Corporate Tech Park, Mumbai - 400001",
+      companyLogo: null,
+      companyEmail: "hr@samanvay.in",
+      companyPhone: "+91 22 4000 8800",
+      companyWebsite: "https://samanvay.in",
+      companyTaxId: "GSTIN: 27AABCO1234F1Z5 • TAN: MUMO12345B",
+      workingDays: "1,2,3,4,5,6",
+      weeklyWorkingHours: 48,
+      salaryDivisorMode: "WORKING_DAYS",
+      payslipConfigJson: JSON.stringify(cleanedDefaultPayslipConfig),
     },
   });
+
+  // Ensure Demo Control & Secret Repo Share metadata are initialized before snapshot export
+  const demoMetaJson = JSON.stringify({
+    enabled: true,
+    pausedMessage:
+      "This live demo is currently paused by the owner. Please check back when demo access is turned ON.",
+    repoShareEnabled: true,
+    repoShareIncludeCode: true,
+    repoShareSeed: "samanvay-share-v1",
+    updatedBy: "@parag-suthar94-dev",
+    updatedAt: new Date().toISOString(),
+  });
+  const existingDemoRec = await prisma.hrRecord.findFirst({
+    where: { module: "SYSTEM", category: "DEMO_ACCESS_CONTROL" },
+    orderBy: { createdAt: "asc" },
+  });
+  if (existingDemoRec) {
+    await prisma.hrRecord.update({
+      where: { id: existingDemoRec.id },
+      data: {
+        status: "ACTIVE",
+        subtitle: "Demo Live",
+        metaJson: demoMetaJson,
+      },
+    });
+  } else {
+    await prisma.hrRecord.create({
+      data: {
+        module: "SYSTEM",
+        category: "DEMO_ACCESS_CONTROL",
+        title: "Live Demo Access Control",
+        subtitle: "Demo Live",
+        status: "ACTIVE",
+        metaJson: demoMetaJson,
+      },
+    });
+  }
 
   console.log("Rich demo seed complete!");
 }

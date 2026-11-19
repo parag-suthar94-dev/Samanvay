@@ -14,7 +14,10 @@ const nextConfig: NextConfig = {
   outputFileTracingIncludes: {
     "/**": [
       "./prisma/demo-snapshot.json.gz",
+      "./prisma/repo-share-snapshot.json.gz",
       "./prisma/cloud-demo.sqlite*",
+      "./README.md",
+      "./docs/screenshots/*.png",
       "./AGENTS.md",
       "./docs/*.md",
     ],

@@ -65,7 +65,11 @@ Open `https://<your-demo-domain>/demo-control` on any phone, tablet, or desktop 
    - **`Demo OFF` immediately blocks all public & demo sign-ins** (including `admin@office.com`, `manager@office.com`, `employee@office.com`, `account@office.com`) with HTTP `503` and displays your custom offline notice on `/login`.
    - **Your own GitHub Owner-verified browser remains unlocked** so you can inspect the portal or turn Demo back ON anytime in one tap.
 
-### Method B: Hard Cloud Shutdown via Hosting Dashboard
+### Method B: Secret Link-Only Repo Sharing (`/repo-share`) While Keeping GitHub Private
+1. Keep `https://github.com/parag-suthar94-dev/Samanvay` set to **Private** on GitHub (visitors without a collaborator invite get `404` on GitHub.com).
+2. Open `/demo-control` as `@parag-suthar94-dev` and switch to the **`Shareable Repo Link`** tab to copy your secret `/repo-share?key=...` URL, pause/enable link sharing, toggle source code visibility (`README + Code` vs `README Showcase Only`), or regenerate & revoke old links anytime.
+
+### Method C: Hard Cloud Shutdown via Hosting Dashboard
 Open **Vercel Dashboard** → **Settings → General → Pause Project** (for the demo) or pause/stop the service on Cloudflare / Railway / Render / Docker.
 
 ---

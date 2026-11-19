@@ -2,6 +2,7 @@ import crypto from "crypto";
 import { SignJWT, jwtVerify } from "jose";
 import { cookies } from "next/headers";
 import { prisma } from "@/lib/prisma";
+import { DEFAULT_REPO_SHARE_SEED } from "@/lib/repo-share";
 
 const DEMO_CONTROL_MODULE = "SYSTEM";
 const DEMO_CONTROL_CATEGORY = "DEMO_ACCESS_CONTROL";
@@ -18,6 +19,9 @@ export const DEFAULT_DEMO_PAUSED_MESSAGE =
 export interface DemoControlState {
   enabled: boolean;
   pausedMessage: string;
+  repoShareEnabled: boolean;
+  repoShareIncludeCode: boolean;
+  repoShareSeed: string;
   updatedBy: string;
   updatedAt: string;
 }
@@ -32,6 +36,9 @@ export interface DemoOwnerSession {
 interface StoredDemoControlMeta {
   enabled?: boolean;
   pausedMessage?: string;
+  repoShareEnabled?: boolean;
+  repoShareIncludeCode?: boolean;
+  repoShareSeed?: string;
   updatedBy?: string;
   updatedAt?: string;
 }
@@ -124,6 +131,9 @@ async function loadRawDemoRecord(): Promise<{
     const defaultState: DemoControlState = {
       enabled: true,
       pausedMessage: DEFAULT_DEMO_PAUSED_MESSAGE,
+      repoShareEnabled: true,
+      repoShareIncludeCode: true,
+      repoShareSeed: DEFAULT_REPO_SHARE_SEED,
       updatedBy: `@${getPrimaryGithubOwner()}`,
       updatedAt: new Date(0).toISOString(),
     };
@@ -135,10 +145,21 @@ async function loadRawDemoRecord(): Promise<{
     typeof meta.enabled === "boolean"
       ? meta.enabled
       : rec.status !== "PAUSED";
+  const repoShareEnabled =
+    typeof meta.repoShareEnabled === "boolean" ? meta.repoShareEnabled : true;
+  const repoShareIncludeCode =
+    typeof meta.repoShareIncludeCode === "boolean"
+      ? meta.repoShareIncludeCode
+      : true;
+  const repoShareSeed =
+    String(meta.repoShareSeed || "").trim() || DEFAULT_REPO_SHARE_SEED;
   const state: DemoControlState = {
     enabled,
     pausedMessage:
       String(meta.pausedMessage || "").trim() || DEFAULT_DEMO_PAUSED_MESSAGE,
+    repoShareEnabled,
+    repoShareIncludeCode,
+    repoShareSeed,
     updatedBy: String(meta.updatedBy || `@${getPrimaryGithubOwner()}`),
     updatedAt:
       String(meta.updatedAt || "") || rec.updatedAt.toISOString(),
@@ -163,6 +184,9 @@ export async function getDemoControlState(): Promise<DemoControlState> {
     return {
       enabled: true,
       pausedMessage: DEFAULT_DEMO_PAUSED_MESSAGE,
+      repoShareEnabled: true,
+      repoShareIncludeCode: true,
+      repoShareSeed: DEFAULT_REPO_SHARE_SEED,
       updatedBy: "Fallback",
       updatedAt: new Date().toISOString(),
     };
@@ -343,6 +367,9 @@ export async function verifyDemoControlAccess(): Promise<{
 export async function updateDemoControlState(params: {
   enabled?: boolean;
   pausedMessage?: string;
+  repoShareEnabled?: boolean;
+  repoShareIncludeCode?: boolean;
+  rotateRepoShareKey?: boolean;
   updatedBy: string;
 }): Promise<DemoControlState> {
   const existing = await prisma.hrRecord.findFirst({
@@ -367,10 +394,31 @@ export async function updateDemoControlState(params: {
       : String(existingMeta.pausedMessage || "").trim() ||
         DEFAULT_DEMO_PAUSED_MESSAGE;
 
+  const nextRepoShareEnabled =
+    typeof params.repoShareEnabled === "boolean"
+      ? params.repoShareEnabled
+      : typeof existingMeta.repoShareEnabled === "boolean"
+      ? existingMeta.repoShareEnabled
+      : true;
+
+  const nextRepoShareIncludeCode =
+    typeof params.repoShareIncludeCode === "boolean"
+      ? params.repoShareIncludeCode
+      : typeof existingMeta.repoShareIncludeCode === "boolean"
+      ? existingMeta.repoShareIncludeCode
+      : true;
+
+  const nextRepoShareSeed = params.rotateRepoShareKey
+    ? crypto.randomBytes(12).toString("hex")
+    : String(existingMeta.repoShareSeed || "").trim() || DEFAULT_REPO_SHARE_SEED;
+
   const nowIso = new Date().toISOString();
   const nextMeta: StoredDemoControlMeta = {
     enabled: nextEnabled,
     pausedMessage: nextPausedMessage,
+    repoShareEnabled: nextRepoShareEnabled,
+    repoShareIncludeCode: nextRepoShareIncludeCode,
+    repoShareSeed: nextRepoShareSeed,
     updatedBy: params.updatedBy || `@${getPrimaryGithubOwner()}`,
     updatedAt: nowIso,
   };

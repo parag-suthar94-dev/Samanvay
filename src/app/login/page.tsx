@@ -30,6 +30,7 @@ import {
   Eye,
   EyeOff,
   KeyRound,
+  Landmark,
   Lock,
   Mail,
   MailCheck,
@@ -746,42 +747,74 @@ function LoginPageContent() {
               )}
 
             <h1 className="mt-7 font-samanvay-heading text-2xl sm:text-3xl font-bold leading-tight tracking-tight">
-              Unified Stock, HRMS, Payroll &amp; Self-Service Portal
+              Unified Attendance, HRMS, Payroll, Loans, Stock &amp; Billing Portal
             </h1>
             <p
               className={`mt-3 text-sm leading-relaxed ${
                 isLightBrandPanel ? "text-slate-600" : "text-slate-300"
               }`}
             >
-              Sign in once with your email or Google account — your{" "}
-              {resolvedBrandName} workspace role, module access, and organization
-              permissions resolve automatically.
+              Manage multi-organization attendance, workforce HR, payroll &amp;
+              E-Sign loans, stock inventory, GST invoicing, and smart A4
+              letterheads in one workspace — sign in with email or Google and
+              your {resolvedBrandName} role &amp; permissions load automatically.
             </p>
           </div>
 
           <div
-            className={`mt-8 space-y-3 pt-6 border-t text-xs ${
+            className={`mt-8 space-y-2.5 pt-6 border-t text-xs ${
               isLightBrandPanel
                 ? "border-slate-200 text-slate-600"
                 : "border-white/10 text-slate-300"
             }`}
           >
             <div className="flex items-center gap-2.5">
-              <UserCheck className="w-4 h-4 text-emerald-400 shrink-0" />
+              <CalendarCheck2 className="w-4 h-4 text-[#1CA39E] shrink-0" />
               <span>
-                Automatic Role &amp; Organization Detection from Your Login Email
+                Attendance, Shifts, Leave Rules &amp; Festive Company Calendar
               </span>
             </div>
             <div className="flex items-center gap-2.5">
-              <CalendarCheck2 className="w-4 h-4 text-indigo-400 shrink-0" />
+              <UserCheck
+                className={`w-4 h-4 shrink-0 ${
+                  isLightBrandPanel ? "text-[#2573B8]" : "text-sky-400"
+                }`}
+              />
               <span>
-                Email &amp; Gmail Sign-Up with Secure Confirmation Link Activation
+                Multi-Org HRMS, White-Label Branding &amp; Granular Role Access
               </span>
             </div>
             <div className="flex items-center gap-2.5">
-              <ShieldCheck className="w-4 h-4 text-amber-400 shrink-0" />
+              <Landmark
+                className={`w-4 h-4 shrink-0 ${
+                  isLightBrandPanel ? "text-[#3A53B4]" : "text-indigo-300"
+                }`}
+              />
               <span>
-                Self-Service Password Recovery &amp; Granular Role Permissions
+                Payroll Studio, 6-Stage Employee Loans (E-Sign) &amp; Auto-EMI
+                Ledger
+              </span>
+            </div>
+            <div className="flex items-center gap-2.5">
+              <Boxes
+                className={`w-4 h-4 shrink-0 ${
+                  isLightBrandPanel ? "text-[#38286E]" : "text-purple-300"
+                }`}
+              />
+              <span>
+                Stock Inventory, Multi-Brand GST Billing &amp; Smart Letterhead
+                Vault
+              </span>
+            </div>
+            <div className="flex items-center gap-2.5">
+              <ShieldCheck
+                className={`w-4 h-4 shrink-0 ${
+                  isLightBrandPanel ? "text-emerald-600" : "text-emerald-400"
+                }`}
+              />
+              <span>
+                Email &amp; Google Sign-In, Invite Linking &amp; Self-Service
+                Recovery
               </span>
             </div>
           </div>

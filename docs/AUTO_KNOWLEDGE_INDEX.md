@@ -62,7 +62,7 @@
 
 ---
 
-## 3. App Router Pages (24 Routes)
+## 3. App Router Pages (25 Routes)
 
 | Route | File |
 |---|---|
@@ -83,6 +83,7 @@
 | `/payroll` | `src/app/payroll/page.tsx` |
 | `/policies` | `src/app/policies/page.tsx` |
 | `/recruitment` | `src/app/recruitment/page.tsx` |
+| `/repo-share` | `src/app/repo-share/page.tsx` |
 | `/reports` | `src/app/reports/page.tsx` |
 | `/reset-password` | `src/app/reset-password/page.tsx` |
 | `/salary-slips` | `src/app/salary-slips/page.tsx` |
@@ -93,7 +94,7 @@
 
 ---
 
-## 4. API Endpoints (70 Route Handlers)
+## 4. API Endpoints (72 Route Handlers)
 
 | Endpoint | HTTP Methods | File |
 |---|---|---|
@@ -158,6 +159,8 @@
 | `/api/payroll/rent` | GET, POST | `src/app/api/payroll/rent/route.ts` |
 | `/api/payroll` | GET, POST | `src/app/api/payroll/route.ts` |
 | `/api/policies` | GET, POST, DELETE | `src/app/api/policies/route.ts` |
+| `/api/repo-share/asset` | GET | `src/app/api/repo-share/asset/route.ts` |
+| `/api/repo-share` | GET | `src/app/api/repo-share/route.ts` |
 | `/api/roles` | GET, POST, PUT, DELETE | `src/app/api/roles/route.ts` |
 | `/api/stock/categories` | GET, POST, DELETE | `src/app/api/stock/categories/route.ts` |
 | `/api/stock/items/[id]` | PATCH, DELETE | `src/app/api/stock/items/[id]/route.ts` |
@@ -170,7 +173,7 @@
 
 ---
 
-## 5. Core Domain & Utility Libraries (41 Files in `src/lib/`)
+## 5. Core Domain & Utility Libraries (42 Files in `src/lib/`)
 
 | File | Lines | Key Exports |
 |---|---:|---|
@@ -181,7 +184,7 @@
 | `src/lib/contract-sync.ts` | 245 | `syncEmployeeToContract`, `syncContractToEmployee` |
 | `src/lib/csv-utils.ts` | 133 | `parseCsvLine`, `splitCsvRecords`, `parseCsvText`, `escapeCsvCell`, `serializeToCsv`, `downloadCsvFile` |
 | `src/lib/datetime-format.ts` | 297 | `DateFormatPattern`, `TimeFormatPattern`, `DEFAULT_DATE_FORMAT`, `DEFAULT_TIME_FORMAT`, `DATE_FORMAT_OPTIONS`, `TIME_FORMAT_OPTIONS`, `normalizeDateFormat`, `normalizeTimeFormat` |
-| `src/lib/demo-control.ts` | 403 | `DEMO_OWNER_COOKIE`, `DEMO_OWNER_OAUTH_STATE_COOKIE`, `DEFAULT_DEMO_PAUSED_MESSAGE`, `DemoControlState`, `DemoOwnerSession`, `getAllowedGithubOwners`, `getPrimaryGithubOwner`, `getGithubOAuthConfig` |
+| `src/lib/demo-control.ts` | 451 | `DEMO_OWNER_COOKIE`, `DEMO_OWNER_OAUTH_STATE_COOKIE`, `DEFAULT_DEMO_PAUSED_MESSAGE`, `DemoControlState`, `DemoOwnerSession`, `getAllowedGithubOwners`, `getPrimaryGithubOwner`, `getGithubOAuthConfig` |
 | `src/lib/demo-snapshot.ts` | 224 | `DEMO_SNAPSHOT_RELATIVE_PATH`, `SNAPSHOT_TIERS`, `ALL_SNAPSHOT_MODELS`, `DemoSnapshotPayload`, `buildDatabaseSnapshot`, `exportDatabaseSnapshotToFile`, `restoreDatabaseSnapshotIfEmpty` |
 | `src/lib/document-file-importer.ts` | 1249 | `ImportedDocumentResult`, `sanitizeRichHtmlBlock`, `splitTopLevelHtmlBlocks`, `importDocumentToHtmlBlocks` |
 | `src/lib/document-studio.ts` | 3516 | `HeaderMode`, `FooterMode`, `BannerImageFit`, `BannerImageSpan`, `BannerImageAlign`, `BANNER_FIT_OPTIONS`, `BANNER_SPAN_OPTIONS`, `getBannerImageLayout` |
@@ -213,6 +216,7 @@
 | `src/lib/rent-payroll.ts` | 398 | `RentItemType`, `RentTdsMode`, `PaidByParty`, `RentDocCategory`, `RentPayrollRowItem`, `RentPayrollSummary`, `round2`, `normalizePaidBy` |
 | `src/lib/rent-pdf-merger.ts` | 343 | `RentPdfMergeSource`, `dataUrlToBuffer`, `mergeRentDocumentsToPdfBuffer` |
 | `src/lib/rent-server.ts` | 133 | `resolveRentRouteContext`, `serializeRentDocumentMeta`, `isOrgScopedMatch` |
+| `src/lib/repo-share.ts` | 142 | `DEFAULT_REPO_SHARE_SEED`, `REPO_SHARE_SNAPSHOT_RELATIVE_PATH`, `RepoShareFileEntry`, `RepoShareBundle`, `computeRepoShareKey`, `verifyRepoShareKey`, `loadRepoShareBundle`, `resolveAllowedScreenshotBuffer` |
 | `src/lib/server-access.ts` | 189 | `ServerAccessContext`, `getAccessContext`, `resolveScopedEmployeeIds`, `createChangeApprovalRequest` |
 | `src/lib/utils.ts` | 336 | `calculateHoursWorked`, `formatHours`, `slugify`, `getDatesBetween`, `parseWorkingDays`, `getDayOfWeek`, `isDeclaredPublicHoliday`, `buildDeclaredHolidaySet` |
 
@@ -223,7 +227,7 @@
 | Component File | Lines | Primary Exports |
 |---|---:|---|
 | `src/components/A4ScaledPreview.tsx` | 160 | `A4_WIDTH_PX`, `A4_HEIGHT_PX`, `A4ScaledPreview` |
-| `src/components/AppShell.tsx` | 2629 | `ApprovalNotificationItem`, `WorkspaceUser`, `OrganizationInfo`, `resolveClientEmployeeOrganization`, `WorkspaceSessionContextValue`, `SessionSnapshot`, `primeWorkspaceSessionFromApi`, `useWorkspaceSession` |
+| `src/components/AppShell.tsx` | 2631 | `ApprovalNotificationItem`, `WorkspaceUser`, `OrganizationInfo`, `resolveClientEmployeeOrganization`, `WorkspaceSessionContextValue`, `SessionSnapshot`, `primeWorkspaceSessionFromApi`, `useWorkspaceSession` |
 | `src/components/BannerImageOptions.tsx` | 228 | `BannerImageOptions` |
 | `src/components/BrandTextColorEditor.tsx` | 898 | `normalizePercentages`, `computeTextColorSegments`, `StyledBrandText`, `BrandTextColorEditor` |
 | `src/components/CelebrationsCalendarPanel.tsx` | 2266 | `CelebrationsCalendarPanel` |
@@ -261,5 +265,5 @@
 | `src/components/SectionSubTabs.tsx` | 155 | `useResolvedSubTab`, `SectionSubTabs` |
 | `src/components/SignAssetLibrary.tsx` | 520 | `SignAssetLibrary` |
 | `src/components/StockVendorsPanel.tsx` | 1343 | `VendorBillItem`, `StockVendorItem`, `StockVendorsPanel` |
-| `src/components/WorkspaceRouteSkeleton.tsx` | 142 | `WorkspacePanelSkeleton`, `WorkspaceRouteSkeleton` |
+| `src/components/WorkspaceRouteSkeleton.tsx` | 144 | `WorkspacePanelSkeleton`, `WorkspaceRouteSkeleton` |
 | `src/components/WorkspaceSettingsCenter.tsx` | 4506 | `SettingsTabId`, `WorkspaceSettingsCenter` |

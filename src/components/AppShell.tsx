@@ -1742,6 +1742,8 @@ export function PersistentWorkspaceShell({
     pathname.startsWith("/login/") ||
     pathname === "/demo-control" ||
     pathname.startsWith("/demo-control/") ||
+    pathname === "/repo-share" ||
+    pathname.startsWith("/repo-share/") ||
     pathname === "/accept-invite" ||
     pathname.startsWith("/accept-invite/") ||
     pathname === "/verify-email" ||
