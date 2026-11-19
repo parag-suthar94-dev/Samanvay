@@ -5,7 +5,7 @@
   <p><strong>Attendance & Shifts · HR & Workforce · Payroll & Loans (E-Sign) · Stock & Inventory · Invoices · Document & Letterhead Vault</strong></p>
 
   <p>
-    <a href="https://samanvay.vercel.app"><img src="https://img.shields.io/badge/Live_Demo-Vercel_Cloud-1CA39E?style=for-the-badge&logo=vercel&logoColor=white" alt="Live Vercel Cloud Demo" /></a>
+    <a href="https://samanvay-delta.vercel.app"><img src="https://img.shields.io/badge/Live_Demo-Vercel_Cloud-1CA39E?style=for-the-badge&logo=vercel&logoColor=white" alt="Live Vercel Cloud Demo" /></a>
     <img src="https://img.shields.io/badge/Next.js-15.5_App_Router-0F1035?style=for-the-badge&logo=nextdotjs&logoColor=white" alt="Next.js 15" />
     <img src="https://img.shields.io/badge/React-19-1CA39E?style=for-the-badge&logo=react&logoColor=white" alt="React 19" />
     <img src="https://img.shields.io/badge/TypeScript-5.8-2573B8?style=for-the-badge&logo=typescript&logoColor=white" alt="TypeScript 5" />
@@ -19,7 +19,7 @@
 
 ## Live Multi-Device Cloud Demo
 
-- **Live Web App URL**: [https://samanvay.vercel.app](https://samanvay.vercel.app) *(open from any desktop, tablet, or mobile browser — no local server required)*
+- **Live Web App URL**: [https://samanvay-delta.vercel.app](https://samanvay-delta.vercel.app) *(open from any desktop, tablet, or mobile browser — no local server required)*
 - Sign in using any of the pre-seeded role accounts below to explore multi-organization branding, live payroll & loan workflows, stock & GST billing, and document e-signing.
 
 ---
