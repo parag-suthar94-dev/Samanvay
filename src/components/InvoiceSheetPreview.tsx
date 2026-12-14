@@ -1,6 +1,7 @@
 "use client";
 
 import React from "react";
+import QRCode from "qrcode";
 import { useWorkspaceSession } from "@/components/AppShell";
 import {
   formatStateLabel,
@@ -33,47 +34,44 @@ interface InvoiceSheetPreviewProps {
 }
 
 /**
- * Deterministic crisp vector QR preview for NIC IRP v1.1 e-Invoice boxes.
- * Uses explicit integer rect geometry so both @media print and canvas PDF export
- * render sharp modules with zero external image dependencies.
+ * ISO/IEC 18004 real scannable vector QR code rendered as crisp integer SVG rects
+ * with a standard 4-module white quiet zone so any phone camera / QR scanner reads it
+ * reliably across Live Preview, @media print, and canvas PDF export.
  */
-function EInvoiceQrMatrix({ seed }: { seed: string }) {
-  const size = 21;
-  let hash = 2166136261;
-  for (let i = 0; i < seed.length; i++) {
-    hash ^= seed.charCodeAt(i);
-    hash = Math.imul(hash, 16777619);
-  }
+function ScannableQrSvg({
+  payload,
+  sizePx = 72,
+  label = "Invoice QR Code",
+}: {
+  payload: string;
+  sizePx?: number;
+  label?: string;
+}) {
+  const cleanPayload = (payload || "").trim() || "SAMANVAY-INVOICE";
 
-  const isFinderCell = (r: number, c: number) => {
-    const inTopLeft = r < 7 && c < 7;
-    const inTopRight = r < 7 && c >= size - 7;
-    const inBottomLeft = r >= size - 7 && c < 7;
-    if (!inTopLeft && !inTopRight && !inBottomLeft) return null;
-    const lr = r >= size - 7 ? r - (size - 7) : r;
-    const lc = c >= size - 7 ? c - (size - 7) : c;
-    if (lr === 0 || lr === 6 || lc === 0 || lc === 6) return true;
-    if (lr >= 2 && lr <= 4 && lc >= 2 && lc <= 4) return true;
-    return false;
-  };
+  const qr = (() => {
+    try {
+      return QRCode.create(cleanPayload, { errorCorrectionLevel: "M" });
+    } catch {
+      try {
+        return QRCode.create(cleanPayload, { errorCorrectionLevel: "L" });
+      } catch {
+        return QRCode.create(cleanPayload.slice(0, 500), {
+          errorCorrectionLevel: "L",
+        });
+      }
+    }
+  })();
 
-  const modules: Array<{ x: number; y: number }> = [];
-  for (let r = 0; r < size; r++) {
-    for (let c = 0; c < size; c++) {
-      const finder = isFinderCell(r, c);
-      if (finder === true) {
-        modules.push({ x: c, y: r });
-      } else if (finder === null) {
-        const inSeparator =
-          (r === 7 && (c < 8 || c >= size - 8)) ||
-          (c === 7 && (r < 8 || r >= size - 8)) ||
-          (r === size - 8 && c < 8) ||
-          (c === size - 8 && r < 8);
-        if (inSeparator) continue;
-        const v = Math.imul(hash ^ (r * 31 + c * 17), 2654435761) >>> 0;
-        if ((v & 1) === 1 || (r === 6 && c % 2 === 0) || (c === 6 && r % 2 === 0)) {
-          modules.push({ x: c, y: r });
-        }
+  const matrixSize = qr.modules.size;
+  const quietZone = 4;
+  const totalSize = matrixSize + quietZone * 2;
+
+  const darkModules: Array<{ x: number; y: number }> = [];
+  for (let r = 0; r < matrixSize; r++) {
+    for (let c = 0; c < matrixSize; c++) {
+      if (qr.modules.get(r, c)) {
+        darkModules.push({ x: c + quietZone, y: r + quietZone });
       }
     }
   }
@@ -81,14 +79,16 @@ function EInvoiceQrMatrix({ seed }: { seed: string }) {
   return (
     <svg
       xmlns="http://www.w3.org/2000/svg"
-      width="52"
-      height="52"
-      viewBox={`0 0 ${size} ${size}`}
+      width={sizePx}
+      height={sizePx}
+      viewBox={`0 0 ${totalSize} ${totalSize}`}
+      shapeRendering="crispEdges"
       role="img"
-      aria-label="e-Invoice Signed QR Code"
+      aria-label={label}
+      style={{ display: "block" }}
     >
-      <rect x="0" y="0" width={size} height={size} fill="#ffffff" />
-      {modules.map((m) => (
+      <rect x="0" y="0" width={totalSize} height={totalSize} fill="#ffffff" />
+      {darkModules.map((m) => (
         <rect
           key={`${m.x}-${m.y}`}
           x={m.x}
@@ -100,6 +100,66 @@ function EInvoiceQrMatrix({ seed }: { seed: string }) {
       ))}
     </svg>
   );
+}
+
+function buildInvoiceQrPayload(params: {
+  signedQrCode?: string;
+  sellerName: string;
+  sellerGstin?: string | null;
+  buyerName: string;
+  buyerGstin?: string | null;
+  docType: "INV" | "CRN";
+  docNumber: string;
+  issueDate?: string | null;
+  currency: string;
+  grandTotal: number;
+  irnNumber?: string;
+  irnAckNo?: string;
+}): string {
+  const signed = (params.signedQrCode || "").trim();
+  if (signed) return signed;
+
+  const lines: string[] = [
+    `Doc: ${params.docType} | ${params.docNumber || "DRAFT"}`,
+  ];
+  if (params.issueDate?.trim()) {
+    lines.push(`Date: ${params.issueDate.trim()}`);
+  }
+  if (params.sellerName.trim()) {
+    lines.push(`Seller: ${params.sellerName.trim()}`);
+  }
+  if (params.sellerGstin?.trim()) {
+    lines.push(`Seller GST: ${params.sellerGstin.trim().toUpperCase()}`);
+  }
+  if (params.buyerName.trim()) {
+    lines.push(`Buyer: ${params.buyerName.trim()}`);
+  }
+  if (params.buyerGstin?.trim()) {
+    lines.push(`Buyer GST: ${params.buyerGstin.trim().toUpperCase()}`);
+  }
+  lines.push(
+    `Total: ${(params.currency || "INR").toUpperCase()} ${params.grandTotal.toFixed(2)}`
+  );
+  if (params.irnNumber?.trim()) {
+    lines.push(`IRN: ${params.irnNumber.trim()}`);
+  }
+  if (params.irnAckNo?.trim()) {
+    lines.push(`Ack No: ${params.irnAckNo.trim()}`);
+  }
+  return lines.join("\n");
+}
+
+function buildUpiPaymentQrPayload(params: {
+  upiId: string;
+  sellerName: string;
+  grandTotal: number;
+  docNumber: string;
+}): string {
+  const pa = params.upiId.trim();
+  const pn = encodeURIComponent(params.sellerName.trim() || "Merchant");
+  const am = Math.max(0, params.grandTotal).toFixed(2);
+  const tn = encodeURIComponent((params.docNumber || "Invoice").trim());
+  return `upi://pay?pa=${pa}&pn=${pn}&am=${am}&cu=INR&tn=${tn}`;
 }
 
 export default function InvoiceSheetPreview({
@@ -201,6 +261,37 @@ export default function InvoiceSheetPreview({
     isGstInvoice &&
     Boolean(invoice.recipientGstin?.trim()) &&
     normalizedTaxMode !== "NONE";
+
+  const showQrCode = gstMeta.showQrCode !== false;
+  const showGstQrBox =
+    isGstInvoice && showQrCode && (isB2B || gstMeta.showQrCode === true);
+
+  const invoiceQrPayload = buildInvoiceQrPayload({
+    signedQrCode: gstMeta.signedQrCode,
+    sellerName: invoice.billerCompany || invoice.billerName || "",
+    sellerGstin: invoice.billerGstin,
+    buyerName: invoice.recipientCompany || invoice.recipientName || "",
+    buyerGstin: invoice.recipientGstin,
+    docType: gstMeta.docType,
+    docNumber: invoice.invoiceNumber || "DRAFT",
+    issueDate: invoice.issueDate,
+    currency: invoice.currency || "INR",
+    grandTotal: totals.grandTotal,
+    irnNumber: gstMeta.irnNumber,
+    irnAckNo: gstMeta.irnAckNo,
+  });
+
+  const showUpiPaymentQr = Boolean(
+    showQrCode && style.showUpiQrHint && bank.upiId.trim()
+  );
+  const upiQrPayload = showUpiPaymentQr
+    ? buildUpiPaymentQrPayload({
+        upiId: bank.upiId,
+        sellerName: invoice.billerCompany || invoice.billerName || "Merchant",
+        grandTotal: totals.grandTotal,
+        docNumber: invoice.invoiceNumber || "DRAFT",
+      })
+    : "";
 
   const legalName = (invoice.billerCompany || invoice.billerName || "").trim();
   const tradeName = (gstMeta.sellerTradeName || "").trim();
@@ -475,7 +566,7 @@ export default function InvoiceSheetPreview({
                 className={`text-[10px] font-semibold flex flex-wrap gap-x-3 gap-y-0.5 pt-0.5 ${headerFlexJustify}`}
               >
                 {isGstInvoice && style.showGstin && invoice.billerGstin && (
-                  <span>GSTIN: {invoice.billerGstin}</span>
+                  <span>GST: {invoice.billerGstin}</span>
                 )}
                 {style.showCin && invoice.billerCin && (
                   <span>CIN: {invoice.billerCin}</span>
@@ -595,8 +686,8 @@ export default function InvoiceSheetPreview({
           </div>
         </div>
 
-        {/* B2B e-Invoice IRN & Signed QR Code Box (NIC IRP v1.1) */}
-        {isB2B && (
+        {/* GST Invoice QR Code Box (B2B e-Invoice IRN or B2C GST Verification QR) */}
+        {showGstQrBox && (
           <div
             style={{
               backgroundColor: isDarkHeader
@@ -608,80 +699,135 @@ export default function InvoiceSheetPreview({
             }}
             className="mt-3 rounded-lg border px-3 py-2 flex items-center justify-between gap-3"
           >
-            <div className="min-w-0 flex-1 space-y-0.5 text-left">
-              <div className="flex flex-wrap items-center gap-2">
-                <span
-                  style={{
-                    backgroundColor: isDarkHeader
-                      ? "rgba(255,255,255,0.18)"
-                      : `${style.primaryColor}14`,
-                    color: isDarkHeader ? "#ffffff" : style.primaryColor,
-                  }}
-                  className="px-1.5 py-0.5 rounded text-[9px] font-extrabold uppercase tracking-wider"
-                >
-                  e-Invoice B2B
-                </span>
-                <span
-                  style={{ color: headerText }}
-                  className="text-[10.5px] font-bold"
-                >
-                  {hasIrnFields
-                    ? "NIC IRP v1.1 — IRN & Acknowledgement Details"
-                    : "e-Invoice IRN & Signed QR Code Placeholder (NIC IRP v1.1)"}
-                </span>
+            {isB2B ? (
+              <div className="min-w-0 flex-1 space-y-0.5 text-left">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span
+                    style={{
+                      backgroundColor: isDarkHeader
+                        ? "rgba(255,255,255,0.18)"
+                        : `${style.primaryColor}14`,
+                      color: isDarkHeader ? "#ffffff" : style.primaryColor,
+                    }}
+                    className="px-1.5 py-0.5 rounded text-[9px] font-extrabold uppercase tracking-wider"
+                  >
+                    e-Invoice B2B
+                  </span>
+                  <span
+                    style={{ color: headerText }}
+                    className="text-[10.5px] font-bold"
+                  >
+                    {hasIrnFields
+                      ? "NIC IRP v1.1 — IRN & Acknowledgement Details"
+                      : "e-Invoice IRN & Scannable QR Code (NIC IRP v1.1)"}
+                  </span>
+                </div>
+                {hasIrnFields ? (
+                  <div
+                    style={{ color: headerSubText }}
+                    className="text-[9.5px] space-y-0.5 pt-0.5"
+                  >
+                    {gstMeta.irnNumber && (
+                      <div className="break-all">
+                        <span>IRN: </span>
+                        <span
+                          style={{ color: headerText }}
+                          className="font-mono font-bold"
+                        >
+                          {gstMeta.irnNumber}
+                        </span>
+                      </div>
+                    )}
+                    <div className="flex flex-wrap gap-x-4 gap-y-0.5">
+                      {gstMeta.irnAckNo && (
+                        <span>
+                          Ack No:{" "}
+                          <strong
+                            style={{ color: headerText }}
+                            className="font-mono"
+                          >
+                            {gstMeta.irnAckNo}
+                          </strong>
+                        </span>
+                      )}
+                      {gstMeta.irnAckDate && (
+                        <span>
+                          Ack Date:{" "}
+                          <strong style={{ color: headerText }}>
+                            {gstMeta.irnAckDate}
+                          </strong>
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                ) : (
+                  <div style={{ color: headerSubText }} className="text-[9.5px]">
+                    Scan QR for invoice summary. IRN (64-char hash), Ack No. &amp;
+                    Ack Date populate upon uploading JSON to NIC e-Invoice Portal
+                    (IRP v1.1).
+                  </div>
+                )}
               </div>
-              {hasIrnFields ? (
+            ) : (
+              <div className="min-w-0 flex-1 space-y-0.5 text-left">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span
+                    style={{
+                      backgroundColor: isDarkHeader
+                        ? "rgba(255,255,255,0.18)"
+                        : `${style.primaryColor}14`,
+                      color: isDarkHeader ? "#ffffff" : style.primaryColor,
+                    }}
+                    className="px-1.5 py-0.5 rounded text-[9px] font-extrabold uppercase tracking-wider"
+                  >
+                    GST Invoice QR
+                  </span>
+                  <span
+                    style={{ color: headerText }}
+                    className="text-[10.5px] font-bold"
+                  >
+                    Scannable GST Invoice Verification Code
+                  </span>
+                </div>
                 <div
                   style={{ color: headerSubText }}
-                  className="text-[9.5px] space-y-0.5 pt-0.5"
+                  className="text-[9.5px] flex flex-wrap gap-x-3 gap-y-0.5 pt-0.5"
                 >
-                  {gstMeta.irnNumber && (
-                    <div className="break-all">
-                      <span>IRN: </span>
-                      <span
+                  <span>
+                    Doc:{" "}
+                    <strong style={{ color: headerText }} className="font-mono">
+                      {invoice.invoiceNumber || "DRAFT"}
+                    </strong>
+                  </span>
+                  {invoice.billerGstin?.trim() && (
+                    <span>
+                      Seller GST:{" "}
+                      <strong
                         style={{ color: headerText }}
-                        className="font-mono font-bold"
+                        className="font-mono"
                       >
-                        {gstMeta.irnNumber}
-                      </span>
-                    </div>
+                        {invoice.billerGstin.trim().toUpperCase()}
+                      </strong>
+                    </span>
                   )}
-                  <div className="flex flex-wrap gap-x-4 gap-y-0.5">
-                    {gstMeta.irnAckNo && (
-                      <span>
-                        Ack No:{" "}
-                        <strong
-                          style={{ color: headerText }}
-                          className="font-mono"
-                        >
-                          {gstMeta.irnAckNo}
-                        </strong>
-                      </span>
-                    )}
-                    {gstMeta.irnAckDate && (
-                      <span>
-                        Ack Date:{" "}
-                        <strong style={{ color: headerText }}>
-                          {gstMeta.irnAckDate}
-                        </strong>
-                      </span>
-                    )}
-                  </div>
+                  <span>
+                    Total:{" "}
+                    <strong style={{ color: headerText }} className="font-mono">
+                      {formatInvoiceMoney(totals.grandTotal, invoice.currency)}
+                    </strong>
+                  </span>
                 </div>
-              ) : (
-                <div style={{ color: headerSubText }} className="text-[9.5px]">
-                  IRN (64-char hash), Ack No. &amp; Ack Date populate upon
-                  uploading JSON to NIC e-Invoice Portal (IRP v1.1).
-                </div>
-              )}
-            </div>
+              </div>
+            )}
             <div className="shrink-0 flex flex-col items-center">
-              <div className="p-1 bg-white rounded border border-slate-300">
-                <EInvoiceQrMatrix
-                  seed={
-                    gstMeta.signedQrCode ||
-                    gstMeta.irnNumber ||
-                    `${invoice.billerGstin || ""}|${invoice.recipientGstin || ""}|${invoice.invoiceNumber || ""}`
+              <div className="p-0.5 bg-white rounded border border-slate-300">
+                <ScannableQrSvg
+                  payload={invoiceQrPayload}
+                  sizePx={isB2B ? 74 : 66}
+                  label={
+                    isB2B
+                      ? "e-Invoice Scannable QR Code"
+                      : "GST Invoice Verification QR Code"
                   }
                 />
               </div>
@@ -689,7 +835,11 @@ export default function InvoiceSheetPreview({
                 style={{ color: headerSubText }}
                 className="text-[8px] font-semibold uppercase tracking-wider mt-0.5"
               >
-                Signed QR
+                {gstMeta.signedQrCode?.trim()
+                  ? "Signed QR"
+                  : isB2B
+                  ? "Invoice QR"
+                  : "Verify QR"}
               </span>
             </div>
           </div>
@@ -826,7 +976,7 @@ export default function InvoiceSheetPreview({
                   )}
                   {isGstInvoice && style.showGstin && invoice.recipientGstin && (
                     <span className="font-semibold text-slate-800">
-                      GSTIN: {invoice.recipientGstin}
+                      GST: {invoice.recipientGstin}
                     </span>
                   )}
                   {style.showCin && invoice.recipientCin && (
@@ -1023,51 +1173,67 @@ export default function InvoiceSheetPreview({
 
               {style.showBankDetails &&
                 (bank.bankName || bank.accountNo || bank.upiId) && (
-                  <div className="p-3 rounded-xl border border-slate-200 bg-white space-y-1">
-                    <div
-                      style={{ color: style.primaryColor }}
-                      className="text-[10px] font-extrabold uppercase tracking-wider"
-                    >
-                      Bank &amp; Remittance Details
+                  <div className="p-3 rounded-xl border border-slate-200 bg-white flex items-start justify-between gap-3">
+                    <div className="min-w-0 flex-1 space-y-1">
+                      <div
+                        style={{ color: style.primaryColor }}
+                        className="text-[10px] font-extrabold uppercase tracking-wider"
+                      >
+                        Bank &amp; Remittance Details
+                      </div>
+                      <div className="grid grid-cols-2 gap-x-3 gap-y-0.5 text-[10.5px] text-slate-700">
+                        {bank.bankName && (
+                          <div>
+                            <span className="text-slate-500">Bank:</span>{" "}
+                            <span className="font-semibold">{bank.bankName}</span>
+                          </div>
+                        )}
+                        {bank.accountNo && (
+                          <div>
+                            <span className="text-slate-500">A/C No:</span>{" "}
+                            <span className="font-mono font-bold">
+                              {bank.accountNo}
+                            </span>
+                          </div>
+                        )}
+                        {bank.ifsc && (
+                          <div>
+                            <span className="text-slate-500">IFSC:</span>{" "}
+                            <span className="font-mono font-semibold">
+                              {bank.ifsc}
+                            </span>
+                          </div>
+                        )}
+                        {bank.branch && (
+                          <div>
+                            <span className="text-slate-500">Branch:</span>{" "}
+                            <span>{bank.branch}</span>
+                          </div>
+                        )}
+                        {style.showUpiQrHint && bank.upiId && (
+                          <div className="col-span-2 pt-0.5">
+                            <span className="text-slate-500">UPI ID:</span>{" "}
+                            <span className="font-mono font-bold text-indigo-700">
+                              {bank.upiId}
+                            </span>
+                          </div>
+                        )}
+                      </div>
                     </div>
-                    <div className="grid grid-cols-2 gap-x-3 gap-y-0.5 text-[10.5px] text-slate-700">
-                      {bank.bankName && (
-                        <div>
-                          <span className="text-slate-500">Bank:</span>{" "}
-                          <span className="font-semibold">{bank.bankName}</span>
+                    {showUpiPaymentQr && upiQrPayload && (
+                      <div className="shrink-0 flex flex-col items-center">
+                        <div className="p-0.5 bg-white rounded border border-slate-200">
+                          <ScannableQrSvg
+                            payload={upiQrPayload}
+                            sizePx={58}
+                            label="UPI Payment QR Code"
+                          />
                         </div>
-                      )}
-                      {bank.accountNo && (
-                        <div>
-                          <span className="text-slate-500">A/C No:</span>{" "}
-                          <span className="font-mono font-bold">
-                            {bank.accountNo}
-                          </span>
-                        </div>
-                      )}
-                      {bank.ifsc && (
-                        <div>
-                          <span className="text-slate-500">IFSC:</span>{" "}
-                          <span className="font-mono font-semibold">
-                            {bank.ifsc}
-                          </span>
-                        </div>
-                      )}
-                      {bank.branch && (
-                        <div>
-                          <span className="text-slate-500">Branch:</span>{" "}
-                          <span>{bank.branch}</span>
-                        </div>
-                      )}
-                      {style.showUpiQrHint && bank.upiId && (
-                        <div className="col-span-2 pt-0.5">
-                          <span className="text-slate-500">UPI ID:</span>{" "}
-                          <span className="font-mono font-bold text-indigo-700">
-                            {bank.upiId}
-                          </span>
-                        </div>
-                      )}
-                    </div>
+                        <span className="text-[8px] font-semibold uppercase tracking-wider text-slate-500 mt-0.5">
+                          UPI Pay
+                        </span>
+                      </div>
+                    )}
                   </div>
                 )}
             </div>

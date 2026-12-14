@@ -476,6 +476,7 @@ export default function InvoiceGeneratorPanel() {
 
   const [gstMeta, setGstMeta] = useState<InvoiceGstMeta>({
     ...DEFAULT_INVOICE_GST_META,
+    showQrCode: true,
   });
 
   const [lineItems, setLineItems] = useState<InvoiceLineItem[]>([
@@ -1065,6 +1066,7 @@ export default function InvoiceGeneratorPanel() {
       originalInvoiceDate: orig.issueDate,
       creditNoteReason: prev.creditNoteReason || "Sales Return",
       reverseCharge: origMeta.reverseCharge,
+      showQrCode: origMeta.showQrCode ?? true,
       buyerSameAsBilling: origMeta.buyerSameAsBilling !== false,
       buyerShippingAddress: origMeta.buyerShippingAddress || "",
       buyerStateCode: buyerCode || prev.buyerStateCode || "",
@@ -1185,6 +1187,7 @@ export default function InvoiceGeneratorPanel() {
 
     setGstMeta({
       ...DEFAULT_INVOICE_GST_META,
+      showQrCode: true,
       docType: initialDocType,
       creditNoteReason: initialDocType === "CRN" ? "Sales Return" : undefined,
       sellerTradeName: defTpl?.companyName || activeOrg?.companyName || "",
@@ -1285,6 +1288,7 @@ export default function InvoiceGeneratorPanel() {
     });
     setGstMeta({
       ...parsedMeta,
+      showQrCode: parsedMeta.showQrCode ?? true,
       sellerTradeName:
         parsedMeta.sellerTradeName || inv.billerCompany || inv.billerName || "",
       sellerStateCode: sellerCode,
@@ -1394,6 +1398,7 @@ export default function InvoiceGeneratorPanel() {
 
     setGstMeta({
       ...srcMeta,
+      showQrCode: srcMeta.showQrCode ?? true,
       docType: "CRN",
       originalInvoiceId: inv.id || undefined,
       originalInvoiceNumber: inv.invoiceNumber,
@@ -1433,6 +1438,7 @@ export default function InvoiceGeneratorPanel() {
       const normalizedMeta: InvoiceGstMeta = {
         ...gstMeta,
         gstEnabled: gstMeta.gstEnabled !== false,
+        showQrCode: gstMeta.showQrCode !== false,
         roundOff: totals.roundOff,
       };
       const payload = {
@@ -1660,6 +1666,7 @@ export default function InvoiceGeneratorPanel() {
     const metaPayload: InvoiceGstMeta = {
       ...gstMeta,
       gstEnabled: gstMeta.gstEnabled !== false,
+      showQrCode: gstMeta.showQrCode !== false,
       roundOff: totals.roundOff,
     };
     return {
@@ -1802,7 +1809,7 @@ export default function InvoiceGeneratorPanel() {
             <h2 className="text-xl font-bold text-slate-900 tracking-tight">
               Invoice Generator &amp; Indian GST Compliance Studio
             </h2>
-            <InfoTooltip content="Issue Rule 46 GST Tax Invoices (INV) and Credit Notes (CRN) using your saved custom Brand Templates, validate GSTIN/PIN/HSN live, download PDF, print A4, or export NIC IRP e-Invoice JSON v1.1." />
+            <InfoTooltip content="Issue Rule 46 GST Tax Invoices (INV) and Credit Notes (CRN) using your saved custom Brand Templates, validate GST/PIN/HSN live, download PDF, print A4, or export NIC IRP e-Invoice JSON v1.1." />
           </div>
           <p className="text-xs text-slate-500 mt-0.5">
             Custom-branded Tax Invoices (INV) &amp; Credit Notes (CRN) with live Rule 46 GST validation &amp; NIC e-Invoice JSON v1.1 export
@@ -1892,7 +1899,7 @@ export default function InvoiceGeneratorPanel() {
             type="text"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search doc #, original invoice #, client, brand, subject, GSTIN..."
+            placeholder="Search doc #, original invoice #, client, brand, subject, GST..."
             className="w-full h-8 pl-9 pr-3.5 rounded-xl border border-slate-200 bg-white text-xs"
           />
         </div>
@@ -2020,7 +2027,7 @@ export default function InvoiceGeneratorPanel() {
                         <div className="text-[11px] text-slate-500">
                           {isRowGst && inv.recipientGstin ? (
                             <span className="font-mono text-slate-700">
-                              GSTIN: {inv.recipientGstin}
+                              GST: {inv.recipientGstin}
                             </span>
                           ) : (
                             inv.recipientEmail ||
@@ -2462,7 +2469,7 @@ export default function InvoiceGeneratorPanel() {
                           <div className="flex items-center justify-between gap-1 mb-1">
                             <label className="flex items-center gap-1 text-xs font-bold text-indigo-950">
                               <span>Brand Invoice Template</span>
-                              <InfoTooltip content="Pre-fills logo, colors, style, bank, signature, stamp, and Seller GSTIN/State Code." />
+                              <InfoTooltip content="Pre-fills logo, colors, style, bank, signature, stamp, and Seller GST/State Code." />
                             </label>
                             {manualTemplateOverride && activeOrgDefaultTpl && (
                               <button
@@ -2558,7 +2565,7 @@ export default function InvoiceGeneratorPanel() {
                         <div>
                           <label className="flex items-center gap-1 text-xs font-bold text-indigo-950 mb-1">
                             <span>Select Saved Client</span>
-                            <InfoTooltip content="Auto-fills Buyer details, GSTIN, Place of Supply, PIN, and switches CGST+SGST vs IGST automatically." />
+                            <InfoTooltip content="Auto-fills Buyer details, GST, Place of Supply, PIN, and switches CGST+SGST vs IGST automatically." />
                           </label>
                           <select
                             value={form.clientId}
@@ -2581,7 +2588,7 @@ export default function InvoiceGeneratorPanel() {
                         </div>
                       </div>
 
-                      {/* Document Metadata + Reverse Charge */}
+                      {/* Document Metadata + Show QR Code + Reverse Charge */}
                       <div className="p-3.5 rounded-xl border border-slate-200 space-y-3">
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           <span className="text-[11px] font-bold uppercase text-slate-500">
@@ -2590,25 +2597,50 @@ export default function InvoiceGeneratorPanel() {
                               : "Document Metadata"}
                           </span>
                           {isGstMode && (
-                            <label className="inline-flex items-center gap-2 text-xs font-bold text-slate-700 cursor-pointer">
-                              <span>Reverse Charge:</span>
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  setGstMeta((prev) => ({
-                                    ...prev,
-                                    reverseCharge: !prev.reverseCharge,
-                                  }))
-                                }
-                                className={`px-2.5 py-0.5 rounded-full text-[11px] font-extrabold border transition cursor-pointer ${
-                                  gstMeta.reverseCharge
-                                    ? "bg-amber-100 text-amber-900 border-amber-300"
-                                    : "bg-slate-100 text-slate-600 border-slate-200"
-                                }`}
-                              >
-                                {gstMeta.reverseCharge ? "Yes (RCM)" : "No"}
-                              </button>
-                            </label>
+                            <div className="flex flex-wrap items-center gap-3">
+                              <label className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-700 cursor-pointer whitespace-nowrap shrink-0">
+                                <span>Show QR Code:</span>
+                                <button
+                                  type="button"
+                                  role="switch"
+                                  aria-checked={gstMeta.showQrCode !== false}
+                                  onClick={() =>
+                                    setGstMeta((prev) => ({
+                                      ...prev,
+                                      showQrCode: prev.showQrCode === false,
+                                    }))
+                                  }
+                                  className={`px-2.5 py-0.5 rounded-full text-[11px] font-extrabold border transition cursor-pointer whitespace-nowrap shrink-0 ${
+                                    gstMeta.showQrCode !== false
+                                      ? "bg-emerald-100 text-emerald-800 border-emerald-300"
+                                      : "bg-slate-100 text-slate-600 border-slate-200"
+                                  }`}
+                                >
+                                  {gstMeta.showQrCode !== false ? "On" : "Off"}
+                                </button>
+                              </label>
+                              <label className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-700 cursor-pointer whitespace-nowrap shrink-0">
+                                <span>Reverse Charge:</span>
+                                <button
+                                  type="button"
+                                  role="switch"
+                                  aria-checked={Boolean(gstMeta.reverseCharge)}
+                                  onClick={() =>
+                                    setGstMeta((prev) => ({
+                                      ...prev,
+                                      reverseCharge: !prev.reverseCharge,
+                                    }))
+                                  }
+                                  className={`px-2.5 py-0.5 rounded-full text-[11px] font-extrabold border transition cursor-pointer whitespace-nowrap shrink-0 ${
+                                    gstMeta.reverseCharge
+                                      ? "bg-amber-100 text-amber-900 border-amber-300"
+                                      : "bg-slate-100 text-slate-600 border-slate-200"
+                                  }`}
+                                >
+                                  {gstMeta.reverseCharge ? "Yes (RCM)" : "No"}
+                                </button>
+                              </label>
+                            </div>
                           )}
                         </div>
 
@@ -2788,7 +2820,7 @@ export default function InvoiceGeneratorPanel() {
                               <div>
                                 <div className="flex items-center justify-between mb-1">
                                   <label className="text-[11px] font-semibold text-slate-600">
-                                    Seller GSTIN
+                                    Seller GST
                                   </label>
                                   {form.billerGstin.trim() && (
                                     <span
@@ -2798,7 +2830,7 @@ export default function InvoiceGeneratorPanel() {
                                           : "bg-emerald-100 text-emerald-700"
                                       }`}
                                     >
-                                      {sellerGstinErr ? "Invalid" : "Valid GSTIN"}
+                                      {sellerGstinErr ? "Invalid" : "Valid GST"}
                                     </span>
                                   )}
                                 </div>
@@ -2976,8 +3008,8 @@ export default function InvoiceGeneratorPanel() {
                               }`}
                             >
                               {form.recipientGstin.trim()
-                                ? "B2B Supply (GSTIN Present)"
-                                : "B2C Supply (No Buyer GSTIN)"}
+                                ? "B2B Supply (GST Present)"
+                                : "B2C Supply (No Buyer GST)"}
                             </span>
                           )}
                         </div>
@@ -3023,7 +3055,7 @@ export default function InvoiceGeneratorPanel() {
                               <div>
                                 <div className="flex items-center justify-between mb-1">
                                   <label className="text-[11px] font-semibold text-slate-600">
-                                    Buyer GSTIN
+                                    Buyer GST
                                   </label>
                                   {form.recipientGstin.trim() && (
                                     <span

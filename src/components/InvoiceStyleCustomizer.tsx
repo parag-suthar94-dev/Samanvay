@@ -42,7 +42,7 @@ const HEADER_VISIBILITY_TOGGLES: Array<{
 }> = [
   { key: "showLogo", label: "Show Logo" },
   { key: "showTagline", label: "Tagline" },
-  { key: "showGstin", label: "GSTIN" },
+  { key: "showGstin", label: "GST" },
   { key: "showCin", label: "CIN" },
   { key: "showPan", label: "PAN" },
   { key: "showClientLogo", label: "Client Logo" },

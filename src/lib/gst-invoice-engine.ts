@@ -269,19 +269,19 @@ export function validateGstin(
 ): string | null {
   const gstin = String(rawGstin || "").trim().toUpperCase();
   if (!gstin) {
-    return required ? "GSTIN is required." : null;
+    return required ? "GST is required." : null;
   }
   if (!GSTIN_REGEX.test(gstin)) {
-    return "Invalid 15-character GSTIN format (expected e.g. 24AABCU9603R1ZM).";
+    return "Invalid 15-character GST format (expected e.g. 24AABCU9603R1ZM).";
   }
   const statePrefix = gstin.slice(0, 2);
   const stateObj = getStateByCode(statePrefix);
   if (!stateObj) {
-    return `GSTIN state prefix "${statePrefix}" is not a valid Indian GST state/UT code.`;
+    return `GST state prefix "${statePrefix}" is not a valid Indian GST state/UT code.`;
   }
   if (expectedStateCode && statePrefix !== expectedStateCode.trim()) {
     const exp = getStateByCode(expectedStateCode);
-    return `GSTIN prefix (${statePrefix}-${stateObj.name}) mismatches selected state (${expectedStateCode}${exp ? `-${exp.name}` : ""}).`;
+    return `GST prefix (${statePrefix}-${stateObj.name}) mismatches selected state (${expectedStateCode}${exp ? `-${exp.name}` : ""}).`;
   }
   return null;
 }
@@ -782,7 +782,7 @@ export function validateForEInvoiceJson(
   if (sellerGstinErr) {
     issues.push({
       field: "seller.gstin",
-      message: `Seller GSTIN invalid: ${sellerGstinErr}`,
+      message: `Seller GST invalid: ${sellerGstinErr}`,
     });
   }
 
@@ -802,12 +802,12 @@ export function validateForEInvoiceJson(
     issues.push({ field: "seller.pincode", message: sellerPinErr });
   }
 
-  // Buyer GSTIN is mandatory for B2B e-Invoice
+  // Buyer GST is mandatory for B2B e-Invoice
   const buyerGstinErr = validateGstin(doc.buyer.gstin, undefined, true);
   if (buyerGstinErr) {
     issues.push({
       field: "buyer.gstin",
-      message: `B2B e-Invoice requires a valid 15-character Buyer GSTIN: ${buyerGstinErr}`,
+      message: `B2B e-Invoice requires a valid 15-character Buyer GST: ${buyerGstinErr}`,
     });
   }
 

@@ -36,6 +36,7 @@ export type InvoiceThemePreset =
 
 export interface InvoiceGstMeta {
   gstEnabled?: boolean;
+  showQrCode?: boolean;
   docType: "INV" | "CRN";
   reverseCharge: boolean;
   originalInvoiceId?: string;
@@ -59,6 +60,7 @@ export interface InvoiceGstMeta {
 
 export const DEFAULT_INVOICE_GST_META: InvoiceGstMeta = {
   gstEnabled: true,
+  showQrCode: true,
   docType: "INV",
   reverseCharge: false,
   buyerSameAsBilling: true,
@@ -486,9 +488,12 @@ export function parseGstMeta(
       typeof parsed.gstEnabled === "boolean"
         ? parsed.gstEnabled
         : fallbackGstEnabled;
+    const showQrCode =
+      typeof parsed.showQrCode === "boolean" ? parsed.showQrCode : true;
     return {
       ...base,
       gstEnabled,
+      showQrCode,
       docType,
       reverseCharge: Boolean(parsed.reverseCharge),
       ...(parsed.originalInvoiceId
@@ -1055,7 +1060,7 @@ export function validateWorkspaceInvoiceGst(invoice: InvoiceRecordData): {
     if (sellerErr) errors.push(`Seller: ${sellerErr}`);
   } else {
     warnings.push(
-      "Seller GSTIN is not set (recommended for GST compliance and required for e-Invoice JSON)."
+      "Seller GST is not set (recommended for GST compliance and required for e-Invoice JSON)."
     );
   }
 
@@ -1079,7 +1084,7 @@ export function validateWorkspaceInvoiceGst(invoice: InvoiceRecordData): {
     if (buyerErr) errors.push(`Buyer: ${buyerErr}`);
   } else {
     warnings.push(
-      "Buyer GSTIN is empty (treated as B2C supply; B2B e-Invoice export requires Buyer GSTIN)."
+      "Buyer GST is empty (treated as B2C supply; B2B e-Invoice export requires Buyer GST)."
     );
   }
 
