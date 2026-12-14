@@ -1,0 +1,60 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256" fill="none" role="img" aria-label="Nexora Labs Emblem">
+  <defs>
+    <linearGradient id="nexoraBg" x1="16" y1="12" x2="240" y2="244" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#0B172A"/>
+      <stop offset="58%" stop-color="#0F2537"/>
+      <stop offset="100%" stop-color="#0F4C4C"/>
+    </linearGradient>
+    <radialGradient id="nexoraGlow" cx="0.28" cy="0.2" r="0.78">
+      <stop offset="0%" stop-color="#14B8A6" stop-opacity="0.28"/>
+      <stop offset="60%" stop-color="#0F766E" stop-opacity="0.08"/>
+      <stop offset="100%" stop-color="#0B172A" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="nexoraPillarLeft" x1="68" y1="60" x2="96" y2="196" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#2DD4BF"/>
+      <stop offset="100%" stop-color="#0F766E"/>
+    </linearGradient>
+    <linearGradient id="nexoraPillarRight" x1="160" y1="60" x2="188" y2="196" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#5EEAD4"/>
+      <stop offset="55%" stop-color="#14B8A6"/>
+      <stop offset="100%" stop-color="#0F766E"/>
+    </linearGradient>
+    <linearGradient id="nexoraPrism" x1="74" y1="64" x2="182" y2="192" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#99F6E4"/>
+      <stop offset="45%" stop-color="#14B8A6"/>
+      <stop offset="100%" stop-color="#0F766E"/>
+    </linearGradient>
+    <linearGradient id="nexoraBorder" x1="20" y1="20" x2="236" y2="236" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#2DD4BF" stop-opacity="0.5"/>
+      <stop offset="50%" stop-color="#14B8A6" stop-opacity="0.18"/>
+      <stop offset="100%" stop-color="#0F766E" stop-opacity="0.45"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Rounded-square badge -->
+  <rect x="8" y="8" width="240" height="240" rx="56" fill="url(#nexoraBg)"/>
+  <rect x="8" y="8" width="240" height="240" rx="56" fill="url(#nexoraGlow)"/>
+  <rect x="10" y="10" width="236" height="236" rx="54" stroke="url(#nexoraBorder)" stroke-width="4"/>
+
+  <!-- Subtle hexagonal prism backdrop geometry -->
+  <path d="M128 36L204 80V176L128 220L52 176V80L128 36Z" stroke="#14B8A6" stroke-opacity="0.16" stroke-width="2.5"/>
+
+  <!-- Stylized geometric N prism -->
+  <!-- Left vertical pillar -->
+  <path d="M68 72C68 65.3726 73.3726 60 80 60H94C97.3137 60 100 62.6863 100 66V184C100 190.627 94.6274 196 88 196H74C70.6863 196 68 193.314 68 190V72Z" fill="url(#nexoraPillarLeft)"/>
+
+  <!-- Right vertical pillar -->
+  <path d="M156 72C156 65.3726 161.373 60 168 60H182C185.314 60 188 62.6863 188 66V184C188 190.627 182.627 196 176 196H162C158.686 196 156 193.314 156 190V72Z" fill="url(#nexoraPillarRight)"/>
+
+  <!-- Diagonal prism ribbon connecting the N -->
+  <path d="M74 63.5C76.2 61.2 79.3 60 82.6 60H99.2L182.5 184.8C185.8 189.7 182.3 196 176.4 196H156.8L73.5 71.2C71.9 68.8 72.1 65.5 74 63.5Z" fill="url(#nexoraPrism)"/>
+
+  <!-- Facet highlight along diagonal prism -->
+  <path d="M92 60H99.2L156 145.1V159L92 60Z" fill="#CCFBF1" fill-opacity="0.45"/>
+
+  <!-- Geometric prism node accents -->
+  <circle cx="84" cy="76" r="6" fill="#0B172A"/>
+  <circle cx="84" cy="76" r="3" fill="#99F6E4"/>
+  <circle cx="172" cy="180" r="6" fill="#0B172A"/>
+  <circle cx="172" cy="180" r="3" fill="#99F6E4"/>
+</svg>

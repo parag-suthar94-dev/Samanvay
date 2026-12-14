@@ -2,7 +2,7 @@
   'use strict';
 
   /* ========================================================================
-     15 Official Product Screenshots Catalog
+     16 Official Product Screenshots Catalog
      ======================================================================== */
   const SCREENSHOTS = [
     {
@@ -124,6 +124,14 @@
       category: 'apps',
       categoryLabel: 'Apps',
       caption: 'Auto-detects the visitor’s operating system with a Recommended badge for the standalone Desktop Check-In Companion (Windows, macOS, Linux) and Mobile Full Portal (Android / iOS / PWA).'
+    },
+    {
+      num: '16',
+      src: './screenshots/16-multi-org-nexora-switch.png',
+      title: 'Live Multi-Organization Switch (Nexora Labs)',
+      category: 'core',
+      categoryLabel: 'Core & Branding',
+      caption: 'Switching from Samanvay to Nexora Labs dynamically transforms the logo, browser favicon, Emerald/Slate portal theme, GSTIN/CIN letterhead defaults, and org-scoped data.'
     }
   ];
 
@@ -188,7 +196,7 @@
   });
 
   /* ========================================================================
-     3. Filterable 15-Screenshot Gallery + Lightbox Modal
+     3. Filterable 16-Screenshot Gallery + Lightbox Modal
      ======================================================================== */
   const galleryGrid = document.getElementById('gallery-grid');
   const filterButtons = document.querySelectorAll('[data-filter]');
@@ -330,19 +338,27 @@
   const WL_MODES = {
     default: {
       src: './screenshots/02-executive-dashboard.png',
-      alt: 'Samanvay Official Workspace',
+      alt: 'Samanvay Official Default',
       lightboxIndex: '1',
       address: 'samanvay-delta.vercel.app/dashboard',
       caption:
         "Samanvay's official workspace displays the Midnight Navy (#0F1035) sidebar, SAMANVAY wordmark, UNIFIED OPERATIONS PORTAL tagline, and live operational telemetry."
     },
-    custom: {
+    studio: {
       src: './screenshots/09-org-branding-customization.png',
-      alt: 'Organization Brand & Theme Studio',
+      alt: 'Brand & Theme Studio',
       lightboxIndex: '8',
       address: 'samanvay-delta.vercel.app/settings?tab=organization',
       caption:
         'Configure custom logos, browser tab favicons, multi-color B/I/U & gradient typography, sidebar masthead layouts, statutory GSTIN/TAN/CIN fields, and 12 live portal themes from one unified studio.'
+    },
+    nexora: {
+      src: './screenshots/16-multi-org-nexora-switch.png',
+      alt: 'Live Multi-Org Switch (Nexora Labs)',
+      lightboxIndex: '15',
+      address: 'samanvay-delta.vercel.app/dashboard · Active Org: Nexora Labs',
+      caption:
+        'Switching from Samanvay to Nexora Digital Labs Pvt. Ltd. (Nexora Labs) dynamically transforms the logo, browser favicon, Emerald/Slate portal theme, GSTIN/CIN letterhead defaults, and org-scoped data.'
     }
   };
 

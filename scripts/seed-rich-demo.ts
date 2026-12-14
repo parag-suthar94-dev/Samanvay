@@ -5,6 +5,11 @@ import {
   DEFAULT_TAGLINE_COLOR,
   parsePayslipConfig,
 } from "../src/lib/payslip-config";
+import { parsePortalThemeConfig } from "../src/lib/portal-theme";
+import {
+  buildStandaloneDocumentHtmlDataUrl,
+  parseLetterheadConfig,
+} from "../src/lib/document-studio";
 
 const prisma = new PrismaClient();
 
@@ -1033,6 +1038,875 @@ async function main() {
       },
     });
   }
+
+  // 7B. Seed 2nd Demo Organization: Nexora Labs (org_nexora_labs) — 100% Idempotent
+  const nexoraPortalTheme = parsePortalThemeConfig({
+    presetId: "emerald",
+    primaryColor: "#0f766e",
+    sidebarStyle: "dark",
+    sidebarBg: "#0b172a",
+    sidebarText: "#f1f5f9",
+    sidebarBorder: "#1e293b",
+    topbarBg: "#ffffff",
+    canvasBg: "#f4f7fa",
+  });
+
+  const nexoraPayslipConfig = {
+    ...parsePayslipConfig(null),
+    logoSource: "ORGANIZATION" as const,
+    customLogoUrl: null,
+    faviconSource: "LOGO" as const,
+    customFaviconUrl: null,
+    sidebarTitleSource: "BRAND_NAME" as const,
+    showSidebarTagline: true,
+    accentTheme: "EMERALD" as const,
+  };
+
+  const nexoraContacts = [
+    {
+      id: "nexora_ceo",
+      label: "CEO",
+      name: "Siddharth Desai",
+      phone: "+91 79 4800 9201",
+      email: "siddharth@nexoralabs.in",
+      isPrimary: true,
+    },
+    {
+      id: "nexora_accounts",
+      label: "Accounts & Billing",
+      name: "Kavita Shah",
+      phone: "+91 79 4800 9205",
+      email: "billing@nexoralabs.in",
+      isPrimary: false,
+    },
+  ];
+
+  await prisma.attendancePolicy.upsert({
+    where: { id: "org_nexora_labs" },
+    update: {
+      brandName: "Nexora Labs",
+      companyName: "Nexora Digital Labs Pvt. Ltd.",
+      companyTagline: "CLOUD ENGINEERING & STUDIO",
+      companyLogo: "/brand/nexora-icon.svg",
+      companyAddress: "402, GIFT City Tech Tower, Gandhinagar, Gujarat 382355",
+      companyEmail: "hello@nexoralabs.in",
+      companyPhone: "+91 79 4800 9200",
+      companyWebsite: "https://nexoralabs.in",
+      companyGstin: "24AABCN8842K1Z9",
+      companyTan: "AHMN08842K",
+      companyCin: "U72900GJ2023PTC148842",
+      companyTaxId: "24AABCN8842K1Z9",
+      companyContactsJson: JSON.stringify(nexoraContacts),
+      portalThemeJson: JSON.stringify(nexoraPortalTheme),
+      payslipConfigJson: JSON.stringify(nexoraPayslipConfig),
+      isDefault: false,
+      isActive: true,
+    },
+    create: {
+      id: "org_nexora_labs",
+      brandName: "Nexora Labs",
+      companyName: "Nexora Digital Labs Pvt. Ltd.",
+      companyTagline: "CLOUD ENGINEERING & STUDIO",
+      companyLogo: "/brand/nexora-icon.svg",
+      companyAddress: "402, GIFT City Tech Tower, Gandhinagar, Gujarat 382355",
+      companyEmail: "hello@nexoralabs.in",
+      companyPhone: "+91 79 4800 9200",
+      companyWebsite: "https://nexoralabs.in",
+      companyGstin: "24AABCN8842K1Z9",
+      companyTan: "AHMN08842K",
+      companyCin: "U72900GJ2023PTC148842",
+      companyTaxId: "24AABCN8842K1Z9",
+      companyContactsJson: JSON.stringify(nexoraContacts),
+      portalThemeJson: JSON.stringify(nexoraPortalTheme),
+      payslipConfigJson: JSON.stringify(nexoraPayslipConfig),
+      workingDays: "1,2,3,4,5",
+      weeklyWorkingHours: 45,
+      salaryDivisorMode: "WORKING_DAYS",
+      defaultYearlyFreeLeave: 14,
+      maxFreeLeavePerMonth: 2,
+      maxConsecutiveFreeLeave: 4,
+      isDefault: false,
+      isActive: true,
+    },
+  });
+
+  // Upsert Nexora Labs Official Letterhead Template in Document Studio (HrRecord)
+  const nexoraLetterheadConfig = parseLetterheadConfig(
+    JSON.stringify({
+      useOrgDefaults: true,
+      syncOrgBrandColors: false,
+      companyName: "Nexora Digital Labs Pvt. Ltd.",
+      tagline: "CLOUD ENGINEERING & STUDIO",
+      logoSource: "ORGANIZATION",
+      customLogoUrl: "/brand/nexora-icon.svg",
+      gstin: "24AABCN8842K1Z9",
+      cin: "U72900GJ2023PTC148842",
+      tin: "AHMN08842K",
+      pan: "AABCN8842K",
+      registeredAddress: "402, GIFT City Tech Tower, Gandhinagar, Gujarat 382355",
+      phone: "+91 79 4800 9200",
+      email: "hello@nexoralabs.in",
+      website: "https://nexoralabs.in",
+      jurisdictionCity: "Gandhinagar",
+      primaryColor: "#0f766e",
+      secondaryColor: "#14b8a6",
+      headingColor: "#0b172a",
+      contactIconColorMode: "PRIMARY",
+      contactIconColor: "#0f766e",
+      headerDividerStyle: "ACCENT_BAR",
+      headerDivider: {
+        followTheme: true,
+        color1: "#0f766e",
+        color2: "#14b8a6",
+        color3: "#0b172a",
+        useThirdStop: false,
+        splitPercent: 68,
+        gradientAngle: 90,
+        fadeOut: true,
+        thicknessPx: 0,
+      },
+      signatoryName: "Authorized Signatory — Nexora Digital Labs Pvt. Ltd.",
+      signatoryDesignation: "Chief Executive Officer",
+      signatoryDepartment: "Executive & People Operations",
+      customFooterNote:
+        "Official communication issued by Nexora Digital Labs Pvt. Ltd. — GIFT City, Gandhinagar.",
+    }),
+    {
+      brandName: "Nexora Labs",
+      companyName: "Nexora Digital Labs Pvt. Ltd.",
+      companyTagline: "CLOUD ENGINEERING & STUDIO",
+      companyAddress: "402, GIFT City Tech Tower, Gandhinagar, Gujarat 382355",
+      companyLogo: "/brand/nexora-icon.svg",
+      companyEmail: "hello@nexoralabs.in",
+      companyPhone: "+91 79 4800 9200",
+      companyWebsite: "https://nexoralabs.in",
+      companyTaxId: "GSTIN: 24AABCN8842K1Z9 • TAN: AHMN08842K • CIN: U72900GJ2023PTC148842",
+    }
+  );
+
+  const nexoraLetterheadMeta = JSON.stringify({
+    name: "Nexora Labs Official Letterhead",
+    description:
+      "Emerald & Deep Slate corporate letterhead for Nexora Digital Labs Pvt. Ltd.",
+    organizationId: "org_nexora_labs",
+    isDefault: true,
+    config: nexoraLetterheadConfig,
+  });
+
+  const existingNexoraLh = await prisma.hrRecord.findFirst({
+    where: {
+      module: "DOCUMENTS",
+      category: "LETTERHEAD_TEMPLATE",
+      title: "Nexora Labs Official Letterhead",
+    },
+  });
+  if (existingNexoraLh) {
+    await prisma.hrRecord.update({
+      where: { id: existingNexoraLh.id },
+      data: {
+        status: "DEFAULT",
+        subtitle: "org_nexora_labs",
+        metaJson: nexoraLetterheadMeta,
+      },
+    });
+  } else {
+    await prisma.hrRecord.create({
+      data: {
+        module: "DOCUMENTS",
+        category: "LETTERHEAD_TEMPLATE",
+        title: "Nexora Labs Official Letterhead",
+        subtitle: "org_nexora_labs",
+        status: "DEFAULT",
+        metaJson: nexoraLetterheadMeta,
+      },
+    });
+  }
+
+  // Upsert 3 Nexora Labs Employees (EMP-107, EMP-108, EMP-109)
+  const nexoraEmployeesData = [
+    {
+      empCode: "EMP-107",
+      firstName: "Kabir",
+      lastName: "Malhotra",
+      name: "Kabir Malhotra",
+      email: "kabir@nexoralabs.in",
+      workEmail: "kabir@nexoralabs.in",
+      phone: "+91 98250 88107",
+      gender: "Male",
+      dob: "1992-07-18",
+      joinDate: "2023-04-01",
+      department: "Cloud Engineering",
+      designation: "Principal Cloud Architect",
+      shiftName: "Studio Flex Shift (09:30 - 18:30)",
+      organizationId: "org_nexora_labs",
+      company: "Nexora Digital Labs Pvt. Ltd.",
+      workLocation: "GIFT City Tech Tower, Gandhinagar",
+      city: "Gandhinagar",
+      state: "Gujarat",
+      country: "India",
+      monthlySalary: 115000,
+      basicSalary: 57500,
+      hraSalary: 34500,
+      specialAllowance: 23000,
+      pfDeduction: 1800,
+      ptDeduction: 200,
+      tdsDeduction: 7500,
+      bankName: "HDFC Bank",
+      bankAccountNo: "501008810744",
+      ifscCode: "HDFC0004912",
+      panNumber: "AKMPM8107K",
+    },
+    {
+      empCode: "EMP-108",
+      firstName: "Meera",
+      lastName: "Nair",
+      name: "Meera Nair",
+      email: "meera@nexoralabs.in",
+      workEmail: "meera@nexoralabs.in",
+      phone: "+91 98250 88108",
+      gender: "Female",
+      dob: "1995-03-22",
+      joinDate: "2023-09-15",
+      department: "Product Studio",
+      designation: "Lead Design Systems Engineer",
+      shiftName: "Studio Flex Shift (09:30 - 18:30)",
+      organizationId: "org_nexora_labs",
+      company: "Nexora Digital Labs Pvt. Ltd.",
+      workLocation: "GIFT City Tech Tower, Gandhinagar",
+      city: "Ahmedabad",
+      state: "Gujarat",
+      country: "India",
+      monthlySalary: 92000,
+      basicSalary: 46000,
+      hraSalary: 27600,
+      specialAllowance: 18400,
+      pfDeduction: 1800,
+      ptDeduction: 200,
+      tdsDeduction: 4800,
+      bankName: "ICICI Bank",
+      bankAccountNo: "002401881089",
+      ifscCode: "ICIC0000189",
+      panNumber: "BMNPN8108M",
+    },
+    {
+      empCode: "EMP-109",
+      firstName: "Devansh",
+      lastName: "Patel",
+      name: "Devansh Patel",
+      email: "devansh@nexoralabs.in",
+      workEmail: "devansh@nexoralabs.in",
+      phone: "+91 98250 88109",
+      gender: "Male",
+      dob: "1997-10-09",
+      joinDate: "2024-06-03",
+      department: "Cloud Engineering",
+      designation: "Full-Stack Engineer",
+      shiftName: "Studio Flex Shift (09:30 - 18:30)",
+      organizationId: "org_nexora_labs",
+      company: "Nexora Digital Labs Pvt. Ltd.",
+      workLocation: "GIFT City Tech Tower, Gandhinagar",
+      city: "Gandhinagar",
+      state: "Gujarat",
+      country: "India",
+      monthlySalary: 78000,
+      basicSalary: 39000,
+      hraSalary: 23400,
+      specialAllowance: 15600,
+      pfDeduction: 1800,
+      ptDeduction: 200,
+      tdsDeduction: 3200,
+      bankName: "Kotak Mahindra Bank",
+      bankAccountNo: "881109245610",
+      ifscCode: "KKBK0000811",
+      panNumber: "CDPPP8109D",
+    },
+  ];
+
+  const nexoraEmployees: Record<string, { id: string; name: string; empCode: string; email: string; designation: string; department: string; joinDate: string }> = {};
+  for (const empData of nexoraEmployeesData) {
+    const saved = await prisma.employee.upsert({
+      where: { empCode: empData.empCode },
+      update: empData,
+      create: empData,
+    });
+    nexoraEmployees[empData.empCode] = {
+      id: saved.id,
+      name: saved.name,
+      empCode: saved.empCode,
+      email: saved.email || empData.email,
+      designation: saved.designation,
+      department: saved.department,
+      joinDate: saved.joinDate,
+    };
+  }
+
+  // Upsert Nexora Labs Official GST Invoice Template
+  const nexoraInvoiceTemplateData = {
+    name: "Nexora Labs Official GST Template",
+    description:
+      "Official GST Tax Invoice & Credit Note template for Nexora Digital Labs Pvt. Ltd.",
+    isDefault: false,
+    organizationId: "org_nexora_labs",
+    companyName: "Nexora Digital Labs Pvt. Ltd.",
+    companyTagline: "CLOUD ENGINEERING & STUDIO",
+    companyLogo: "/brand/nexora-icon.svg",
+    companyAddress: "402, GIFT City Tech Tower, Gandhinagar, Gujarat 382355",
+    companyEmail: "billing@nexoralabs.in",
+    companyPhone: "+91 79 4800 9200",
+    companyWebsite: "https://nexoralabs.in",
+    gstin: "24AABCN8842K1Z9",
+    cin: "U72900GJ2023PTC148842",
+    pan: "AABCN8842K",
+    bankName: "HDFC Bank",
+    bankAccountNo: "50200088421901",
+    bankIfsc: "HDFC0004912",
+    bankBranch: "GIFT City Branch, Gandhinagar",
+    upiId: "nexoralabs@hdfcbank",
+    signatoryName: "Siddharth Desai",
+    signatoryDesignation: "CEO — Nexora Digital Labs Pvt. Ltd.",
+    invoicePrefix: "NX",
+    defaultCurrency: "INR",
+    defaultTerms:
+      "Payment due within 15 days of invoice date. Please quote invoice number in NEFT/RTGS remarks.",
+    defaultNotes: "Thank you for partnering with Nexora Digital Labs Pvt. Ltd.",
+    styleConfigJson: JSON.stringify({
+      layoutPreset: "MODERN_STRIPE",
+      documentHeading: "TAX INVOICE",
+      primaryColor: "#0f766e",
+      accentColor: "#14b8a6",
+      headerBgColor: "#f0fdfa",
+      headerTextColor: "#0b172a",
+      tableHeaderBg: "#0b172a",
+      tableHeaderTextColor: "#ffffff",
+      fontFamily: "Inter, ui-sans-serif, system-ui, sans-serif",
+      fontScale: "MD",
+      density: "COMFORTABLE",
+      borderStyle: "SUBTLE",
+      logoPosition: "LEFT",
+      logoWidthPx: 96,
+      showLogo: true,
+      showTagline: true,
+      showGstin: true,
+      showCin: true,
+      showPan: true,
+      showClientLogo: true,
+      showPlaceOfSupply: true,
+      showPoNumber: true,
+      showSubject: true,
+      showHsnSac: true,
+      showDiscountCol: true,
+      showTaxCol: true,
+      showAmountInWords: true,
+      showBankDetails: true,
+      showUpiQrHint: true,
+      showTerms: true,
+      showNotes: true,
+      showSignatory: true,
+      zebraRows: true,
+    }),
+  };
+
+  const existingNexoraTpl = await prisma.invoiceTemplate.findFirst({
+    where: { name: "Nexora Labs Official GST Template" },
+  });
+  const nexoraTpl = existingNexoraTpl
+    ? await prisma.invoiceTemplate.update({
+        where: { id: existingNexoraTpl.id },
+        data: nexoraInvoiceTemplateData,
+      })
+    : await prisma.invoiceTemplate.create({
+        data: nexoraInvoiceTemplateData,
+      });
+
+  // Upsert Nexora Billing Client: Aarambh Cloud Systems Pvt. Ltd.
+  const nexoraClient = await prisma.invoiceClient.upsert({
+    where: { clientCode: "CL-NX-101" },
+    update: {
+      clientName: "Nikhil Deshpande",
+      companyName: "Aarambh Cloud Systems Pvt. Ltd.",
+      email: "ap@aarambhcloud.in",
+      phone: "+91 22 6814 5500",
+      billingAddress: "Suite 1104, Peninsula Corporate Park, Lower Parel",
+      city: "Mumbai",
+      state: "Maharashtra",
+      country: "India",
+      pincode: "400013",
+      gstin: "27AABCA9921M1Z2",
+      cin: "U72900MH2021PTC361992",
+      pan: "AABCA9921M",
+      website: "https://aarambhcloud.in",
+      currency: "INR",
+      paymentTerms: "Net 15 Days",
+    },
+    create: {
+      clientCode: "CL-NX-101",
+      clientName: "Nikhil Deshpande",
+      companyName: "Aarambh Cloud Systems Pvt. Ltd.",
+      email: "ap@aarambhcloud.in",
+      phone: "+91 22 6814 5500",
+      billingAddress: "Suite 1104, Peninsula Corporate Park, Lower Parel",
+      city: "Mumbai",
+      state: "Maharashtra",
+      country: "India",
+      pincode: "400013",
+      gstin: "27AABCA9921M1Z2",
+      cin: "U72900MH2021PTC361992",
+      pan: "AABCA9921M",
+      website: "https://aarambhcloud.in",
+      currency: "INR",
+      paymentTerms: "Net 15 Days",
+    },
+  });
+
+  // Upsert 2 Branded Nexora GST Invoices + 1 Credit Note
+  const nexoraBankJson = JSON.stringify({
+    bankName: "HDFC Bank",
+    accountNo: "50200088421901",
+    ifsc: "HDFC0004912",
+    branch: "GIFT City Branch, Gandhinagar",
+    upiId: "nexoralabs@hdfcbank",
+  });
+
+  const nexoraInvoices = [
+    {
+      kind: "GENERATED",
+      docType: "INV",
+      invoiceNumber: "NX-2026-001",
+      gstMetaJson: JSON.stringify({
+        supplyType: "B2B",
+        reverseCharge: false,
+        organizationId: "org_nexora_labs",
+      }),
+      status: "PAID",
+      issueDate: "2026-10-18",
+      dueDate: "2026-11-02",
+      currency: "INR",
+      clientId: nexoraClient.id,
+      templateId: nexoraTpl.id,
+      billerName: "Nexora Digital Labs Pvt. Ltd.",
+      billerCompany: "Nexora Digital Labs Pvt. Ltd.",
+      billerEmail: "billing@nexoralabs.in",
+      billerPhone: "+91 79 4800 9200",
+      billerAddress: "402, GIFT City Tech Tower, Gandhinagar, Gujarat 382355",
+      billerGstin: "24AABCN8842K1Z9",
+      billerCin: "U72900GJ2023PTC148842",
+      billerPan: "AABCN8842K",
+      billerLogo: "/brand/nexora-icon.svg",
+      recipientName: nexoraClient.clientName,
+      recipientCompany: nexoraClient.companyName,
+      recipientEmail: nexoraClient.email,
+      recipientPhone: nexoraClient.phone,
+      recipientAddress: `${nexoraClient.billingAddress}, ${nexoraClient.city}, ${nexoraClient.state} - ${nexoraClient.pincode}`,
+      recipientGstin: nexoraClient.gstin,
+      recipientCin: nexoraClient.cin,
+      placeOfSupply: "Maharashtra (27)",
+      poNumber: "ACS/PO/2026/412",
+      subject: "Kubernetes Multi-Region Architecture & Edge Platform Delivery",
+      lineItemsJson: JSON.stringify([
+        {
+          title: "Cloud Platform Architecture & Zero-Downtime Migration",
+          hsn: "998314",
+          qty: 1,
+          rate: 180000,
+          taxPercent: 18,
+          amount: 180000,
+        },
+        {
+          title: "Observability & Automated CI/CD Pipeline Setup",
+          hsn: "998313",
+          qty: 1,
+          rate: 60000,
+          taxPercent: 18,
+          amount: 60000,
+        },
+      ]),
+      subtotal: 240000,
+      taxMode: "IGST",
+      taxTotal: 43200,
+      grandTotal: 283200,
+      amountPaid: 283200,
+      bankDetailsJson: nexoraBankJson,
+      signatoryName: "Siddharth Desai",
+      signatoryDesignation: "CEO — Nexora Digital Labs Pvt. Ltd.",
+      terms: nexoraTpl.defaultTerms,
+      notes: "Paid in full via RTGS (UTR: HDFCR5202610309184).",
+      styleConfigJson: nexoraTpl.styleConfigJson,
+      createdByName: "Office Admin",
+      createdByRole: "ADMIN",
+    },
+    {
+      kind: "GENERATED",
+      docType: "INV",
+      invoiceNumber: "NX-2026-002",
+      gstMetaJson: JSON.stringify({
+        supplyType: "B2B",
+        reverseCharge: false,
+        organizationId: "org_nexora_labs",
+      }),
+      status: "SENT",
+      issueDate: "2026-11-10",
+      dueDate: "2026-11-25",
+      currency: "INR",
+      clientId: nexoraClient.id,
+      templateId: nexoraTpl.id,
+      billerName: "Nexora Digital Labs Pvt. Ltd.",
+      billerCompany: "Nexora Digital Labs Pvt. Ltd.",
+      billerEmail: "billing@nexoralabs.in",
+      billerPhone: "+91 79 4800 9200",
+      billerAddress: "402, GIFT City Tech Tower, Gandhinagar, Gujarat 382355",
+      billerGstin: "24AABCN8842K1Z9",
+      billerCin: "U72900GJ2023PTC148842",
+      billerPan: "AABCN8842K",
+      billerLogo: "/brand/nexora-icon.svg",
+      recipientName: nexoraClient.clientName,
+      recipientCompany: nexoraClient.companyName,
+      recipientEmail: nexoraClient.email,
+      recipientPhone: nexoraClient.phone,
+      recipientAddress: `${nexoraClient.billingAddress}, ${nexoraClient.city}, ${nexoraClient.state} - ${nexoraClient.pincode}`,
+      recipientGstin: nexoraClient.gstin,
+      recipientCin: nexoraClient.cin,
+      placeOfSupply: "Maharashtra (27)",
+      poNumber: "ACS/PO/2026/489",
+      subject: "Design System Engineering & Next.js Studio Sprint — Nov 2026",
+      lineItemsJson: JSON.stringify([
+        {
+          title: "Enterprise UI Component Library & Token Architecture",
+          hsn: "998314",
+          qty: 1,
+          rate: 165000,
+          taxPercent: 18,
+          amount: 165000,
+        },
+      ]),
+      subtotal: 165000,
+      taxMode: "IGST",
+      taxTotal: 29700,
+      grandTotal: 194700,
+      amountPaid: 0,
+      bankDetailsJson: nexoraBankJson,
+      signatoryName: "Siddharth Desai",
+      signatoryDesignation: "CEO — Nexora Digital Labs Pvt. Ltd.",
+      terms: nexoraTpl.defaultTerms,
+      notes: "Inter-state B2B supply from Gujarat (24) to Maharashtra (27) — IGST 18%.",
+      styleConfigJson: nexoraTpl.styleConfigJson,
+      createdByName: "Office Admin",
+      createdByRole: "ADMIN",
+    },
+    {
+      kind: "GENERATED",
+      docType: "CRN",
+      invoiceNumber: "NX-CRN-2026-001",
+      gstMetaJson: JSON.stringify({
+        supplyType: "B2B",
+        originalInvoiceNumber: "NX-2026-001",
+        originalInvoiceDate: "2026-10-18",
+        creditNoteReason: "Post-delivery scope optimization credit adjustment",
+        organizationId: "org_nexora_labs",
+      }),
+      status: "SENT",
+      issueDate: "2026-11-14",
+      dueDate: "2026-11-29",
+      currency: "INR",
+      clientId: nexoraClient.id,
+      templateId: nexoraTpl.id,
+      billerName: "Nexora Digital Labs Pvt. Ltd.",
+      billerCompany: "Nexora Digital Labs Pvt. Ltd.",
+      billerEmail: "billing@nexoralabs.in",
+      billerPhone: "+91 79 4800 9200",
+      billerAddress: "402, GIFT City Tech Tower, Gandhinagar, Gujarat 382355",
+      billerGstin: "24AABCN8842K1Z9",
+      billerCin: "U72900GJ2023PTC148842",
+      billerPan: "AABCN8842K",
+      billerLogo: "/brand/nexora-icon.svg",
+      recipientName: nexoraClient.clientName,
+      recipientCompany: nexoraClient.companyName,
+      recipientEmail: nexoraClient.email,
+      recipientPhone: nexoraClient.phone,
+      recipientAddress: `${nexoraClient.billingAddress}, ${nexoraClient.city}, ${nexoraClient.state} - ${nexoraClient.pincode}`,
+      recipientGstin: nexoraClient.gstin,
+      recipientCin: nexoraClient.cin,
+      placeOfSupply: "Maharashtra (27)",
+      poNumber: "ACS/PO/2026/412",
+      subject: "GST Credit Note against Invoice NX-2026-001",
+      lineItemsJson: JSON.stringify([
+        {
+          title: "Scope Adjustment Credit — CI/CD Telemetry Add-on Waiver",
+          hsn: "998313",
+          qty: 1,
+          rate: 20000,
+          taxPercent: 18,
+          amount: 20000,
+        },
+      ]),
+      subtotal: 20000,
+      taxMode: "IGST",
+      taxTotal: 3600,
+      grandTotal: 23600,
+      amountPaid: 0,
+      bankDetailsJson: nexoraBankJson,
+      signatoryName: "Siddharth Desai",
+      signatoryDesignation: "CEO — Nexora Digital Labs Pvt. Ltd.",
+      terms: "Credit adjustable against upcoming invoice NX-2026-002.",
+      notes: "Issued under Section 34 of the CGST Act against NX-2026-001.",
+      styleConfigJson: nexoraTpl.styleConfigJson,
+      createdByName: "Office Admin",
+      createdByRole: "ADMIN",
+    },
+  ];
+
+  for (const inv of nexoraInvoices) {
+    const existing = await prisma.workspaceInvoice.findFirst({
+      where: { invoiceNumber: inv.invoiceNumber },
+    });
+    if (existing) {
+      await prisma.workspaceInvoice.update({
+        where: { id: existing.id },
+        data: inv,
+      });
+    } else {
+      await prisma.workspaceInvoice.create({ data: inv });
+    }
+  }
+
+  // Upsert 2 Issued Nexora Letterhead Employee Documents (Offer Letter & NDA with E-Sign markers)
+  const kabirNx = nexoraEmployees["EMP-107"];
+  const meeraNx = nexoraEmployees["EMP-108"];
+
+  if (kabirNx) {
+    const offerBuilt = buildStandaloneDocumentHtmlDataUrl({
+      letterhead: nexoraLetterheadConfig,
+      orgLogoUrl: "/brand/nexora-icon.svg",
+      documentTitle: "OFFER OF EMPLOYMENT",
+      subjectLine: "Appointment as Principal Cloud Architect — Nexora Labs",
+      refNumber: "NX/HR/OFR/2026/107",
+      issueDate: "2026-11-05",
+      recipient: {
+        name: kabirNx.name,
+        empCode: kabirNx.empCode,
+        designation: kabirNx.designation,
+        department: kabirNx.department,
+        email: kabirNx.email,
+        address: "Gandhinagar, Gujarat, India",
+      },
+      honorific: "Mr.",
+      showRecipientBlock: true,
+      showCandidateAcceptance: true,
+      acceptanceLabel: "Accepted & E-Signed by Employee",
+      allowRecipientESign: true,
+      renderedBody: [
+        "Dear Kabir Malhotra,",
+        "",
+        "We are pleased to confirm your appointment as Principal Cloud Architect in the Cloud Engineering division at Nexora Digital Labs Pvt. Ltd., based at GIFT City Tech Tower, Gandhinagar.",
+        "",
+        "Your total monthly gross compensation is INR 1,15,000 (Basic: INR 57,500, HRA: INR 34,500, Special Allowance: INR 23,000), subject to statutory PF, PT, and TDS deductions.",
+        "",
+        "Please review and digitally sign this Offer Letter using the E-Sign block below to confirm your acceptance.",
+      ].join("\n"),
+    });
+
+    const offerTitle = "Offer Letter — Kabir Malhotra (Nexora Labs)";
+    const existingOffer = await prisma.employeeDocument.findFirst({
+      where: { employeeId: kabirNx.id, title: offerTitle },
+    });
+    const offerPayload = {
+      employeeId: kabirNx.id,
+      category: "OFFER_CONTRACT",
+      title: offerTitle,
+      description:
+        "Official Nexora Digital Labs Pvt. Ltd. employment offer letter issued on emerald corporate letterhead.",
+      financialYear: "2026-27",
+      fileName: "Nexora-Offer-Letter-EMP-107.html",
+      mimeType: "text/html",
+      fileSize: offerBuilt.sizeBytes,
+      fileDataUrl: offerBuilt.dataUrl,
+      allowDownload: true,
+      requiresESign: true,
+      eSignStatus: "PENDING",
+      eSignLabel: "Accepted & E-Signed by Employee",
+      uploadedByName: "Office Admin",
+      uploadedByRole: "ADMIN",
+      status: "APPROVED",
+    };
+    if (existingOffer) {
+      await prisma.employeeDocument.update({
+        where: { id: existingOffer.id },
+        data: offerPayload,
+      });
+    } else {
+      await prisma.employeeDocument.create({ data: offerPayload });
+    }
+  }
+
+  if (meeraNx) {
+    const ndaBuilt = buildStandaloneDocumentHtmlDataUrl({
+      letterhead: nexoraLetterheadConfig,
+      orgLogoUrl: "/brand/nexora-icon.svg",
+      documentTitle: "NON-DISCLOSURE AGREEMENT (NDA)",
+      subjectLine: "Confidentiality & Intellectual Property Protection — Nexora Labs",
+      refNumber: "NX/HR/NDA/2026/108",
+      issueDate: "2026-11-08",
+      recipient: {
+        name: meeraNx.name,
+        empCode: meeraNx.empCode,
+        designation: meeraNx.designation,
+        department: meeraNx.department,
+        email: meeraNx.email,
+        address: "Ahmedabad, Gujarat, India",
+      },
+      honorific: "Ms.",
+      showRecipientBlock: true,
+      showCandidateAcceptance: true,
+      acceptanceLabel: "Agreed, Acknowledged & E-Signed",
+      allowRecipientESign: true,
+      renderedBody: [
+        "This Mutual Non-Disclosure & IP Assignment Agreement is entered into between Nexora Digital Labs Pvt. Ltd. (GIFT City, Gandhinagar) and Meera Nair (EMP-108).",
+        "",
+        "1. Confidential Information: All proprietary cloud architecture, design systems, source code, client specifications, and financial records remain strictly confidential.",
+        "",
+        "2. Intellectual Property: All work product created during the course of employment with Nexora Digital Labs Pvt. Ltd. vests exclusively with the Company.",
+        "",
+        "3. Governing Law: This agreement is governed by the laws of India with jurisdiction in Gandhinagar, Gujarat.",
+      ].join("\n"),
+    });
+
+    const ndaTitle = "Non-Disclosure Agreement (NDA) — Meera Nair (Nexora Labs)";
+    const existingNda = await prisma.employeeDocument.findFirst({
+      where: { employeeId: meeraNx.id, title: ndaTitle },
+    });
+    const ndaPayload = {
+      employeeId: meeraNx.id,
+      category: "NDA_AGREEMENT",
+      title: ndaTitle,
+      description:
+        "Nexora Labs confidentiality & IP protection agreement issued on official letterhead.",
+      financialYear: "2026-27",
+      fileName: "Nexora-NDA-EMP-108.html",
+      mimeType: "text/html",
+      fileSize: ndaBuilt.sizeBytes,
+      fileDataUrl: ndaBuilt.dataUrl,
+      allowDownload: true,
+      requiresESign: true,
+      eSignStatus: "PENDING",
+      eSignLabel: "Agreed, Acknowledged & E-Signed",
+      uploadedByName: "Office Admin",
+      uploadedByRole: "ADMIN",
+      status: "APPROVED",
+    };
+    if (existingNda) {
+      await prisma.employeeDocument.update({
+        where: { id: existingNda.id },
+        data: ndaPayload,
+      });
+    } else {
+      await prisma.employeeDocument.create({ data: ndaPayload });
+    }
+  }
+
+  // Upsert Nexora Labs Announcement
+  const nexoraAnnTitle = "Nexora Labs Q4 Cloud Studio Launch & GIFT City Townhall";
+  const existingNexoraAnn = await prisma.announcement.findFirst({
+    where: { title: nexoraAnnTitle },
+  });
+  const nexoraAnnData = {
+    title: nexoraAnnTitle,
+    message:
+      "Nexora Digital Labs Pvt. Ltd. welcomes the Cloud Engineering & Product Studio teams to our GIFT City Tech Tower workspace. Review the updated studio handbook and GST billing workflows in the portal.",
+    priority: "CELEBRATION",
+    targetRolesJson: "[]",
+    isActive: true,
+    createdBy: "Siddharth Desai (CEO, Nexora Labs)",
+  };
+  if (existingNexoraAnn) {
+    await prisma.announcement.update({
+      where: { id: existingNexoraAnn.id },
+      data: nexoraAnnData,
+    });
+  } else {
+    await prisma.announcement.create({ data: nexoraAnnData });
+  }
+
+  // Upsert Nexora Labs Company Asset
+  const nexoraAssetTitle = "MacBook Pro 14 M3 — Nexora Studio";
+  const existingNexoraAsset = await prisma.hrRecord.findFirst({
+    where: {
+      module: "ASSETS",
+      category: "ASSET",
+      title: nexoraAssetTitle,
+    },
+  });
+  const nexoraAssetData = {
+    module: "ASSETS",
+    category: "ASSET",
+    title: nexoraAssetTitle,
+    subtitle: "Asset Tag: NX-LAP-001 • Brand New • Nexora Digital Labs Pvt. Ltd.",
+    status: "ALLOCATED",
+    employeeId: kabirNx?.id || null,
+    amount: 169900,
+    date: "2026-10-15",
+    metaJson: JSON.stringify({
+      assetTag: "NX-LAP-001",
+      condition: "Brand New",
+      category: "Laptop",
+      brand: "Apple",
+      organizationId: "org_nexora_labs",
+      location: "GIFT City Tech Tower, Gandhinagar",
+    }),
+  };
+  if (existingNexoraAsset) {
+    await prisma.hrRecord.update({
+      where: { id: existingNexoraAsset.id },
+      data: nexoraAssetData,
+    });
+  } else {
+    await prisma.hrRecord.create({ data: nexoraAssetData });
+  }
+
+  // Upsert Nexora Labs MarkedDay (15 Mar — Founding Day)
+  const existingNexoraMarkedDay = await prisma.markedDay.findFirst({
+    where: {
+      organizationId: "org_nexora_labs",
+      title: "Nexora Labs Founding Day",
+    },
+  });
+  const nexoraMarkedDayData = {
+    organizationId: "org_nexora_labs",
+    date: "2023-03-15",
+    monthDay: "03-15",
+    originYear: 2023,
+    title: "Nexora Labs Founding Day",
+    category: "COMPANY_FOUNDING",
+    personOrSubLabel: "Incorporation & Studio Anniversary",
+    icon: "company-founding",
+    notes:
+      "Annual celebration marking the founding of Nexora Digital Labs Pvt. Ltd. at GIFT City.",
+    isRecurringYearly: true,
+    createdBy: "Office Admin",
+  };
+  if (existingNexoraMarkedDay) {
+    await prisma.markedDay.update({
+      where: { id: existingNexoraMarkedDay.id },
+      data: nexoraMarkedDayData,
+    });
+  } else {
+    await prisma.markedDay.create({ data: nexoraMarkedDayData });
+  }
+
+  // Ensure admin@office.com & manager@office.com have access to BOTH default & org_nexora_labs (keeping default active!)
+  const dualOrgJson = JSON.stringify(["default", "org_nexora_labs"]);
+  await prisma.user.updateMany({
+    where: { email: "admin@office.com" },
+    data: {
+      organizationId: "default",
+      allowedOrgIdsJson: dualOrgJson,
+    },
+  });
+  await prisma.user.updateMany({
+    where: { email: "manager@office.com" },
+    data: {
+      organizationId: "default",
+      allowedOrgIdsJson: dualOrgJson,
+    },
+  });
 
   // 8. Seed November 2026 Attendance Records & Oct Payroll for new staff
   const allActiveEmployees = await prisma.employee.findMany({

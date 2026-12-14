@@ -20,6 +20,7 @@
 ## Live Multi-Device Cloud Demo
 
 - **Live Web App URL**: [https://samanvay-delta.vercel.app](https://samanvay-delta.vercel.app) *(open from any desktop, tablet, or mobile browser — no local server required)*
+- **Two Pre-Seeded Organizations**: Ships ready with **Samanvay Unified Operations** (official default branding) and **Nexora Digital Labs Pvt. Ltd.** (`Nexora Labs`, Emerald/Slate custom theme) so visitors can test instant multi-organization theme, favicon, invoice, and letterhead switching live.
 - Sign in using any of the pre-seeded role accounts below to explore multi-organization branding, live payroll & loan workflows, stock & GST billing, and document e-signing.
 
 ---
@@ -145,6 +146,10 @@ Samanvay uses an adaptive **per-organization branding resolver** across the enti
 ### 15. Multi-OS Desktop & Mobile App Downloads Hub (`/downloads` & `/settings?tab=apps`)
 ![Multi-OS Desktop & Mobile Downloads Hub](./docs/screenshots/15-multi-os-downloads.png)
 *Auto-detects the visitor's OS with a Recommended badge to install the standalone Desktop Check-In Companion (Windows, macOS, Linux) or Mobile Full Portal (Android / iOS / PWA).*
+
+### 16. Live Multi-Organization Branding Switch — Nexora Labs (`/dashboard`)
+![Live Multi-Organization Branding Switch — Nexora Labs](./docs/screenshots/16-multi-org-nexora-switch.png)
+*Switching from Samanvay Unified Operations to Nexora Digital Labs Pvt. Ltd. (`Nexora Labs`) dynamically transforms the sidebar logo, browser tab favicon, Emerald/Slate portal theme, GSTIN/CIN invoice & letterhead defaults, and org-scoped workspace data.*
 
 ---
 
