@@ -16,7 +16,8 @@
     "db:use-sqlite": "tsx scripts/db-snapshot.ts use-sqlite && prisma generate",
     "kb:update": "tsx scripts/update-knowledge-base.ts",
     "prepare": "git config core.hooksPath .githooks 2>/dev/null || true",
-    "github:sync": "bash scripts/sync-to-github.sh"
+    "github:sync": "bash scripts/sync-to-github.sh",
+    "pages:build": "node scripts/build-pages-site.mjs"
   },
   "dependencies": {
     "@prisma/client": "^6.5.0",

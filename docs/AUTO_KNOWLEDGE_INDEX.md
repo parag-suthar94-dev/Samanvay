@@ -23,6 +23,7 @@
 | `npm run kb:update` | `tsx scripts/update-knowledge-base.ts` |
 | `npm run prepare` | `git config core.hooksPath .githooks 2>/dev/null || true` |
 | `npm run github:sync` | `bash scripts/sync-to-github.sh` |
+| `npm run pages:build` | `node scripts/build-pages-site.mjs` |
 
 ---
 
