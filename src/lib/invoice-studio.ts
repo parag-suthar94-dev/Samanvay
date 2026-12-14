@@ -120,6 +120,7 @@ export interface InvoiceStyleConfig {
   showLogo: boolean;
   showTagline: boolean;
   showGstin: boolean;
+  showQrCode: boolean;
   showCin: boolean;
   showPan: boolean;
   showClientLogo: boolean;
@@ -236,6 +237,7 @@ export const DEFAULT_INVOICE_STYLE: InvoiceStyleConfig = {
   showLogo: true,
   showTagline: true,
   showGstin: true,
+  showQrCode: true,
   showCin: true,
   showPan: true,
   showClientLogo: true,
@@ -379,6 +381,7 @@ export function parseStyleConfig(
     const merged: InvoiceStyleConfig = {
       ...defaultCopy(),
       ...parsed,
+      showQrCode: parsed.showQrCode !== false,
       showForCompanyLine: parsed.showForCompanyLine !== false,
       showSignatoryName: parsed.showSignatoryName !== false,
       showSignatoryDesignation: parsed.showSignatoryDesignation !== false,

@@ -43,6 +43,7 @@ const HEADER_VISIBILITY_TOGGLES: Array<{
   { key: "showLogo", label: "Show Logo" },
   { key: "showTagline", label: "Tagline" },
   { key: "showGstin", label: "GST" },
+  { key: "showQrCode", label: "GST / e-Invoice QR Section" },
   { key: "showCin", label: "CIN" },
   { key: "showPan", label: "PAN" },
   { key: "showClientLogo", label: "Client Logo" },
@@ -67,7 +68,7 @@ const FOOTER_VISIBILITY_TOGGLES: Array<{
 }> = [
   { key: "showAmountInWords", label: "Amount in Words" },
   { key: "showBankDetails", label: "Bank & NEFT Block" },
-  { key: "showUpiQrHint", label: "UPI QR Hint" },
+  { key: "showUpiQrHint", label: "UPI Payment QR" },
   { key: "showTerms", label: "Terms" },
   { key: "showNotes", label: "Notes" },
   { key: "showSignatory", label: "Signatory Block" },

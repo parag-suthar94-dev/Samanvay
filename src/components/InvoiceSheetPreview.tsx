@@ -40,7 +40,7 @@ interface InvoiceSheetPreviewProps {
  */
 function ScannableQrSvg({
   payload,
-  sizePx = 72,
+  sizePx = 96,
   label = "Invoice QR Code",
 }: {
   payload: string;
@@ -48,10 +48,13 @@ function ScannableQrSvg({
   label?: string;
 }) {
   const cleanPayload = (payload || "").trim() || "SAMANVAY-INVOICE";
+  const preferredEcLevel = cleanPayload.length <= 220 ? "M" : "L";
 
   const qr = (() => {
     try {
-      return QRCode.create(cleanPayload, { errorCorrectionLevel: "M" });
+      return QRCode.create(cleanPayload, {
+        errorCorrectionLevel: preferredEcLevel,
+      });
     } catch {
       try {
         return QRCode.create(cleanPayload, { errorCorrectionLevel: "L" });
@@ -95,11 +98,43 @@ function ScannableQrSvg({
           y={m.y}
           width="1"
           height="1"
-          fill="#0f172a"
+          fill="#000000"
         />
       ))}
     </svg>
   );
+}
+
+function formatGstDateDdMmYyyy(raw?: string | null): string {
+  const s = (raw || "").trim();
+  if (!s) return "";
+  const isoMatch = s.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (isoMatch) {
+    return `${isoMatch[3]}/${isoMatch[2]}/${isoMatch[1]}`;
+  }
+  if (/^\d{2}\/\d{2}\/\d{4}$/.test(s)) return s;
+  const dt = new Date(s);
+  if (!Number.isNaN(dt.getTime())) {
+    const dd = String(dt.getDate()).padStart(2, "0");
+    const mm = String(dt.getMonth() + 1).padStart(2, "0");
+    const yyyy = dt.getFullYear();
+    return `${dd}/${mm}/${yyyy}`;
+  }
+  return s;
+}
+
+function buildUpiPaymentQrPayload(params: {
+  upiId: string;
+  sellerName: string;
+  grandTotal: number;
+  docNumber: string;
+}): string {
+  const pa = params.upiId.trim();
+  const pn = encodeURIComponent(params.sellerName.trim() || "Merchant");
+  const tr = encodeURIComponent((params.docNumber || "INV").trim());
+  const tn = encodeURIComponent((params.docNumber || "Invoice").trim());
+  const am = Math.max(0, params.grandTotal).toFixed(2);
+  return `upi://pay?pa=${pa}&pn=${pn}&tr=${tr}&tn=${tn}&am=${am}&cu=INR`;
 }
 
 function buildInvoiceQrPayload(params: {
@@ -113,53 +148,63 @@ function buildInvoiceQrPayload(params: {
   issueDate?: string | null;
   currency: string;
   grandTotal: number;
+  itemCount: number;
+  mainHsnCode?: string;
   irnNumber?: string;
   irnAckNo?: string;
+  irnAckDate?: string;
+  upiId?: string;
 }): string {
+  // Priority 1: NIC Signed QR (verbatim JWT / signed string)
   const signed = (params.signedQrCode || "").trim();
   if (signed) return signed;
 
-  const lines: string[] = [
-    `Doc: ${params.docType} | ${params.docNumber || "DRAFT"}`,
-  ];
-  if (params.issueDate?.trim()) {
-    lines.push(`Date: ${params.issueDate.trim()}`);
-  }
-  if (params.sellerName.trim()) {
-    lines.push(`Seller: ${params.sellerName.trim()}`);
-  }
-  if (params.sellerGstin?.trim()) {
-    lines.push(`Seller GST: ${params.sellerGstin.trim().toUpperCase()}`);
-  }
-  if (params.buyerName.trim()) {
-    lines.push(`Buyer: ${params.buyerName.trim()}`);
-  }
-  if (params.buyerGstin?.trim()) {
-    lines.push(`Buyer GST: ${params.buyerGstin.trim().toUpperCase()}`);
-  }
-  lines.push(
-    `Total: ${(params.currency || "INR").toUpperCase()} ${params.grandTotal.toFixed(2)}`
-  );
-  if (params.irnNumber?.trim()) {
-    lines.push(`IRN: ${params.irnNumber.trim()}`);
-  }
-  if (params.irnAckNo?.trim()) {
-    lines.push(`Ack No: ${params.irnAckNo.trim()}`);
-  }
-  return lines.join("\n");
-}
+  const sellerGstin = (params.sellerGstin || "").trim().toUpperCase();
+  const buyerGstin = (params.buyerGstin || "").trim().toUpperCase();
+  const docNo = (params.docNumber || "DRAFT").trim();
+  const docDt = formatGstDateDdMmYyyy(params.issueDate);
+  const totInvVal = Number(params.grandTotal.toFixed(2));
+  const mainHsnCode = (params.mainHsnCode || "").trim();
 
-function buildUpiPaymentQrPayload(params: {
-  upiId: string;
-  sellerName: string;
-  grandTotal: number;
-  docNumber: string;
-}): string {
-  const pa = params.upiId.trim();
-  const pn = encodeURIComponent(params.sellerName.trim() || "Merchant");
-  const am = Math.max(0, params.grandTotal).toFixed(2);
-  const tn = encodeURIComponent((params.docNumber || "Invoice").trim());
-  return `upi://pay?pa=${pa}&pn=${pn}&am=${am}&cu=INR&tn=${tn}`;
+  // Priority 2: B2B e-Invoice NIC IRP v1.1 QR JSON structure
+  if (buyerGstin) {
+    const b2bPayload: Record<string, string | number> = {
+      SellerGstin: sellerGstin,
+      BuyerGstin: buyerGstin,
+      DocNo: docNo,
+      DocTyp: params.docType,
+      DocDt: docDt,
+      TotInvVal: totInvVal,
+      ItemCnt: params.itemCount,
+      MainHsnCode: mainHsnCode,
+      ...(params.irnNumber?.trim() ? { Irn: params.irnNumber.trim() } : {}),
+      ...(params.irnAckDate?.trim()
+        ? { IrnDt: params.irnAckDate.trim() }
+        : {}),
+    };
+    return JSON.stringify(b2bPayload);
+  }
+
+  // Priority 3: B2C Dynamic GST QR (CBIC Notification 14/2020)
+  if (params.upiId?.trim()) {
+    return buildUpiPaymentQrPayload({
+      upiId: params.upiId,
+      sellerName: params.sellerName,
+      grandTotal: params.grandTotal,
+      docNumber: docNo,
+    });
+  }
+
+  // B2C fallback when no UPI ID is configured: compact NIC GST JSON
+  return JSON.stringify({
+    SellerGstin: sellerGstin,
+    DocNo: docNo,
+    DocTyp: params.docType,
+    DocDt: docDt,
+    TotInvVal: totInvVal,
+    ItemCnt: params.itemCount,
+    MainHsnCode: mainHsnCode,
+  });
 }
 
 export default function InvoiceSheetPreview({
@@ -262,9 +307,18 @@ export default function InvoiceSheetPreview({
     Boolean(invoice.recipientGstin?.trim()) &&
     normalizedTaxMode !== "NONE";
 
-  const showQrCode = gstMeta.showQrCode !== false;
   const showGstQrBox =
-    isGstInvoice && showQrCode && (isB2B || gstMeta.showQrCode === true);
+    isGstInvoice &&
+    gstMeta.showQrCode !== false &&
+    style.showQrCode !== false;
+
+  const isB2cDynamicUpiQr = Boolean(
+    !isB2B && !gstMeta.signedQrCode?.trim() && bank.upiId.trim()
+  );
+
+  const mainHsnCode =
+    items.find((it) => String(it.hsnSac || "").trim() !== "")?.hsnSac.trim() ||
+    "";
 
   const invoiceQrPayload = buildInvoiceQrPayload({
     signedQrCode: gstMeta.signedQrCode,
@@ -277,12 +331,16 @@ export default function InvoiceSheetPreview({
     issueDate: invoice.issueDate,
     currency: invoice.currency || "INR",
     grandTotal: totals.grandTotal,
+    itemCount: items.length,
+    mainHsnCode,
     irnNumber: gstMeta.irnNumber,
     irnAckNo: gstMeta.irnAckNo,
+    irnAckDate: gstMeta.irnAckDate,
+    upiId: bank.upiId,
   });
 
   const showUpiPaymentQr = Boolean(
-    showQrCode && style.showUpiQrHint && bank.upiId.trim()
+    gstMeta.showQrCode !== false && style.showUpiQrHint && bank.upiId.trim()
   );
   const upiQrPayload = showUpiPaymentQr
     ? buildUpiPaymentQrPayload({
@@ -780,13 +838,17 @@ export default function InvoiceSheetPreview({
                     }}
                     className="px-1.5 py-0.5 rounded text-[9px] font-extrabold uppercase tracking-wider"
                   >
-                    GST Invoice QR
+                    {isB2cDynamicUpiQr
+                      ? "B2C Dynamic GST UPI QR (CBIC)"
+                      : "GST Invoice QR"}
                   </span>
                   <span
                     style={{ color: headerText }}
                     className="text-[10.5px] font-bold"
                   >
-                    Scannable GST Invoice Verification Code
+                    {isB2cDynamicUpiQr
+                      ? "Dynamic UPI Payment & GST Verification QR"
+                      : "Scannable GST Invoice Verification Code"}
                   </span>
                 </div>
                 <div
@@ -823,11 +885,13 @@ export default function InvoiceSheetPreview({
               <div className="p-0.5 bg-white rounded border border-slate-300">
                 <ScannableQrSvg
                   payload={invoiceQrPayload}
-                  sizePx={isB2B ? 74 : 66}
+                  sizePx={96}
                   label={
                     isB2B
                       ? "e-Invoice Scannable QR Code"
-                      : "GST Invoice Verification QR Code"
+                      : isB2cDynamicUpiQr
+                      ? "B2C Dynamic GST UPI QR (CBIC)"
+                      : "GST Invoice QR"
                   }
                 />
               </div>
@@ -839,7 +903,9 @@ export default function InvoiceSheetPreview({
                   ? "Signed QR"
                   : isB2B
                   ? "Invoice QR"
-                  : "Verify QR"}
+                  : isB2cDynamicUpiQr
+                  ? "SCAN TO PAY"
+                  : "GST Invoice QR"}
               </span>
             </div>
           </div>
@@ -1225,7 +1291,7 @@ export default function InvoiceSheetPreview({
                         <div className="p-0.5 bg-white rounded border border-slate-200">
                           <ScannableQrSvg
                             payload={upiQrPayload}
-                            sizePx={58}
+                            sizePx={76}
                             label="UPI Payment QR Code"
                           />
                         </div>

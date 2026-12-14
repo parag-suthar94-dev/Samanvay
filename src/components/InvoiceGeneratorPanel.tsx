@@ -775,6 +775,7 @@ export default function InvoiceGeneratorPanel() {
     }
     setGstMeta((prev) => ({
       ...prev,
+      showQrCode: parsedStyle.showQrCode !== false,
       sellerTradeName: tpl.companyName || prev.sellerTradeName || "",
       sellerStateCode: sellerCode || prev.sellerStateCode || "",
       sellerPinCode: sellerPin || prev.sellerPinCode || "",
@@ -787,7 +788,10 @@ export default function InvoiceGeneratorPanel() {
       branch: tpl.bankBranch || "",
       upiId: tpl.upiId || "",
     });
-    setStyleConfig(parsedStyle);
+    setStyleConfig({
+      ...parsedStyle,
+      showQrCode: parsedStyle.showQrCode !== false,
+    });
   }
 
   function applyClientToForm(c: InvoiceClientItem) {
@@ -1057,6 +1061,7 @@ export default function InvoiceGeneratorPanel() {
           : orig.taxMode || resolveAutoTaxMode(prev.taxMode, sellerCode, buyerCode),
     }));
 
+    const nextShowQr = origMeta.showQrCode !== false;
     setGstMeta((prev) => ({
       ...prev,
       gstEnabled: origMeta.gstEnabled,
@@ -1066,12 +1071,16 @@ export default function InvoiceGeneratorPanel() {
       originalInvoiceDate: orig.issueDate,
       creditNoteReason: prev.creditNoteReason || "Sales Return",
       reverseCharge: origMeta.reverseCharge,
-      showQrCode: origMeta.showQrCode ?? true,
+      showQrCode: nextShowQr,
       buyerSameAsBilling: origMeta.buyerSameAsBilling !== false,
       buyerShippingAddress: origMeta.buyerShippingAddress || "",
       buyerStateCode: buyerCode || prev.buyerStateCode || "",
       buyerPinCode: buyerPin || prev.buyerPinCode || "",
       enableRoundOff: Boolean(origMeta.enableRoundOff),
+    }));
+    setStyleConfig((prev) => ({
+      ...prev,
+      showQrCode: nextShowQr,
     }));
 
     if (parsedOrigItems.length > 0) {
@@ -1185,9 +1194,10 @@ export default function InvoiceGeneratorPanel() {
       notes: defTpl?.defaultNotes || "Thank you for your business!",
     });
 
+    const initialShowQr = baseStyle.showQrCode !== false;
     setGstMeta({
       ...DEFAULT_INVOICE_GST_META,
-      showQrCode: true,
+      showQrCode: initialShowQr,
       docType: initialDocType,
       creditNoteReason: initialDocType === "CRN" ? "Sales Return" : undefined,
       sellerTradeName: defTpl?.companyName || activeOrg?.companyName || "",
@@ -1205,7 +1215,10 @@ export default function InvoiceGeneratorPanel() {
       branch: defTpl?.bankBranch || "",
       upiId: defTpl?.upiId || "",
     });
-    setStyleConfig(baseStyle);
+    setStyleConfig({
+      ...baseStyle,
+      showQrCode: initialShowQr,
+    });
     setLineItems([emptyLineItem(1)]);
     setShowBuilder(true);
   }
@@ -1286,9 +1299,12 @@ export default function InvoiceGeneratorPanel() {
       terms: inv.terms || "",
       notes: inv.notes || "",
     });
+    const parsedStyle = parseStyleConfig(inv.styleConfigJson);
+    const resolvedShowQr =
+      parsedMeta.showQrCode !== false && parsedStyle.showQrCode !== false;
     setGstMeta({
       ...parsedMeta,
-      showQrCode: parsedMeta.showQrCode ?? true,
+      showQrCode: resolvedShowQr,
       sellerTradeName:
         parsedMeta.sellerTradeName || inv.billerCompany || inv.billerName || "",
       sellerStateCode: sellerCode,
@@ -1299,7 +1315,10 @@ export default function InvoiceGeneratorPanel() {
     const parsedItems = parseLineItems(inv.lineItemsJson);
     setLineItems(parsedItems.length > 0 ? parsedItems : [emptyLineItem(1)]);
     setBankDetails(parseBankDetails(inv.bankDetailsJson));
-    setStyleConfig(parseStyleConfig(inv.styleConfigJson));
+    setStyleConfig({
+      ...parsedStyle,
+      showQrCode: resolvedShowQr,
+    });
     setShowBuilder(true);
   }
 
@@ -1396,9 +1415,11 @@ export default function InvoiceGeneratorPanel() {
       notes: inv.notes || "",
     });
 
+    const resolvedCrnShowQr =
+      srcMeta.showQrCode !== false && clonedStyle.showQrCode !== false;
     setGstMeta({
       ...srcMeta,
-      showQrCode: srcMeta.showQrCode ?? true,
+      showQrCode: resolvedCrnShowQr,
       docType: "CRN",
       originalInvoiceId: inv.id || undefined,
       originalInvoiceNumber: inv.invoiceNumber,
@@ -1426,7 +1447,10 @@ export default function InvoiceGeneratorPanel() {
         : [emptyLineItem(1)]
     );
     setBankDetails(parseBankDetails(inv.bankDetailsJson));
-    setStyleConfig(clonedStyle);
+    setStyleConfig({
+      ...clonedStyle,
+      showQrCode: resolvedCrnShowQr,
+    });
     setShowBuilder(true);
   }
 
@@ -1435,11 +1459,21 @@ export default function InvoiceGeneratorPanel() {
     setSaving(true);
     setErrorMsg("");
     try {
+      const resolvedShowQr =
+        gstMeta.showQrCode !== false && styleConfig.showQrCode !== false;
       const normalizedMeta: InvoiceGstMeta = {
         ...gstMeta,
         gstEnabled: gstMeta.gstEnabled !== false,
-        showQrCode: gstMeta.showQrCode !== false,
+        showQrCode: resolvedShowQr,
         roundOff: totals.roundOff,
+        irnNumber: gstMeta.irnNumber?.trim() || undefined,
+        irnAckNo: gstMeta.irnAckNo?.trim() || undefined,
+        irnAckDate: gstMeta.irnAckDate?.trim() || undefined,
+        signedQrCode: gstMeta.signedQrCode?.trim() || undefined,
+      };
+      const normalizedStyle: InvoiceStyleConfig = {
+        ...styleConfig,
+        showQrCode: resolvedShowQr,
       };
       const payload = {
         kind: "GENERATED",
@@ -1493,7 +1527,7 @@ export default function InvoiceGeneratorPanel() {
         stampUrl: form.stampUrl || null,
         terms: form.terms,
         notes: form.notes,
-        styleConfigJson: JSON.stringify(styleConfig),
+        styleConfigJson: JSON.stringify(normalizedStyle),
         sourceMode: "BUILDER",
       };
 
@@ -1661,13 +1695,23 @@ export default function InvoiceGeneratorPanel() {
   );
 
   const isGstMode = gstMeta.gstEnabled !== false;
+  const isQrVisible =
+    gstMeta.showQrCode !== false && styleConfig.showQrCode !== false;
 
   const liveDraftRecord: InvoiceRecordData = useMemo(() => {
     const metaPayload: InvoiceGstMeta = {
       ...gstMeta,
       gstEnabled: gstMeta.gstEnabled !== false,
-      showQrCode: gstMeta.showQrCode !== false,
+      showQrCode: isQrVisible,
       roundOff: totals.roundOff,
+      irnNumber: gstMeta.irnNumber?.trim() || undefined,
+      irnAckNo: gstMeta.irnAckNo?.trim() || undefined,
+      irnAckDate: gstMeta.irnAckDate?.trim() || undefined,
+      signedQrCode: gstMeta.signedQrCode?.trim() || undefined,
+    };
+    const stylePayload: InvoiceStyleConfig = {
+      ...styleConfig,
+      showQrCode: isQrVisible,
     };
     return {
       id: editing?.id,
@@ -1724,12 +1768,13 @@ export default function InvoiceGeneratorPanel() {
       stampUrl: form.stampUrl || null,
       terms: form.terms,
       notes: form.notes,
-      styleConfigJson: JSON.stringify(styleConfig),
+      styleConfigJson: JSON.stringify(stylePayload),
       sourceMode: "BUILDER",
     };
   }, [
     editing?.id,
     gstMeta,
+    isQrVisible,
     totals,
     form,
     invoices,
@@ -2603,20 +2648,25 @@ export default function InvoiceGeneratorPanel() {
                                 <button
                                   type="button"
                                   role="switch"
-                                  aria-checked={gstMeta.showQrCode !== false}
-                                  onClick={() =>
+                                  aria-checked={isQrVisible}
+                                  onClick={() => {
+                                    const nextShowQr = !isQrVisible;
                                     setGstMeta((prev) => ({
                                       ...prev,
-                                      showQrCode: prev.showQrCode === false,
-                                    }))
-                                  }
+                                      showQrCode: nextShowQr,
+                                    }));
+                                    setStyleConfig((prev) => ({
+                                      ...prev,
+                                      showQrCode: nextShowQr,
+                                    }));
+                                  }}
                                   className={`px-2.5 py-0.5 rounded-full text-[11px] font-extrabold border transition cursor-pointer whitespace-nowrap shrink-0 ${
-                                    gstMeta.showQrCode !== false
+                                    isQrVisible
                                       ? "bg-emerald-100 text-emerald-800 border-emerald-300"
                                       : "bg-slate-100 text-slate-600 border-slate-200"
                                   }`}
                                 >
-                                  {gstMeta.showQrCode !== false ? "On" : "Off"}
+                                  {isQrVisible ? "On" : "Off"}
                                 </button>
                               </label>
                               <label className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-700 cursor-pointer whitespace-nowrap shrink-0">
@@ -2747,6 +2797,102 @@ export default function InvoiceGeneratorPanel() {
                             </select>
                           </div>
                         </div>
+
+                        {isGstMode && isQrVisible && (
+                          <details className="rounded-xl border border-slate-200 bg-slate-50/70 px-3 py-2">
+                            <summary className="cursor-pointer select-none text-[11px] font-bold text-slate-700 flex items-center justify-between gap-2">
+                              <span>
+                                e-Invoice IRN &amp; Signed QR Details (Optional
+                                — NIC IRP v1.1)
+                              </span>
+                              {(gstMeta.irnNumber?.trim() ||
+                                gstMeta.signedQrCode?.trim()) && (
+                                <span className="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 text-[10px] font-bold">
+                                  IRN Set
+                                </span>
+                              )}
+                            </summary>
+                            <div className="mt-2.5 space-y-2.5">
+                              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                                <div>
+                                  <label className="block text-[10px] font-semibold text-slate-600 mb-1">
+                                    IRN (64-char hash)
+                                  </label>
+                                  <input
+                                    type="text"
+                                    maxLength={64}
+                                    placeholder="64-char NIC IRN hash"
+                                    value={gstMeta.irnNumber || ""}
+                                    onChange={(e) =>
+                                      setGstMeta((prev) => ({
+                                        ...prev,
+                                        irnNumber: e.target.value,
+                                      }))
+                                    }
+                                    className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white text-xs font-mono"
+                                  />
+                                </div>
+                                <div>
+                                  <label className="block text-[10px] font-semibold text-slate-600 mb-1">
+                                    Ack No
+                                  </label>
+                                  <input
+                                    type="text"
+                                    placeholder="e.g. 112010054921000"
+                                    value={gstMeta.irnAckNo || ""}
+                                    onChange={(e) =>
+                                      setGstMeta((prev) => ({
+                                        ...prev,
+                                        irnAckNo: e.target.value,
+                                      }))
+                                    }
+                                    className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white text-xs font-mono"
+                                  />
+                                </div>
+                                <div>
+                                  <label className="block text-[10px] font-semibold text-slate-600 mb-1">
+                                    Ack Date
+                                  </label>
+                                  <input
+                                    type="text"
+                                    placeholder="e.g. 2026-04-15 14:30:00"
+                                    value={gstMeta.irnAckDate || ""}
+                                    onChange={(e) =>
+                                      setGstMeta((prev) => ({
+                                        ...prev,
+                                        irnAckDate: e.target.value,
+                                      }))
+                                    }
+                                    className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white text-xs font-mono"
+                                  />
+                                </div>
+                              </div>
+                              <div>
+                                <label className="block text-[10px] font-semibold text-slate-600 mb-1">
+                                  NIC Signed QR Code String (Optional)
+                                </label>
+                                <textarea
+                                  rows={2}
+                                  placeholder="Paste NIC IRP Signed QR string (JWT) here..."
+                                  value={gstMeta.signedQrCode || ""}
+                                  onChange={(e) =>
+                                    setGstMeta((prev) => ({
+                                      ...prev,
+                                      signedQrCode: e.target.value,
+                                    }))
+                                  }
+                                  className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white text-xs font-mono"
+                                />
+                                <p className="text-[10px] text-slate-500 mt-1">
+                                  Leave blank to auto-generate a GST-compliant
+                                  scannable QR (NIC JSON for B2B / Dynamic UPI
+                                  QR for B2C). Paste your NIC IRP Signed QR
+                                  string here after portal upload.
+                                </p>
+                              </div>
+                            </div>
+                          </details>
+                        )}
                       </div>
 
                       {/* Seller Details + Saveable Defaults */}
@@ -4102,8 +4248,16 @@ export default function InvoiceGeneratorPanel() {
 
                   {builderTab === "STYLE" && (
                     <InvoiceStyleCustomizer
-                      style={styleConfig}
-                      onChange={setStyleConfig}
+                      style={{ ...styleConfig, showQrCode: isQrVisible }}
+                      onChange={(nextStyle) => {
+                        setStyleConfig(nextStyle);
+                        const nextShowQr = nextStyle.showQrCode !== false;
+                        setGstMeta((prev) =>
+                          (prev.showQrCode !== false) === nextShowQr
+                            ? prev
+                            : { ...prev, showQrCode: nextShowQr }
+                        );
+                      }}
                     />
                   )}
                 </div>
