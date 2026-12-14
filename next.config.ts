@@ -18,8 +18,6 @@ const nextConfig: NextConfig = {
       "./prisma/cloud-demo.sqlite*",
       "./README.md",
       "./docs/screenshots/*.png",
-      "./AGENTS.md",
-      "./docs/*.md",
     ],
   },
   experimental: {

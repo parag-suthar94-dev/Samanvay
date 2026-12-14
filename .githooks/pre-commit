@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Automatically refresh the repository AI Knowledge Base index before every commit
+# Automatically refresh local AI Knowledge Base index & public repo-share snapshot before every commit
+# Note: docs/*.md are .gitignored (local-only), so only prisma/repo-share-snapshot.json.gz is staged.
 if command -v npx >/dev/null 2>&1; then
   npx --no-install tsx scripts/update-knowledge-base.ts
-  git add docs/AUTO_KNOWLEDGE_INDEX.md prisma/repo-share-snapshot.json.gz
+  git add prisma/repo-share-snapshot.json.gz
 fi

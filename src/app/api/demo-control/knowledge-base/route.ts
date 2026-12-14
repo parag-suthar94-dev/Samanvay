@@ -68,7 +68,7 @@ export async function GET() {
       path: doc.relPath.replace(/\\/g, "/"),
       content:
         content ||
-        `Document ${doc.relPath.replace(/\\/g, "/")} is stored in the private GitHub repository (@${owner.githubLogin}).`,
+        `Document ${doc.relPath.replace(/\\/g, "/")} is kept strictly local-only (excluded from public GitHub via .gitignore) for owner (@${owner.githubLogin}) privacy. Open it in your local workspace or run locally to view.`,
     };
   });
 
