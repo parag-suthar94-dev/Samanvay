@@ -122,9 +122,9 @@ Samanvay uses an adaptive **per-organization branding resolver** across the enti
 ![Organization & Brand Name Font Color Settings](./docs/screenshots/09-org-branding-customization.png)
 *7-tab Settings Center with Sticky Save Bar & Unsaved-Changes Guard, separate GSTIN/TAN/CIN & Multi-Role Contacts, Users Search/Filters, Organization Logo & Browser Tab Favicon, Sidebar Title (`Brand Name` / `Company Legal Name` / `Both`), Tagline toggle, `B`/`I`/`U` + Multi-Color font editors, and 12 Portal Themes.*
 
-### 10. Dynamic Multi-Organization Branding Switch (Live Custom Org)
-![Dynamic Custom Organization Branding](./docs/screenshots/10-custom-org-branding-switch.png)
-*Switching organizations dynamically transforms the browser tab favicon, Sidebar Masthead logo, multi-color `BrandText`, tagline, legal subtitle, topbar org pill, and portal theme (`Sibyll Software` shown live alongside `Samanvay`).*
+### 10. Custom Salary Slips & Payslip Layout Studio (`/salary-slips`)
+![Custom Salary Slips & Payslip Layout Studio](./docs/screenshots/10-salary-slips-payslip-studio.png)
+*Generate print-ready A4 salary slips with custom header/body/footer layouts, dynamic organization branding, effective-month increment/decrement breakdown, and bulk payslip printing.*
 
 ### 11. Stock Expense & Petty Cash / Staff Advance Manager (`/stock?tab=expenses`)
 ![Stock Expenses & Petty Cash Imprest Ledger](./docs/screenshots/11-stock-expenses-petty-cash.png)

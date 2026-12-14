@@ -69,7 +69,7 @@ async function main() {
     }
   }
 
-  // 2. Enrich existing EMP-101..EMP-106 under Samanvay default organization + add Sibyll Software staff
+  // 2. Enrich existing EMP-101..EMP-106 and Engineering/Design staff under Samanvay default organization
   const defaultOrgUpdates: Array<{
     empCode: string;
     firstName: string;
@@ -202,29 +202,22 @@ async function main() {
     });
   }
 
-  const sibyllOrg = await prisma.attendancePolicy.findFirst({
-    where: { brandName: { contains: "Sibyll" } },
-  });
-  const sibyllOrgId = sibyllOrg?.id || "org_mwh9ftno_mmugit";
-  const sibyllCompanyName =
-    sibyllOrg?.companyName || "Sibyll Software (OPC) Private Limited";
-
-  const sibyllStaff = [
+  const additionalStaff = [
     {
       empCode: "EMP-201",
       firstName: "Kabir",
       lastName: "Deshmukh",
       name: "Kabir Deshmukh",
-      email: "kabir@sibyll.in",
-      workEmail: "kabir@sibyll.in",
+      email: "kabir@samanvay.in",
+      workEmail: "kabir@samanvay.in",
       phone: "+91 98980 77201",
       gender: "Male",
       dob: "1993-11-25",
       joinDate: "2023-07-01",
       department: "Engineering",
       designation: "Lead Product Architect",
-      organizationId: sibyllOrgId,
-      company: sibyllCompanyName,
+      organizationId: "default",
+      company: "Samanvay Unified Operations",
       workLocation: "Ahmedabad Tech Studio",
       city: "Ahmedabad",
       state: "Gujarat",
@@ -246,16 +239,16 @@ async function main() {
       firstName: "Meera",
       lastName: "Joshi",
       name: "Meera Joshi",
-      email: "meera@sibyll.in",
-      workEmail: "meera@sibyll.in",
+      email: "meera@samanvay.in",
+      workEmail: "meera@samanvay.in",
       phone: "+91 98980 77202",
       gender: "Female",
       dob: "1997-09-14",
       joinDate: "2024-11-15",
       department: "Product Design",
       designation: "Senior UI/UX Designer",
-      organizationId: sibyllOrgId,
-      company: sibyllCompanyName,
+      organizationId: "default",
+      company: "Samanvay Unified Operations",
       workLocation: "Ahmedabad Tech Studio",
       city: "Ahmedabad",
       state: "Gujarat",
@@ -274,12 +267,14 @@ async function main() {
     },
   ];
 
-  for (const s of sibyllStaff) {
+  for (const s of additionalStaff) {
     await prisma.employee.upsert({
       where: { empCode: s.empCode },
       update: {
         organizationId: s.organizationId,
         company: s.company,
+        email: s.email,
+        workEmail: s.workEmail,
         dob: s.dob,
         joinDate: s.joinDate,
       },
@@ -329,19 +324,6 @@ async function main() {
           notes: "Company-wide strategy & awards ceremony.",
           isRecurringYearly: true,
           createdBy: "HR & Operations Manager",
-        },
-        {
-          organizationId: sibyllOrgId,
-          date: "2021-11-16",
-          monthDay: "11-16",
-          originYear: 2021,
-          title: "Sibyll Software Founding Day",
-          category: "COMPANY_FOUNDING",
-          personOrSubLabel: "Sibyll Incorporation Anniversary",
-          icon: "company-founding",
-          notes: "Founding anniversary of Sibyll Software (OPC) Private Limited.",
-          isRecurringYearly: true,
-          createdBy: "Office Admin",
         },
       ],
     });

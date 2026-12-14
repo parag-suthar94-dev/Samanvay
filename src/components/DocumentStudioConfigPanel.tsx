@@ -2348,7 +2348,7 @@ export default function DocumentStudioConfigPanel({
                                 logoCaptionText: e.target.value,
                               }))
                             }
-                            placeholder="e.g., Sibyll Software"
+                            placeholder="e.g., Samanvay Technologies"
                             className="h-8 w-full rounded-xl border border-slate-300 px-3 text-xs"
                           />
                         </div>

@@ -79,11 +79,11 @@
     },
     {
       num: '10',
-      src: './screenshots/10-custom-org-branding-switch.png',
-      title: 'Dynamic Multi-Organization Branding Switch',
-      category: 'core',
-      categoryLabel: 'Core & Branding',
-      caption: 'Switching organizations dynamically transforms the browser tab favicon, Sidebar Masthead logo, multi-color BrandText, tagline, legal subtitle, and portal theme (Sibyll Software shown live).'
+      src: './screenshots/10-salary-slips-payslip-studio.png',
+      title: 'Salary Slips & Custom Payslip Studio',
+      category: 'payroll',
+      categoryLabel: 'Payroll & Finance',
+      caption: 'Generate print-ready A4 salary slips with custom header/body/footer layouts, effective-month increment/decrement breakdown, and bulk payslip printing.'
     },
     {
       num: '11',
@@ -330,19 +330,19 @@
   const WL_MODES = {
     default: {
       src: './screenshots/02-executive-dashboard.png',
-      alt: 'Samanvay Official Default Branding',
+      alt: 'Samanvay Official Workspace',
       lightboxIndex: '1',
-      address: 'Active Theme: Samanvay Official Default',
+      address: 'samanvay-delta.vercel.app/dashboard',
       caption:
-        'Automatic fallback displays the official Samanvay emblem, Midnight Navy (#0F1035) sidebar, SAMANVAY wordmark, and UNIFIED OPERATIONS PORTAL tagline.'
+        "Samanvay's official workspace displays the Midnight Navy (#0F1035) sidebar, SAMANVAY wordmark, UNIFIED OPERATIONS PORTAL tagline, and live operational telemetry."
     },
     custom: {
-      src: './screenshots/10-custom-org-branding-switch.png',
-      alt: 'Custom Branded Workspace — Sibyll Software',
-      lightboxIndex: '9',
-      address: 'Active Theme: Sibyll Software (Live Custom Org)',
+      src: './screenshots/09-org-branding-customization.png',
+      alt: 'Organization Brand & Theme Studio',
+      lightboxIndex: '8',
+      address: 'samanvay-delta.vercel.app/settings?tab=organization',
       caption:
-        'Switching organizations dynamically updates the browser tab favicon, Sidebar Masthead logo, multi-color BrandText, legal subtitle, topbar org pill, and portal theme.'
+        'Configure custom logos, browser tab favicons, multi-color B/I/U & gradient typography, sidebar masthead layouts, statutory GSTIN/TAN/CIN fields, and 12 live portal themes from one unified studio.'
     }
   };
 
