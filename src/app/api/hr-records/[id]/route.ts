@@ -58,6 +58,14 @@ export async function PATCH(
       ) {
         return NextResponse.json({ error: "Forbidden" }, { status: 403 });
       }
+      if (
+        !scope.isAdmin &&
+        body.employeeId !== undefined &&
+        body.employeeId &&
+        !scope.allowedOrgEmployeeIds.has(String(body.employeeId))
+      ) {
+        return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+      }
     }
 
     if (!canDirectWrite) {
@@ -78,8 +86,15 @@ export async function PATCH(
             : Number(body.amount);
       if (body.date !== undefined) proposedPatch.date = body.date || null;
       if (body.endDate !== undefined) proposedPatch.endDate = body.endDate || null;
+      if (body.employeeId !== undefined)
+        proposedPatch.employeeId = body.employeeId ? String(body.employeeId) : null;
       if (body.meta !== undefined)
-        proposedPatch.metaJson = JSON.stringify(body.meta);
+        proposedPatch.metaJson =
+          typeof body.meta === "object" && body.meta !== null
+            ? JSON.stringify(body.meta)
+            : "{}";
+      else if (typeof body.metaJson === "string")
+        proposedPatch.metaJson = body.metaJson;
 
       const approval = await createChangeApprovalRequest({
         ctx,
@@ -126,7 +141,9 @@ export async function PATCH(
         status: nextStatus,
         employeeId:
           body.employeeId !== undefined
-            ? body.employeeId || null
+            ? body.employeeId
+              ? String(body.employeeId)
+              : null
             : existing.employeeId,
         amount:
           body.amount !== undefined
@@ -139,7 +156,11 @@ export async function PATCH(
           body.endDate !== undefined ? body.endDate || null : existing.endDate,
         metaJson:
           body.meta !== undefined
-            ? JSON.stringify(body.meta)
+            ? typeof body.meta === "object" && body.meta !== null
+              ? JSON.stringify(body.meta)
+              : "{}"
+            : typeof body.metaJson === "string"
+            ? body.metaJson
             : existing.metaJson,
       },
       include: {
@@ -269,7 +290,19 @@ export async function PATCH(
       });
     }
 
-    return NextResponse.json({ record: updated });
+    let parsedUpdatedMeta: Record<string, unknown> = {};
+    try {
+      const parsed = JSON.parse(updated.metaJson || "{}");
+      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+        parsedUpdatedMeta = parsed as Record<string, unknown>;
+      }
+    } catch {
+      parsedUpdatedMeta = {};
+    }
+
+    return NextResponse.json({
+      record: { ...updated, meta: parsedUpdatedMeta },
+    });
   } catch (err) {
     console.error("Update HR record error:", err);
     return NextResponse.json(

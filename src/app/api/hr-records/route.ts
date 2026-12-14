@@ -295,7 +295,20 @@ export async function POST(req: NextRequest) {
       });
     }
 
-    return NextResponse.json({ record: created }, { status: 201 });
+    let parsedCreatedMeta: Record<string, unknown> = {};
+    try {
+      const parsed = JSON.parse(created.metaJson || "{}");
+      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+        parsedCreatedMeta = parsed as Record<string, unknown>;
+      }
+    } catch {
+      parsedCreatedMeta = {};
+    }
+
+    return NextResponse.json(
+      { record: { ...created, meta: parsedCreatedMeta } },
+      { status: 201 }
+    );
   } catch (err) {
     console.error("Create HR record error:", err);
     return NextResponse.json(

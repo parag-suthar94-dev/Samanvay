@@ -16,6 +16,7 @@ import SectionSubTabs, {
 } from "@/components/SectionSubTabs";
 import { WorkspacePanelSkeleton } from "@/components/WorkspaceRouteSkeleton";
 import InfoTooltip from "@/components/InfoTooltip";
+import ResponsiveModal from "@/components/ResponsiveModal";
 
 const HolidaySettingsPanel = dynamic(
   () => import("@/components/HolidaySettingsPanel"),
@@ -146,7 +147,9 @@ interface EmployeeBalanceRow {
 const DAY_NAMES = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
 function HolidaysPolicyContent() {
-  const activeTab = useResolvedSubTab("holidays", "dashboard");
+  const rawActiveTab = useResolvedSubTab("holidays", "dashboard");
+  const activeTab =
+    rawActiveTab === "leave-policy" ? "configuration" : rawActiveTab;
   const { currentRouteAccess, formatDate } = useWorkspaceSession();
   const isReadOnly = !canWriteOnRoute(currentRouteAccess);
 
@@ -184,6 +187,7 @@ function HolidaysPolicyContent() {
     paidLeaveQuota: number;
   } | null>(null);
   const [savingQuota, setSavingQuota] = useState(false);
+  const [quotaError, setQuotaError] = useState("");
 
   // Configuration inner sub-view
   const [configSubView, setConfigSubView] = useState<"policy" | "leave-types">(
@@ -201,6 +205,16 @@ function HolidaysPolicyContent() {
   const [showHolidayStudio, setShowHolidayStudio] = useState(false);
   const [savingHol, setSavingHol] = useState(false);
   const [holidayError, setHolidayError] = useState("");
+  const [deleteTargetHoliday, setDeleteTargetHoliday] =
+    useState<HolidayItem | null>(null);
+  const [deletingHoliday, setDeletingHoliday] = useState(false);
+  const [importingCsv, setImportingCsv] = useState(false);
+  const [csvImportResult, setCsvImportResult] = useState<{
+    imported: number;
+    failed: number;
+    pendingApproval: number;
+    message?: string;
+  } | null>(null);
   const [approvalBanner, setApprovalBanner] = useState("");
   const [holSearch, setHolSearch] = useState("");
   const [holFilter, setHolFilter] = useState<
@@ -323,6 +337,7 @@ function HolidaysPolicyContent() {
   async function saveEmployeeQuotas(e: React.FormEvent) {
     e.preventDefault();
     if (!quotaModal) return;
+    setQuotaError("");
     setSavingQuota(true);
     try {
       const res = await fetch(`/api/attendance/employees/${quotaModal.id}`, {
@@ -336,17 +351,23 @@ function HolidaysPolicyContent() {
         }),
       });
       const data = await res.json().catch(() => ({}));
-      if (res.ok) {
-        setQuotaModal(null);
-        if (res.status === 202 || data.pendingApproval) {
-          setApprovalBanner(
-            data.message ||
-              "Leave quota update submitted for Admin/Manager approval. Showing last approved quotas until approved."
-          );
-          window.dispatchEvent(new Event("opspulse:session-refresh"));
-        }
-        await loadAll(year);
+      if (!res.ok) {
+        setQuotaError(
+          data.error || "Failed to save employee leave quotas. Please try again."
+        );
+        return;
       }
+      setQuotaModal(null);
+      if (res.status === 202 || data.pendingApproval) {
+        setApprovalBanner(
+          data.message ||
+            "Leave quota update submitted for Admin/Manager approval. Showing last approved quotas until approved."
+        );
+        window.dispatchEvent(new Event("opspulse:session-refresh"));
+      }
+      await loadAll(year);
+    } catch {
+      setQuotaError("Network error while saving employee leave quotas.");
     } finally {
       setSavingQuota(false);
     }
@@ -571,22 +592,36 @@ function HolidaysPolicyContent() {
   }
 
   async function deleteHoliday(id: string) {
-    const res = await fetch(`/api/attendance/holidays?id=${encodeURIComponent(id)}`, {
-      method: "DELETE",
-    });
-    const data = await res.json().catch(() => ({}));
-    if (res.status === 202 || data.pendingApproval) {
-      setApprovalBanner(
-        data.message ||
-          "Holiday removal submitted for Admin/Manager approval. Showing last approved holiday list until approved."
+    setDeletingHoliday(true);
+    setHolidayError("");
+    try {
+      const res = await fetch(
+        `/api/attendance/holidays?id=${encodeURIComponent(id)}`,
+        {
+          method: "DELETE",
+        }
       );
-      window.dispatchEvent(new Event("opspulse:session-refresh"));
-    }
-    if (res.ok) {
+      const data = await res.json().catch(() => ({}));
+      if (res.status === 202 || data.pendingApproval) {
+        setApprovalBanner(
+          data.message ||
+            "Holiday removal submitted for Admin/Manager approval. Showing last approved holiday list until approved."
+        );
+        window.dispatchEvent(new Event("opspulse:session-refresh"));
+      }
+      if (!res.ok) {
+        setHolidayError(data.error || "Failed to delete holiday.");
+        return;
+      }
       if (editingHolidayId === id) {
         resetHolidayForm();
       }
-      loadAll(year);
+      setDeleteTargetHoliday(null);
+      await loadAll(year);
+    } catch {
+      setHolidayError("Network error while deleting holiday.");
+    } finally {
+      setDeletingHoliday(false);
     }
   }
 
@@ -610,30 +645,75 @@ function HolidaysPolicyContent() {
   async function importHolidaysCSV(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
     if (!file) return;
-    const text = await file.text();
-    const lines = text
-      .split(/\r?\n/)
-      .map((l) => l.trim())
-      .filter(Boolean);
-    e.target.value = "";
-    for (let i = 1; i < lines.length; i++) {
-      const [dt, nm, tp, ic, nt] = parseCsvRow(lines[i]);
-      if (dt && nm) {
-        const resolvedType = (tp || "PUBLIC").toUpperCase();
-        await fetch("/api/attendance/holidays", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            date: dt,
-            name: nm,
-            type: resolvedType,
-            icon: ic || inferHolidayIconFromName(nm, resolvedType),
-            notes: nt || null,
-          }),
+    setImportingCsv(true);
+    setCsvImportResult(null);
+    setHolidayError("");
+    try {
+      const text = await file.text();
+      const lines = text
+        .split(/\r?\n/)
+        .map((l) => l.trim())
+        .filter(Boolean);
+      e.target.value = "";
+      if (lines.length <= 1) {
+        setCsvImportResult({
+          imported: 0,
+          failed: 0,
+          pendingApproval: 0,
+          message: "CSV file has no holiday rows to import.",
         });
+        return;
       }
+      let imported = 0;
+      let failed = 0;
+      let pendingApproval = 0;
+      for (let i = 1; i < lines.length; i++) {
+        const [dt, nm, tp, ic, nt] = parseCsvRow(lines[i]);
+        if (!dt || !nm) {
+          failed++;
+          continue;
+        }
+        try {
+          const resolvedType = (tp || "PUBLIC").toUpperCase();
+          const res = await fetch("/api/attendance/holidays", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              date: dt,
+              name: nm,
+              type: resolvedType,
+              icon: ic || inferHolidayIconFromName(nm, resolvedType),
+              notes: nt || null,
+            }),
+          });
+          const data = await res.json().catch(() => ({}));
+          if (!res.ok) {
+            failed++;
+          } else if (res.status === 202 || data.pendingApproval) {
+            pendingApproval++;
+          } else {
+            imported++;
+          }
+        } catch {
+          failed++;
+        }
+      }
+      if (pendingApproval > 0) {
+        window.dispatchEvent(new Event("opspulse:session-refresh"));
+      }
+      setCsvImportResult({ imported, failed, pendingApproval });
+      await loadAll(year);
+    } catch {
+      e.target.value = "";
+      setCsvImportResult({
+        imported: 0,
+        failed: 1,
+        pendingApproval: 0,
+        message: "Failed to read or import CSV file.",
+      });
+    } finally {
+      setImportingCsv(false);
     }
-    await loadAll(year);
   }
 
   const numericYear = Number(year) || new Date().getFullYear();
@@ -1036,15 +1116,16 @@ function HolidaysPolicyContent() {
                   Assigned Employee Leave Balances & Quotas ({year})
                 </h2>
                 <p className="text-xs text-slate-500">
-                  Live balance across Yearly Free Leave, Casual, Sick, Paid &
-                  Unpaid LOP leaves — edit individual employee quotas inline
+                  {isReadOnly
+                    ? "Live balance across Yearly Free Leave, Casual, Sick, Paid & Unpaid LOP leaves"
+                    : "Live balance across Yearly Free Leave, Casual, Sick, Paid & Unpaid LOP leaves — edit individual employee quotas inline"}
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-2">
                 <select
                   value={deptFilter}
                   onChange={(e) => setDeptFilter(e.target.value)}
-                  className="px-3 py-1.5 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-700"
+                  className="h-8 px-3 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-700"
                 >
                   <option value="ALL">All Departments</option>
                   {departments.map((d) => (
@@ -1057,7 +1138,7 @@ function HolidaysPolicyContent() {
                   <button
                     type="button"
                     onClick={exportBalancesCSV}
-                    className="px-3.5 py-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 flex items-center gap-1.5 cursor-pointer"
+                    className="h-8 px-3.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
                   >
                     <Download className="w-3.5 h-3.5 text-emerald-600" />
                     <span>Export Balances CSV</span>
@@ -1090,6 +1171,24 @@ function HolidaysPolicyContent() {
                 <tbody className="divide-y divide-slate-100">
                   {filteredEmployees.map((emp) => {
                     const u = emp.leaveUsage;
+                    const derivedFreeFromUsage = u
+                      ? Math.round(
+                          ((u.freeTotalEarnedToDate ?? 0) +
+                            (u.earnedRemainingFutureThisYear ?? 0)) *
+                            100
+                        ) / 100
+                      : 0;
+                    const freeQuota =
+                      emp.freeLeaveQuota ??
+                      (derivedFreeFromUsage > 0
+                        ? derivedFreeFromUsage
+                        : policy.defaultYearlyFreeLeave ?? 0);
+                    const casualQuota =
+                      emp.casualLeaveQuota ??
+                      (u ? (u.casualRemaining ?? 0) + (u.casualUsed ?? 0) : 0);
+                    const sickQuota =
+                      emp.sickLeaveQuota ??
+                      (u ? (u.sickRemaining ?? 0) + (u.sickUsed ?? 0) : 0);
                     return (
                       <tr key={emp.id} className="hover:bg-slate-50/50">
                         <td className="py-3.5 px-4">
@@ -1102,8 +1201,8 @@ function HolidaysPolicyContent() {
                         </td>
                         <td className="py-3.5 px-4">
                           <div className="font-semibold text-teal-700">
-                            {u?.freeRemaining ?? emp.freeLeaveQuota} avail /{" "}
-                            {emp.freeLeaveQuota} yr
+                            {u?.freeRemaining ?? freeQuota} avail /{" "}
+                            {freeQuota} yr
                           </div>
                           {u?.freeEffectiveMode &&
                             u.freeEffectiveMode !== "ANYTIME" && (
@@ -1133,8 +1232,8 @@ function HolidaysPolicyContent() {
                             </div>
                           ) : (
                             <>
-                              <b>{u?.casualRemaining ?? emp.casualLeaveQuota}</b>{" "}
-                              / {emp.casualLeaveQuota}
+                              <b>{u?.casualRemaining ?? casualQuota}</b> /{" "}
+                              {casualQuota}
                             </>
                           )}
                         </td>
@@ -1150,8 +1249,8 @@ function HolidaysPolicyContent() {
                             </div>
                           ) : (
                             <>
-                              <b>{u?.sickRemaining ?? emp.sickLeaveQuota}</b> /{" "}
-                              {emp.sickLeaveQuota}
+                              <b>{u?.sickRemaining ?? sickQuota}</b> /{" "}
+                              {sickQuota}
                             </>
                           )}
                         </td>
@@ -1160,7 +1259,7 @@ function HolidaysPolicyContent() {
                             {u?.earnedTillToday ??
                               u?.freeTotalEarnedToDate ??
                               0}
-                            d earned / {emp.freeLeaveQuota}d yr
+                            d earned / {freeQuota}d yr
                           </div>
                           <div className="text-[10px] text-slate-500 mt-0.5">
                             {u?.earnedAvailableToday ?? u?.freeRemaining ?? 0}d
@@ -1181,7 +1280,8 @@ function HolidaysPolicyContent() {
                           <td className="py-3.5 px-4 text-right">
                             <button
                               type="button"
-                              onClick={() =>
+                              onClick={() => {
+                                setQuotaError("");
                                 setQuotaModal({
                                   id: emp.id,
                                   name: emp.name,
@@ -1189,8 +1289,8 @@ function HolidaysPolicyContent() {
                                   casualLeaveQuota: emp.casualLeaveQuota,
                                   sickLeaveQuota: emp.sickLeaveQuota,
                                   paidLeaveQuota: emp.paidLeaveQuota,
-                                })
-                              }
+                                });
+                              }}
                               className="px-2.5 py-1 rounded-lg border border-slate-200 hover:bg-indigo-50 hover:border-indigo-200 text-xs font-semibold text-indigo-700 inline-flex items-center gap-1 cursor-pointer"
                             >
                               <Edit3 className="w-3 h-3" />
@@ -1660,7 +1760,7 @@ function HolidaysPolicyContent() {
                     value={holSearch}
                     onChange={(e) => setHolSearch(e.target.value)}
                     placeholder="Search Diwali, Eid, Pongal, Onam..."
-                    className="w-full pl-8 pr-7 py-1.5 rounded-xl border border-slate-200 bg-slate-50/70 focus:bg-white text-xs text-slate-800"
+                    className="h-8 w-full pl-8 pr-7 rounded-xl border border-slate-200 bg-slate-50/70 focus:bg-white text-xs text-slate-800"
                   />
                   {holSearch && (
                     <button
@@ -1677,13 +1777,13 @@ function HolidaysPolicyContent() {
 
                 <div
                   data-ro-keep="true"
-                  className="inline-flex rounded-xl border border-slate-200 bg-slate-50 p-0.5"
+                  className="h-8 inline-flex items-center rounded-xl border border-slate-200 bg-slate-50 p-0.5 shrink-0"
                 >
                   <button
                     type="button"
                     data-ro-keep="true"
                     onClick={() => setHolViewMode("cards")}
-                    className={`px-2.5 py-1 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 transition cursor-pointer ${
+                    className={`h-7 px-2.5 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition cursor-pointer ${
                       holViewMode === "cards"
                         ? "bg-white text-slate-900 shadow-2xs"
                         : "text-slate-600 hover:text-slate-900"
@@ -1696,7 +1796,7 @@ function HolidaysPolicyContent() {
                     type="button"
                     data-ro-keep="true"
                     onClick={() => setHolViewMode("timeline")}
-                    className={`px-2.5 py-1 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 transition cursor-pointer ${
+                    className={`h-7 px-2.5 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition cursor-pointer ${
                       holViewMode === "timeline"
                         ? "bg-white text-slate-900 shadow-2xs"
                         : "text-slate-600 hover:text-slate-900"
@@ -1707,20 +1807,21 @@ function HolidaysPolicyContent() {
                   </button>
                 </div>
 
-                <button
-                  type="button"
-                  data-ro-keep="true"
-                  onClick={exportHolidaysCSV}
-                  className="px-3 py-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 inline-flex items-center gap-1.5 cursor-pointer"
-                >
-                  <Download className="w-3.5 h-3.5 text-emerald-600" />
-                  <span>Export CSV</span>
-                </button>
+                {!isReadOnly && (
+                  <button
+                    type="button"
+                    onClick={exportHolidaysCSV}
+                    className="h-8 px-3 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
+                  >
+                    <Download className="w-3.5 h-3.5 text-emerald-600" />
+                    <span>Export CSV</span>
+                  </button>
+                )}
 
                 <Link
                   href="/holidays?tab=celebrations-calendar"
                   data-ro-keep="true"
-                  className="px-3 py-1.5 rounded-xl border border-rose-200 bg-rose-50/70 hover:bg-rose-100/70 text-xs font-semibold text-rose-800 inline-flex items-center gap-1.5"
+                  className="h-8 px-3 rounded-xl border border-rose-200 bg-rose-50/70 hover:bg-rose-100/70 text-xs font-semibold text-rose-800 inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
                 >
                   <CalendarHeart className="w-3.5 h-3.5 text-rose-600" />
                   <span>Company Calendar →</span>
@@ -1746,7 +1847,7 @@ function HolidaysPolicyContent() {
                         setShowHolidayStudio(true);
                       }
                     }}
-                    className={`px-3.5 py-1.5 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 transition cursor-pointer ${
+                    className={`h-8 px-3.5 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition cursor-pointer ${
                       showHolidayStudio
                         ? "bg-slate-900 text-white"
                         : "bg-indigo-600 hover:bg-indigo-700 text-white shadow-2xs"
@@ -1804,7 +1905,7 @@ function HolidaysPolicyContent() {
                         ]
                       )
                     }
-                    className="px-3 py-1.5 rounded-xl border border-indigo-200 bg-indigo-50/70 hover:bg-indigo-100 text-xs font-semibold text-indigo-700 inline-flex items-center gap-1.5 cursor-pointer"
+                    className="h-8 px-3 rounded-xl border border-indigo-200 bg-indigo-50/70 hover:bg-indigo-100 text-xs font-semibold text-indigo-700 inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
                   >
                     <FileSpreadsheet className="w-3.5 h-3.5" />
                     <span>Sample CSV</span>
@@ -1819,11 +1920,16 @@ function HolidaysPolicyContent() {
                   />
                   <button
                     type="button"
+                    disabled={importingCsv}
                     onClick={() => holCsvRef.current?.click()}
-                    className="px-3 py-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 inline-flex items-center gap-1.5 cursor-pointer"
+                    className="h-8 px-3 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 disabled:opacity-60 text-xs font-semibold text-slate-700 inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
                   >
-                    <Upload className="w-3.5 h-3.5 text-indigo-600" />
-                    <span>Import CSV</span>
+                    <Upload
+                      className={`w-3.5 h-3.5 text-indigo-600 ${
+                        importingCsv ? "animate-pulse" : ""
+                      }`}
+                    />
+                    <span>{importingCsv ? "Importing..." : "Import CSV"}</span>
                   </button>
                   <InfoTooltip content="Upload CSV with columns: Date (YYYY-MM-DD), Holiday Name, Type (PUBLIC | FESTIVAL | COMPANY | OPTIONAL), Icon (optional), Notes (optional)." />
                 </div>
@@ -1831,6 +1937,41 @@ function HolidaysPolicyContent() {
             </div>
 
             {/* Category Filter Pills (data-ro-keep for Read-Only roles) */}
+            {csvImportResult && (
+              <div
+                className={`px-3.5 py-2.5 rounded-xl border text-xs font-semibold flex items-center justify-between gap-3 ${
+                  csvImportResult.failed > 0 &&
+                  csvImportResult.imported === 0 &&
+                  csvImportResult.pendingApproval === 0
+                    ? "bg-rose-50 border-rose-200 text-rose-800"
+                    : csvImportResult.failed > 0 ||
+                      csvImportResult.pendingApproval > 0
+                    ? "bg-amber-50 border-amber-200 text-amber-900"
+                    : "bg-emerald-50 border-emerald-200 text-emerald-800"
+                }`}
+              >
+                <span>
+                  {csvImportResult.message
+                    ? csvImportResult.message
+                    : `CSV Import complete: ${csvImportResult.imported} imported${
+                        csvImportResult.pendingApproval > 0
+                          ? `, ${csvImportResult.pendingApproval} submitted for approval`
+                          : ""
+                      }${
+                        csvImportResult.failed > 0
+                          ? `, ${csvImportResult.failed} failed`
+                          : ""
+                      }.`}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setCsvImportResult(null)}
+                  className="text-[11px] font-bold underline shrink-0 cursor-pointer"
+                >
+                  Dismiss
+                </button>
+              </div>
+            )}
             <div data-ro-keep="true" className="flex flex-wrap items-center gap-1.5">
               {(
                 [
@@ -2103,7 +2244,10 @@ function HolidaysPolicyContent() {
                   declaredDateSet={declaredHolidayDates}
                   canManage={!isReadOnly}
                   onEdit={() => startEditHoliday(holiday)}
-                  onDelete={() => deleteHoliday(holiday.id)}
+                  onDelete={() => {
+                    setHolidayError("");
+                    setDeleteTargetHoliday(holiday);
+                  }}
                 />
               ))}
             </div>
@@ -2135,7 +2279,10 @@ function HolidaysPolicyContent() {
                         declaredDateSet={declaredHolidayDates}
                         canManage={!isReadOnly}
                         onEdit={() => startEditHoliday(holiday)}
-                        onDelete={() => deleteHoliday(holiday.id)}
+                        onDelete={() => {
+                          setHolidayError("");
+                          setDeleteTargetHoliday(holiday);
+                        }}
                       />
                     ))}
                   </div>
@@ -2208,21 +2355,29 @@ function HolidaysPolicyContent() {
       {/* Modal: Edit Assigned Quotas */}
       {quotaModal && (
         <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl shadow-xl border border-slate-200 w-full max-w-md overflow-hidden">
+          <div className="bg-white rounded-2xl shadow-xl border border-slate-200 w-full max-w-md max-h-[90vh] overflow-y-auto">
             <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between">
               <h3 className="font-bold text-slate-900">
                 Edit Yearly Leave Quotas — {quotaModal.name}
               </h3>
               <button
                 type="button"
-                onClick={() => setQuotaModal(null)}
+                onClick={() => {
+                  setQuotaError("");
+                  setQuotaModal(null);
+                }}
                 className="p-1.5 rounded-lg text-slate-400 hover:bg-slate-100 cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
             <form onSubmit={saveEmployeeQuotas} className="p-6 space-y-4">
-              <div className="grid grid-cols-2 gap-3">
+              {quotaError && (
+                <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-semibold">
+                  {quotaError}
+                </div>
+              )}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs font-semibold uppercase text-teal-800 mb-1">
                     Yearly Free Leave
@@ -2299,7 +2454,10 @@ function HolidaysPolicyContent() {
               <div className="flex justify-end gap-2 pt-2">
                 <button
                   type="button"
-                  onClick={() => setQuotaModal(null)}
+                  onClick={() => {
+                    setQuotaError("");
+                    setQuotaModal(null);
+                  }}
                   className="px-4 py-2 rounded-xl border border-slate-200 text-sm font-medium text-slate-600 hover:bg-slate-50 cursor-pointer"
                 >
                   Cancel
@@ -2316,6 +2474,65 @@ function HolidaysPolicyContent() {
           </div>
         </div>
       )}
+
+      {/* Modal: Confirm Delete Public Holiday */}
+      <ResponsiveModal
+        open={Boolean(deleteTargetHoliday)}
+        onClose={() => {
+          if (!deletingHoliday) {
+            setHolidayError("");
+            setDeleteTargetHoliday(null);
+          }
+        }}
+        title="Delete Public Holiday"
+        subtitle="This removes the declared holiday from the company calendar."
+        size="sm"
+        footer={
+          <>
+            <button
+              type="button"
+              disabled={deletingHoliday}
+              onClick={() => {
+                setHolidayError("");
+                setDeleteTargetHoliday(null);
+              }}
+              className="px-4 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs sm:text-sm font-semibold text-slate-700 disabled:opacity-50 cursor-pointer"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              disabled={deletingHoliday || !deleteTargetHoliday}
+              onClick={() => {
+                if (deleteTargetHoliday) {
+                  void deleteHoliday(deleteTargetHoliday.id);
+                }
+              }}
+              className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs sm:text-sm font-semibold inline-flex items-center gap-1.5 disabled:opacity-50 cursor-pointer"
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+              <span>{deletingHoliday ? "Deleting..." : "Delete Holiday"}</span>
+            </button>
+          </>
+        }
+      >
+        {deleteTargetHoliday && (
+          <div className="space-y-3">
+            <p className="text-sm text-slate-600 leading-relaxed">
+              Are you sure you want to delete{" "}
+              <span className="font-bold text-slate-900">
+                {deleteTargetHoliday.name}
+              </span>{" "}
+              ({formatDate(deleteTargetHoliday.date)}) from the {year} calendar?
+            </p>
+            {holidayError && (
+              <div className="p-2.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-semibold">
+                {holidayError}
+              </div>
+            )}
+          </div>
+        )}
+      </ResponsiveModal>
     </div>
   );
 }

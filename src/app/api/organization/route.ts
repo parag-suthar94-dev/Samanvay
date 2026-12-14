@@ -7,7 +7,9 @@ import {
   deleteOrganization,
   duplicateOrganization,
   getActiveOrganizationContext,
+  normalizeOrganizationContacts,
   OrganizationStoreError,
+  parseOrganizationContacts,
   setDefaultOrganization,
   updateOrganization,
 } from "@/lib/organization-store";
@@ -125,6 +127,10 @@ export async function GET(req: NextRequest) {
     companyPhone: active.companyPhone,
     companyWebsite: active.companyWebsite,
     companyTaxId: active.companyTaxId,
+    companyGstin: active.companyGstin,
+    companyTan: active.companyTan,
+    companyCin: active.companyCin,
+    companyContacts: active.companyContacts,
     payslipConfig: active.payslipConfig,
     portalTheme: active.portalTheme,
     activeOrganizationId: orgCtx.activeOrganizationId,
@@ -242,8 +248,36 @@ export async function PUT(req: NextRequest) {
       if (body.companyWebsite !== undefined) {
         approvalPatch.companyWebsite = String(body.companyWebsite).trim();
       }
-      if (body.companyTaxId !== undefined) {
-        approvalPatch.companyTaxId = String(body.companyTaxId).trim();
+      const hasSeparateTaxInBody =
+        body.companyGstin !== undefined ||
+        body.companyTan !== undefined ||
+        body.companyCin !== undefined;
+      if (body.companyGstin !== undefined) {
+        approvalPatch.companyGstin = String(body.companyGstin || "")
+          .trim()
+          .toUpperCase();
+      }
+      if (body.companyTan !== undefined) {
+        approvalPatch.companyTan = String(body.companyTan || "")
+          .trim()
+          .toUpperCase();
+      }
+      if (body.companyCin !== undefined) {
+        approvalPatch.companyCin = String(body.companyCin || "")
+          .trim()
+          .toUpperCase();
+      }
+      if (!hasSeparateTaxInBody && body.companyTaxId !== undefined) {
+        approvalPatch.companyTaxId = String(body.companyTaxId || "").trim();
+      }
+      if (body.companyContacts !== undefined) {
+        approvalPatch.companyContacts = normalizeOrganizationContacts(
+          body.companyContacts
+        );
+      } else if (typeof body.companyContactsJson === "string") {
+        approvalPatch.companyContactsJson = JSON.stringify(
+          parseOrganizationContacts(body.companyContactsJson)
+        );
       }
       if (body.payslipConfig !== undefined) {
         approvalPatch.payslipConfigJson = JSON.stringify(

@@ -403,27 +403,41 @@ export async function PUT(req: NextRequest) {
 }
 
 export async function DELETE(req: NextRequest) {
+  await ensureBootstrapped();
   const session = await getSessionUser();
   if (!session || !canManageAccessSettings(session.role)) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
-  const roleName = (req.nextUrl.searchParams.get("roleName") || "").toUpperCase();
-  if (!roleName) {
-    return NextResponse.json({ error: "roleName required" }, { status: 400 });
-  }
 
-  const target = await prisma.rolePermission.findUnique({ where: { roleName } });
-  if (!target || target.isSystem) {
+  try {
+    const roleName = (
+      req.nextUrl.searchParams.get("roleName") || ""
+    ).toUpperCase();
+    if (!roleName) {
+      return NextResponse.json({ error: "roleName required" }, { status: 400 });
+    }
+
+    const target = await prisma.rolePermission.findUnique({
+      where: { roleName },
+    });
+    if (!target || target.isSystem) {
+      return NextResponse.json(
+        { error: "System roles (Admin, Manager, Employee) cannot be deleted." },
+        { status: 400 }
+      );
+    }
+
+    await prisma.user.updateMany({
+      where: { role: roleName },
+      data: { role: "EMPLOYEE" },
+    });
+    await prisma.rolePermission.delete({ where: { roleName } });
+    return NextResponse.json({ ok: true });
+  } catch (err) {
+    console.error("DELETE /api/roles error:", err);
     return NextResponse.json(
-      { error: "System roles (Admin, Manager, Employee) cannot be deleted." },
-      { status: 400 }
+      { error: "Failed to delete custom role." },
+      { status: 500 }
     );
   }
-
-  await prisma.user.updateMany({
-    where: { role: roleName },
-    data: { role: "EMPLOYEE" },
-  });
-  await prisma.rolePermission.delete({ where: { roleName } });
-  return NextResponse.json({ ok: true });
 }

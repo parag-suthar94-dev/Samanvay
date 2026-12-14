@@ -87,7 +87,7 @@ export default function LeaveExportPanel({
     periodMode === "YEAR" ? `${selectedYear}-12-31` : endDate;
 
   const fetchPreview = useCallback(async () => {
-    if (selectedEmpIds.length === 0) {
+    if (!canExportLeaves || selectedEmpIds.length === 0) {
       setSummaryRows([]);
       setDetailRows([]);
       return;
@@ -110,7 +110,7 @@ export default function LeaveExportPanel({
     } finally {
       setLoading(false);
     }
-  }, [effectiveStart, effectiveEnd, selectedEmpIds]);
+  }, [canExportLeaves, effectiveStart, effectiveEnd, selectedEmpIds]);
 
   useEffect(() => {
     fetchPreview();

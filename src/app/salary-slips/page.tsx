@@ -17,7 +17,9 @@ import AppShell, {
 import SectionSubTabs from "@/components/SectionSubTabs";
 import HrRecordsManager from "@/components/HrRecordsManager";
 import PayslipRenderer, {
+  type PayslipEarningsDisplay,
   type PayslipEmployeeData,
+  type PayslipMonthRevision,
   type PayslipPayrollData,
 } from "@/components/PayslipRenderer";
 import BrandTextColorEditor from "@/components/BrandTextColorEditor";
@@ -59,6 +61,7 @@ import {
 import {
   AlertTriangle,
   Building2,
+  Calendar,
   CheckCircle2,
   CheckSquare,
   Download,
@@ -82,6 +85,73 @@ import {
 interface SlipRow {
   employee: PayslipEmployeeData;
   payroll: PayslipPayrollData;
+  monthRevision?: PayslipMonthRevision | null;
+}
+
+function roundCurrency2(val: number): number {
+  return Math.round(val * 100) / 100;
+}
+
+function resolveSlipEarningsDisplay(row: SlipRow): PayslipEarningsDisplay {
+  const origBasic = row.payroll.basicEarned;
+  const origHra = row.payroll.hraEarned;
+  const origSpecial = row.payroll.allowanceEarned;
+  const rev = row.monthRevision;
+
+  if (!rev || !Number.isFinite(rev.deltaAmount) || rev.deltaAmount === 0) {
+    return {
+      displayBasic: origBasic,
+      displayHra: origHra,
+      displaySpecial: origSpecial,
+      revisionLine: null,
+    };
+  }
+
+  const origBaseTotal = roundCurrency2(origBasic + origHra + origSpecial);
+  const targetBaseTotal = roundCurrency2(origBaseTotal - rev.deltaAmount);
+
+  let displayBasic = origBasic;
+  let displayHra = origHra;
+  let displaySpecial = origSpecial;
+
+  if (origBaseTotal > 0 && targetBaseTotal >= 0) {
+    const ratio = targetBaseTotal / origBaseTotal;
+    displayBasic = roundCurrency2(origBasic * ratio);
+    displayHra = roundCurrency2(origHra * ratio);
+    displaySpecial = roundCurrency2(origSpecial * ratio);
+
+    const residual = roundCurrency2(
+      targetBaseTotal - (displayBasic + displayHra + displaySpecial)
+    );
+    if (residual !== 0) {
+      if (origSpecial > 0) {
+        displaySpecial = roundCurrency2(displaySpecial + residual);
+      } else if (origHra > 0) {
+        displayHra = roundCurrency2(displayHra + residual);
+      } else {
+        displayBasic = roundCurrency2(displayBasic + residual);
+      }
+    }
+  } else if (targetBaseTotal < 0) {
+    displayBasic = 0;
+    displayHra = 0;
+    displaySpecial = 0;
+  }
+
+  return {
+    displayBasic,
+    displayHra,
+    displaySpecial,
+    revisionLine: {
+      label: rev.deltaAmount > 0 ? "Salary Increment" : "Salary Decrement",
+      effectiveDate: rev.effectiveDate,
+      amount: rev.deltaAmount,
+      deltaPercent: rev.deltaPercent,
+      previousMonthlySalary: rev.previousMonthlySalary,
+      newMonthlySalary: rev.newMonthlySalary,
+      reason: rev.reason,
+    },
+  };
 }
 
 interface PayrollGateSummary {
@@ -101,6 +171,33 @@ interface PayrollGateSummary {
 function getLocalMonth(): string {
   const d = new Date();
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+}
+
+function getRecentMonthsBefore(baseMonth: string, count = 6): string[] {
+  const [yStr, mStr] = baseMonth.split("-");
+  const y = Number(yStr);
+  const m = Number(mStr);
+  if (!y || !m) return [];
+  const list: string[] = [];
+  for (let i = 1; i <= count; i++) {
+    const d = new Date(Date.UTC(y, m - 1 - i, 1));
+    list.push(
+      `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}`
+    );
+  }
+  return list;
+}
+
+function formatShortMonthLabel(ym: string): string {
+  const [yStr, mStr] = ym.split("-");
+  const y = Number(yStr);
+  const m = Number(mStr);
+  if (!y || !m) return ym;
+  return new Date(Date.UTC(y, m - 1, 1)).toLocaleDateString("en-IN", {
+    month: "short",
+    year: "numeric",
+    timeZone: "UTC",
+  });
 }
 
 function ToggleCheckbox({
@@ -194,6 +291,10 @@ function SalarySlipsContent() {
   const [rows, setRows] = useState<SlipRow[]>([]);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [loading, setLoading] = useState(true);
+  const [availablePaidMonths, setAvailablePaidMonths] = useState<
+    Array<{ month: string; label: string; count: number }>
+  >([]);
+  const [checkingPaidMonths, setCheckingPaidMonths] = useState(false);
   const [savingBrand, setSavingBrand] = useState(false);
   const [brandMsg, setBrandMsg] = useState("");
 
@@ -334,6 +435,60 @@ function SalarySlipsContent() {
       configOrgIdRef.current = activeOrganizationId;
     }
   }, [activeOrganizationId]);
+
+  useEffect(() => {
+    if (
+      activeTab !== "payslips" ||
+      subView !== "payslips" ||
+      loading ||
+      rows.length > 0
+    ) {
+      return;
+    }
+    let cancelled = false;
+    const candidates = getRecentMonthsBefore(month, 6);
+    const currentMonth = getLocalMonth();
+    if (currentMonth !== month && !candidates.includes(currentMonth)) {
+      candidates.unshift(currentMonth);
+    }
+    if (candidates.length === 0) return;
+
+    setCheckingPaidMonths(true);
+    Promise.all(
+      candidates.map(async (m) => {
+        try {
+          const res = await fetch(
+            `/api/payroll?month=${encodeURIComponent(m)}&context=salary-slip`
+          );
+          if (!res.ok) return null;
+          const data = await res.json();
+          const cnt = Array.isArray(data.rows) ? data.rows.length : 0;
+          return cnt > 0
+            ? { month: m, label: formatShortMonthLabel(m), count: cnt }
+            : null;
+        } catch {
+          return null;
+        }
+      })
+    )
+      .then((results) => {
+        if (cancelled) return;
+        const found = results
+          .filter(
+            (x): x is { month: string; label: string; count: number } =>
+              x !== null
+          )
+          .sort((a, b) => b.month.localeCompare(a.month));
+        setAvailablePaidMonths(found);
+      })
+      .finally(() => {
+        if (!cancelled) setCheckingPaidMonths(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [activeTab, subView, loading, rows.length, month]);
 
   const departments = useMemo(
     () =>
@@ -644,22 +799,22 @@ function SalarySlipsContent() {
           </div>
 
           {activeTab === "payslips" && subView === "payslips" && (
-            <div className="flex flex-wrap items-center gap-2.5">
+            <div className="flex flex-wrap items-center gap-2">
               <input
                 type="month"
                 data-ro-keep="true"
                 value={month}
                 onChange={(e) => setMonth(e.target.value)}
-                className="px-3.5 py-2 rounded-xl border border-slate-200 bg-white text-sm font-bold text-slate-900"
+                className="h-9 px-3 rounded-xl border border-slate-200 bg-white text-sm font-bold text-slate-900"
               />
               {!isReadOnly && (
                 <button
                   type="button"
                   disabled={filteredRows.length === 0}
                   onClick={exportPayslipsCSV}
-                  className="px-3.5 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 disabled:opacity-50 text-xs font-semibold text-slate-700 flex items-center gap-1.5 cursor-pointer"
+                  className="h-9 px-3.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 disabled:opacity-50 text-xs font-semibold text-slate-700 inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
                 >
-                  <Download className="w-3.5 h-3.5 text-emerald-600" />
+                  <Download className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
                   <span>Export CSV</span>
                 </button>
               )}
@@ -668,9 +823,9 @@ function SalarySlipsContent() {
                 data-ro-keep="true"
                 disabled={visibleSlips.length === 0}
                 onClick={() => window.print()}
-                className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white text-sm font-semibold flex items-center gap-2 shadow-xs cursor-pointer"
+                className="h-9 px-4 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white text-xs sm:text-sm font-semibold inline-flex items-center gap-2 shadow-xs whitespace-nowrap shrink-0 cursor-pointer"
               >
-                <Printer className="w-4 h-4" />
+                <Printer className="w-4 h-4 shrink-0" />
                 <span>
                   Print / Save PDF ({visibleSlips.length} Payslip
                   {visibleSlips.length === 1 ? "" : "s"})
@@ -684,45 +839,45 @@ function SalarySlipsContent() {
 
         {activeTab === "payslips" && !isEmployeeSelfOnly && (
           <div className="bg-white rounded-2xl border border-slate-200/80 p-3 flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-center gap-1.5">
+            <div className="flex flex-wrap items-center gap-1.5">
               <button
                 type="button"
                 data-ro-keep="true"
                 onClick={() => setSubView("payslips")}
-                className={`px-3.5 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer ${
+                className={`h-8 px-3.5 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition cursor-pointer ${
                   subView === "payslips"
                     ? "bg-slate-900 text-white"
                     : "bg-slate-100 text-slate-600 hover:bg-slate-200"
                 }`}
               >
-                <FileText className="w-3.5 h-3.5" />
+                <FileText className="w-3.5 h-3.5 shrink-0" />
                 <span>Employee Payslips ({filteredRows.length})</span>
               </button>
               <button
                 type="button"
                 data-ro-keep="true"
                 onClick={() => setSubView("batches")}
-                className={`px-3.5 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer ${
+                className={`h-8 px-3.5 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition cursor-pointer ${
                   subView === "batches"
                     ? "bg-slate-900 text-white"
                     : "bg-slate-100 text-slate-600 hover:bg-slate-200"
                 }`}
               >
-                <Layers className="w-3.5 h-3.5" />
+                <Layers className="w-3.5 h-3.5 shrink-0" />
                 <span>Payslip Batches</span>
               </button>
             </div>
 
             {subView === "payslips" && (
               <div className="flex flex-wrap items-center gap-2 text-xs">
-                <span className="px-2.5 py-1.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-700 font-semibold">
+                <span className="h-9 px-2.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-700 font-semibold inline-flex items-center whitespace-nowrap">
                   Paid Slips Only
                 </span>
                 <select
                   data-ro-keep="true"
                   value={deptFilter}
                   onChange={(e) => setDeptFilter(e.target.value)}
-                  className="px-3 py-1.5 rounded-xl border border-slate-200 bg-white font-semibold text-slate-700"
+                  className="h-9 py-0 px-3 min-w-0 max-w-full rounded-xl border border-slate-200 bg-white font-semibold text-slate-700 whitespace-nowrap"
                 >
                   <option value="ALL">All Departments</option>
                   {departments.map((d) => (
@@ -736,7 +891,7 @@ function SalarySlipsContent() {
                     data-ro-keep="true"
                     value={orgFilter}
                     onChange={(e) => setOrgFilter(e.target.value)}
-                    className="px-3 py-1.5 rounded-xl border border-slate-200 bg-white font-semibold text-slate-700"
+                    className="h-9 py-0 px-3 min-w-0 max-w-full rounded-xl border border-slate-200 bg-white font-semibold text-slate-700 whitespace-nowrap"
                   >
                     <option value="ALL">All Organizations</option>
                     {effectiveOrgs.map((org) => {
@@ -797,21 +952,21 @@ function SalarySlipsContent() {
           subView === "payslips" &&
           !isEmployeeSelfOnly && (
             <div className="bg-white rounded-2xl border border-slate-200/80 p-4 space-y-3">
-              <div className="flex items-center justify-between">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="text-xs font-semibold uppercase tracking-wider text-slate-600 flex items-center gap-1.5">
-                  <Users className="w-4 h-4 text-indigo-600" />
+                  <Users className="w-4 h-4 text-indigo-600 shrink-0" />
                   <span>
                     Select Employee(s) for Payslip ({visibleSlips.length} shown)
                   </span>
                 </div>
-                <div className="flex items-center gap-3 text-xs font-semibold">
+                <div className="flex flex-wrap items-center gap-3 text-xs font-semibold">
                   <button
                     type="button"
                     data-ro-keep="true"
                     onClick={() =>
                       setSelectedIds(filteredRows.map((r) => r.employee.id))
                     }
-                    className="text-indigo-600 hover:underline cursor-pointer"
+                    className="text-indigo-600 hover:underline cursor-pointer whitespace-nowrap"
                   >
                     Select All Filtered (Bulk Payslips)
                   </button>
@@ -819,7 +974,7 @@ function SalarySlipsContent() {
                     type="button"
                     data-ro-keep="true"
                     onClick={() => setSelectedIds([])}
-                    className="text-slate-500 hover:underline cursor-pointer"
+                    className="text-slate-500 hover:underline cursor-pointer whitespace-nowrap"
                   >
                     Clear
                   </button>
@@ -850,6 +1005,26 @@ function SalarySlipsContent() {
                           <Square className="w-3.5 h-3.5 text-slate-300" />
                         )}
                         <span>{r.employee.name}</span>
+                        {r.monthRevision &&
+                          r.monthRevision.deltaAmount !== 0 && (
+                            <span
+                              className={`text-[10px] font-bold px-1.5 py-0.5 rounded-md border ${
+                                r.monthRevision.deltaAmount > 0
+                                  ? "text-emerald-700 bg-emerald-50 border-emerald-200/80"
+                                  : "text-rose-700 bg-rose-50 border-rose-200/80"
+                              }`}
+                            >
+                              {r.monthRevision.deltaAmount > 0 ? "+" : "-"}₹
+                              {Math.abs(
+                                r.monthRevision.deltaAmount
+                              ).toLocaleString("en-IN", {
+                                maximumFractionDigits: 2,
+                              })}{" "}
+                              {r.monthRevision.deltaAmount > 0
+                                ? "Incr."
+                                : "Decr."}
+                            </span>
+                          )}
                         {r.payroll.paidDate && (
                           <span className="text-[10px] font-medium text-emerald-700 bg-emerald-50 px-1.5 py-0.5 rounded-md border border-emerald-200/70">
                             Paid {r.payroll.paidDate}
@@ -918,8 +1093,8 @@ function SalarySlipsContent() {
               </div>
               <div className="flex flex-wrap items-center gap-2">
                 {effectiveOrgs.length > 0 && (
-                  <div className="flex items-center gap-1.5">
-                    <span className="text-xs font-semibold text-slate-500">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="text-xs font-semibold text-slate-500 whitespace-nowrap">
                       Organization Profile:
                     </span>
                     <select
@@ -927,7 +1102,7 @@ function SalarySlipsContent() {
                       onChange={(e) =>
                         void handleSelectConfigOrg(e.target.value)
                       }
-                      className="px-3 py-1.5 rounded-xl border border-indigo-200 bg-indigo-50/50 text-xs font-bold text-indigo-950"
+                      className="h-9 px-3 rounded-xl border border-indigo-200 bg-indigo-50/50 text-xs font-bold text-indigo-950 whitespace-nowrap"
                     >
                       {effectiveOrgs.map((org) => {
                         const orgId = org.id || "default";
@@ -946,17 +1121,17 @@ function SalarySlipsContent() {
                     <button
                       type="button"
                       onClick={() => setPayslipConfig(DEFAULT_PAYSLIP_CONFIG)}
-                      className="px-3 py-2 rounded-xl border border-slate-200 hover:bg-slate-50 text-xs font-semibold text-slate-600 flex items-center gap-1.5 cursor-pointer"
+                      className="h-9 px-3.5 rounded-xl border border-slate-200 hover:bg-slate-50 text-xs font-semibold text-slate-600 inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
                     >
-                      <RotateCcw className="w-3.5 h-3.5" />
+                      <RotateCcw className="w-3.5 h-3.5 shrink-0" />
                       <span>Reset Defaults</span>
                     </button>
                     <button
                       type="submit"
                       disabled={savingBrand}
-                      className="px-5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs sm:text-sm font-semibold flex items-center gap-2 cursor-pointer shadow-xs"
+                      className="h-9 px-4 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs sm:text-sm font-semibold inline-flex items-center gap-2 whitespace-nowrap shrink-0 cursor-pointer shadow-xs"
                     >
-                      <Save className="w-4 h-4" />
+                      <Save className="w-4 h-4 shrink-0" />
                       <span>
                         {savingBrand ? "Saving..." : "Save Payslip Customization"}
                       </span>
@@ -973,12 +1148,54 @@ function SalarySlipsContent() {
               </div>
             )}
 
+            {/* Sticky Top -> Bottom Page Flow Jump Bar */}
+            <div className="sticky top-2 z-20 flex flex-wrap items-center gap-1.5 px-3 py-2 rounded-xl bg-white/95 backdrop-blur-xs border border-slate-200/90 shadow-xs">
+              <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400 mr-1 whitespace-nowrap">
+                Page Flow:
+              </span>
+              {[
+                { id: "ps-sec-header", label: "1. Header & Logo" },
+                { id: "ps-sec-title-ref", label: "2. Title & Ref No." },
+                { id: "ps-sec-body", label: "3. Body, Layout & Watermark" },
+                { id: "ps-sec-fields", label: "4. Fields & Footer" },
+              ].map((sec) => (
+                <button
+                  key={sec.id}
+                  type="button"
+                  data-ro-keep="true"
+                  onClick={() =>
+                    document
+                      .getElementById(sec.id)
+                      ?.scrollIntoView({ behavior: "smooth", block: "start" })
+                  }
+                  className="h-7 px-2.5 rounded-lg border border-slate-200 bg-slate-50 hover:bg-indigo-50 hover:border-indigo-200 hover:text-indigo-700 text-[11px] font-semibold text-slate-700 inline-flex items-center whitespace-nowrap shrink-0 transition cursor-pointer"
+                >
+                  {sec.label}
+                </button>
+              ))}
+            </div>
+
             <fieldset
               disabled={isReadOnly}
               className="space-y-6 disabled:opacity-75"
             >
-            {/* 1. Payslip Logo Source (Same as Organization vs Different Payslip Logo) & Placement */}
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 p-4 rounded-2xl bg-slate-50 border border-slate-200/80">
+            {/* CARD 1: 1. Header: Logo, Company Name & Tagline */}
+            <div
+              id="ps-sec-header"
+              className="scroll-mt-20 rounded-2xl border border-slate-200/80 bg-slate-50/40 p-4 sm:p-5 space-y-5"
+            >
+              <div className="flex items-center justify-between gap-2 border-b border-slate-200/70 pb-3">
+                <div className="text-xs font-bold uppercase tracking-wider text-slate-800 flex items-center gap-2">
+                  <Building2 className="w-4 h-4 text-indigo-600 shrink-0" />
+                  <span>1. Header: Logo, Company Name &amp; Tagline</span>
+                </div>
+                <span className="text-[11px] font-medium text-slate-500">
+                  Top of Payslip
+                </span>
+              </div>
+
+            {/* Payslip Logo Source & Placement */}
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 p-4 rounded-2xl bg-white border border-slate-200/80">
               <div className="lg:col-span-6 flex items-center gap-4">
                 <div className="w-20 h-20 rounded-2xl bg-white border border-slate-200 p-2 flex items-center justify-center shrink-0 overflow-hidden shadow-2xs">
                   {(payslipConfig.logoSource === "CUSTOM"
@@ -1002,7 +1219,7 @@ function SalarySlipsContent() {
                     <div className="text-xs font-bold uppercase tracking-wider text-slate-700">
                       Logo on Salary Slip
                     </div>
-                    <div className="inline-flex rounded-xl bg-white border border-slate-200 p-0.5 text-[11px] font-bold">
+                    <div className="inline-flex items-center rounded-xl bg-slate-50 border border-slate-200 p-0.5 text-[11px] font-bold">
                       {(
                         [
                           { id: "ORGANIZATION", label: "Same as Org Logo" },
@@ -1018,7 +1235,7 @@ function SalarySlipsContent() {
                               logoSource: src.id,
                             }))
                           }
-                          className={`px-2.5 py-1 rounded-lg transition cursor-pointer ${
+                          className={`h-7 px-2.5 rounded-lg inline-flex items-center whitespace-nowrap transition cursor-pointer ${
                             (payslipConfig.logoSource || "ORGANIZATION") ===
                             src.id
                               ? "bg-indigo-600 text-white"
@@ -1039,8 +1256,8 @@ function SalarySlipsContent() {
                       </p>
                       {!isReadOnly && (
                         <div className="flex flex-wrap gap-2">
-                          <label className="px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer">
-                            <ImagePlus className="w-3.5 h-3.5" />
+                          <label className="h-8 px-3 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer">
+                            <ImagePlus className="w-3.5 h-3.5 shrink-0" />
                             <span>
                               {payslipConfig.customLogoUrl
                                 ? "Change Payslip Logo"
@@ -1062,7 +1279,7 @@ function SalarySlipsContent() {
                                   customLogoUrl: null,
                                 }))
                               }
-                              className="px-2.5 py-1.5 rounded-xl border border-rose-200 text-rose-600 hover:bg-rose-50 text-xs font-semibold cursor-pointer"
+                              className="h-8 px-2.5 rounded-xl border border-rose-200 text-rose-600 hover:bg-rose-50 text-xs font-semibold inline-flex items-center whitespace-nowrap cursor-pointer"
                             >
                               Remove Custom Logo
                             </button>
@@ -1079,8 +1296,8 @@ function SalarySlipsContent() {
                       </p>
                       {!isReadOnly && (
                         <div className="flex flex-wrap gap-2">
-                          <label className="px-3 py-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-100 text-slate-700 text-xs font-semibold flex items-center gap-1.5 cursor-pointer">
-                            <ImagePlus className="w-3.5 h-3.5 text-indigo-600" />
+                          <label className="h-8 px-3 rounded-xl border border-slate-200 bg-white hover:bg-slate-100 text-slate-700 text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer">
+                            <ImagePlus className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
                             <span>
                               {companyLogo
                                 ? "Update Org Logo"
@@ -1122,7 +1339,7 @@ function SalarySlipsContent() {
                           logoPosition: pos.id,
                         }))
                       }
-                      className={`py-2 px-2 rounded-xl border text-xs font-bold transition cursor-pointer ${
+                      className={`h-9 px-2 rounded-xl border text-xs font-bold inline-flex items-center justify-center whitespace-nowrap transition cursor-pointer ${
                         payslipConfig.logoPosition === pos.id
                           ? "border-indigo-600 bg-indigo-600 text-white"
                           : "border-slate-200 bg-white text-slate-700 hover:bg-slate-100"
@@ -1155,7 +1372,7 @@ function SalarySlipsContent() {
                           logoSize: sz.id,
                         }))
                       }
-                      className={`py-2 px-2 rounded-xl border text-xs font-bold transition cursor-pointer ${
+                      className={`h-9 px-2 rounded-xl border text-xs font-bold inline-flex items-center justify-center whitespace-nowrap transition cursor-pointer ${
                         payslipConfig.logoSize === sz.id
                           ? "border-slate-900 bg-slate-900 text-white"
                           : "border-slate-200 bg-white text-slate-700 hover:bg-slate-100"
@@ -1168,7 +1385,7 @@ function SalarySlipsContent() {
               </div>
             </div>
 
-            {/* 2. Organization Header Text & Tagline Details */}
+            {/* Organization Header Text & Tagline Details */}
             <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
               <div>
                 <label className="block text-xs font-semibold uppercase text-slate-600 mb-1">
@@ -1179,7 +1396,7 @@ function SalarySlipsContent() {
                   required
                   value={companyName}
                   onChange={(e) => setCompanyName(e.target.value)}
-                  className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm font-semibold"
+                  className="w-full h-9 px-3 rounded-xl border border-slate-200 bg-white text-sm font-semibold"
                 />
               </div>
               <div className="md:col-span-2">
@@ -1187,7 +1404,7 @@ function SalarySlipsContent() {
                   <label className="block text-xs font-semibold uppercase text-slate-600">
                     Tagline on Payslip
                   </label>
-                  <div className="inline-flex rounded-lg border border-slate-200 bg-slate-50 p-0.5 text-[10px] font-bold">
+                  <div className="inline-flex items-center rounded-lg border border-slate-200 bg-white p-0.5 text-[10px] font-bold">
                     {(
                       [
                         { id: "ORGANIZATION", label: "Same as Org Tagline" },
@@ -1203,11 +1420,11 @@ function SalarySlipsContent() {
                             taglineSource: tSrc.id,
                           }))
                         }
-                        className={`px-2 py-0.5 rounded-md transition cursor-pointer ${
+                        className={`h-6 px-2 rounded-md inline-flex items-center whitespace-nowrap transition cursor-pointer ${
                           (payslipConfig.taglineSource || "ORGANIZATION") ===
                           tSrc.id
                             ? "bg-indigo-600 text-white"
-                            : "text-slate-600 hover:bg-white"
+                            : "text-slate-600 hover:bg-slate-100"
                         }`}
                       >
                         {tSrc.label}
@@ -1226,7 +1443,7 @@ function SalarySlipsContent() {
                       }))
                     }
                     placeholder="Enter custom tagline shown only on Salary Slips..."
-                    className="w-full px-3 py-2 rounded-xl border border-indigo-200 text-sm"
+                    className="w-full h-9 px-3 rounded-xl border border-indigo-200 bg-white text-sm"
                   />
                 ) : (
                   <input
@@ -1234,7 +1451,7 @@ function SalarySlipsContent() {
                     value={companyTagline}
                     onChange={(e) => setCompanyTagline(e.target.value)}
                     placeholder="e.g. Empowering People, Inventory & Operations (synced with Organization Details)"
-                    className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm"
+                    className="w-full h-9 px-3 rounded-xl border border-slate-200 bg-white text-sm"
                   />
                 )}
               </div>
@@ -1246,7 +1463,7 @@ function SalarySlipsContent() {
                   type="text"
                   value={companyAddress}
                   onChange={(e) => setCompanyAddress(e.target.value)}
-                  className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm"
+                  className="w-full h-9 px-3 rounded-xl border border-slate-200 bg-white text-sm"
                 />
               </div>
               <div>
@@ -1258,7 +1475,7 @@ function SalarySlipsContent() {
                   value={payslipConfig.titleConfig?.prefixText ?? payslipConfig.payslipTitle}
                   onChange={(e) => updateTitleConfig({ prefixText: e.target.value })}
                   placeholder="Salary Slip (or leave blank for Month & Year only)"
-                  className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm"
+                  className="w-full h-9 px-3 rounded-xl border border-slate-200 bg-white text-sm"
                 />
               </div>
               <div>
@@ -1270,7 +1487,7 @@ function SalarySlipsContent() {
                   value={companyTaxId}
                   onChange={(e) => setCompanyTaxId(e.target.value)}
                   placeholder="GSTIN / TAN"
-                  className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm"
+                  className="w-full h-9 px-3 rounded-xl border border-slate-200 bg-white text-sm"
                 />
               </div>
               <div>
@@ -1286,12 +1503,12 @@ function SalarySlipsContent() {
                       currencySymbol: e.target.value || "₹",
                     }))
                   }
-                  className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm font-bold"
+                  className="w-full h-9 px-3 rounded-xl border border-slate-200 bg-white text-sm font-bold"
                 />
               </div>
             </div>
 
-            {/* 2B. Font Color & Multi-Color Styling for Company Name & Tagline */}
+            {/* Font Color & Multi-Color Styling for Company Name & Tagline */}
             <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
               <BrandTextColorEditor
                 label="Company Name Font Color"
@@ -1322,8 +1539,24 @@ function SalarySlipsContent() {
                 }
               />
             </div>
+            </div>
 
-            {/* 2C. Salary Slip Title / Period Text, Space, Layout & Position Customizer */}
+            {/* CARD 2: 2. Header Metadata: Slip Title & Reference Number */}
+            <div
+              id="ps-sec-title-ref"
+              className="scroll-mt-20 rounded-2xl border border-slate-200/80 bg-slate-50/40 p-4 sm:p-5 space-y-5"
+            >
+              <div className="flex items-center justify-between gap-2 border-b border-slate-200/70 pb-3">
+                <div className="text-xs font-bold uppercase tracking-wider text-slate-800 flex items-center gap-2">
+                  <Type className="w-4 h-4 text-indigo-600 shrink-0" />
+                  <span>2. Header Metadata: Slip Title &amp; Reference Number</span>
+                </div>
+                <span className="text-[11px] font-medium text-slate-500">
+                  Period Heading &amp; Ref Formula
+                </span>
+              </div>
+
+            {/* Salary Slip Title / Period Text, Space, Layout & Position Customizer */}
             {(() => {
               const tc = payslipConfig.titleConfig || DEFAULT_PAYSLIP_TITLE_CONFIG;
               const liveTitleOut = formatPayslipTitleText(payslipConfig, month);
@@ -1331,13 +1564,13 @@ function SalarySlipsContent() {
                 <div className="p-4 sm:p-5 rounded-2xl border border-indigo-200/90 bg-indigo-50/35 space-y-4">
                   <div className="flex flex-wrap items-center justify-between gap-2 border-b border-indigo-100 pb-3">
                     <div className="flex items-center gap-2">
-                      <Type className="w-4 h-4 text-indigo-600" />
+                      <Type className="w-4 h-4 text-indigo-600 shrink-0" />
                       <span className="text-xs font-bold uppercase tracking-wider text-indigo-950">
                         Payslip Period Heading (&ldquo;Salary Slip — November 2026&rdquo;) Text, Space &amp; Position
                       </span>
                       <InfoTooltip content="Customize how the payslip period heading reads (prefix + separator + month/year, or Month & Year Only, or custom tokens), plus its position on the slip, letter/word spacing, box padding, margins and colors." />
                     </div>
-                    <span className="px-3 py-1 rounded-lg bg-white border border-indigo-200 text-xs font-bold text-indigo-800 shadow-2xs">
+                    <span className="h-7 px-3 rounded-lg bg-white border border-indigo-200 text-xs font-bold text-indigo-800 inline-flex items-center whitespace-nowrap shadow-2xs">
                       Live Output:{" "}
                       {tc.displayMode === "HIDDEN"
                         ? "(Hidden)"
@@ -1357,18 +1590,17 @@ function SalarySlipsContent() {
                             displayMode: e.target.value as PayslipTitleDisplayMode,
                           })
                         }
-                        className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-semibold bg-white"
+                        className="w-full h-9 px-3 rounded-xl border border-slate-200 text-xs font-semibold bg-white whitespace-nowrap"
                       >
-                        <option value="PREFIX_AND_MONTH">
-                          Prefix + Month &amp; Year (e.g. Salary Slip — Nov 2026)
-                        </option>
-                        <option value="MONTH_YEAR_ONLY">
-                          Month &amp; Year Only (e.g. November 2026)
-                        </option>
-                        <option value="PREFIX_ONLY">Prefix / Custom Text Only</option>
+                        <option value="PREFIX_AND_MONTH">Prefix + Month &amp; Year</option>
+                        <option value="MONTH_YEAR_ONLY">Month &amp; Year Only</option>
+                        <option value="PREFIX_ONLY">Prefix / Custom Text</option>
                         <option value="CUSTOM_PATTERN">Custom Token Pattern</option>
                         <option value="HIDDEN">Hide Heading</option>
                       </select>
+                      <p className="text-[11px] text-slate-500 mt-1">
+                        e.g. Salary Slip — Nov 2026 or November 2026
+                      </p>
                     </div>
 
                     <div>
@@ -1382,7 +1614,7 @@ function SalarySlipsContent() {
                             monthFormat: e.target.value as PayslipMonthFormat,
                           })
                         }
-                        className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-semibold bg-white"
+                        className="w-full h-9 px-3 rounded-xl border border-slate-200 text-xs font-semibold bg-white whitespace-nowrap"
                       >
                         <option value="LONG_YYYY">November 2026</option>
                         <option value="SHORT_YYYY">Nov 2026</option>
@@ -1391,8 +1623,11 @@ function SalarySlipsContent() {
                         <option value="MM_YYYY_SLASH">11/2026</option>
                         <option value="MM_YY_SLASH">11/26</option>
                         <option value="MM_YYYY_DASH">11-2026</option>
-                        <option value="MONTH_ONLY">November (Month Only)</option>
+                        <option value="MONTH_ONLY">November (Only)</option>
                       </select>
+                      <p className="text-[11px] text-slate-500 mt-1">
+                        Display style for pay period month &amp; year
+                      </p>
                     </div>
 
                     <div>
@@ -1406,13 +1641,16 @@ function SalarySlipsContent() {
                             position: e.target.value as PayslipTitlePosition,
                           })
                         }
-                        className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-semibold bg-white"
+                        className="w-full h-9 px-3 rounded-xl border border-slate-200 text-xs font-semibold bg-white whitespace-nowrap"
                       >
-                        <option value="HEADER_DEFAULT">Inside Organization Header</option>
-                        <option value="ABOVE_HEADER">Top of Page (Above Header)</option>
-                        <option value="BELOW_HEADER">Sub-Header Strip (Below Header)</option>
-                        <option value="ABOVE_EARNINGS">Above Earnings &amp; Deductions</option>
+                        <option value="HEADER_DEFAULT">Inside Org Header</option>
+                        <option value="ABOVE_HEADER">Top of Page</option>
+                        <option value="BELOW_HEADER">Sub-Header Strip</option>
+                        <option value="ABOVE_EARNINGS">Above Earnings Table</option>
                       </select>
+                      <p className="text-[11px] text-slate-500 mt-1">
+                        Where the period heading renders on the slip
+                      </p>
                     </div>
 
                     <div>
@@ -1426,14 +1664,17 @@ function SalarySlipsContent() {
                             visualStyle: e.target.value as PayslipTitleVisualStyle,
                           })
                         }
-                        className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-semibold bg-white"
+                        className="w-full h-9 px-3 rounded-xl border border-slate-200 text-xs font-semibold bg-white whitespace-nowrap"
                       >
                         <option value="BADGE">Solid Theme Badge</option>
-                        <option value="OUTLINE_BADGE">Outlined Pill / Box</option>
-                        <option value="FULL_BAR">Full-Width Banner Bar</option>
-                        <option value="UNDERLINED">Underlined Accent Text</option>
-                        <option value="PLAIN_TEXT">Clean Plain Text</option>
+                        <option value="OUTLINE_BADGE">Outlined Pill</option>
+                        <option value="FULL_BAR">Full-Width Banner</option>
+                        <option value="UNDERLINED">Underlined Accent</option>
+                        <option value="PLAIN_TEXT">Plain Text</option>
                       </select>
+                      <p className="text-[11px] text-slate-500 mt-1">
+                        Badge, banner, underline, or plain heading look
+                      </p>
                     </div>
                   </div>
 
@@ -1451,7 +1692,7 @@ function SalarySlipsContent() {
                               updateTitleConfig({ prefixText: e.target.value })
                             }
                             placeholder="e.g. Salary Slip / Pay Advice"
-                            className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs bg-white"
+                            className="w-full h-9 px-3 rounded-xl border border-slate-200 text-xs bg-white"
                           />
                           <div className="flex flex-wrap gap-1 mt-1.5">
                             {["Salary Slip", "Payslip", "Pay Advice", "Salary Statement"].map(
@@ -1460,7 +1701,7 @@ function SalarySlipsContent() {
                                   key={preset}
                                   type="button"
                                   onClick={() => updateTitleConfig({ prefixText: preset })}
-                                  className="px-2 py-0.5 rounded-md bg-white border border-slate-200 hover:border-indigo-300 text-[10px] font-semibold text-slate-600 cursor-pointer"
+                                  className="px-2 py-0.5 rounded-md bg-white border border-slate-200 hover:border-indigo-300 text-[10px] font-semibold text-slate-600 whitespace-nowrap cursor-pointer"
                                 >
                                   {preset}
                                 </button>
@@ -1480,7 +1721,7 @@ function SalarySlipsContent() {
                               updateTitleConfig({ separator: e.target.value })
                             }
                             placeholder=" — "
-                            className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs bg-white font-mono"
+                            className="w-full h-9 px-3 rounded-xl border border-slate-200 text-xs bg-white font-mono"
                           />
                           <div className="flex flex-wrap gap-1 mt-1.5">
                             {[
@@ -1496,7 +1737,7 @@ function SalarySlipsContent() {
                                 key={s.label}
                                 type="button"
                                 onClick={() => updateTitleConfig({ separator: s.val })}
-                                className={`px-2 py-0.5 rounded-md border text-[10px] font-semibold cursor-pointer ${
+                                className={`px-2 py-0.5 rounded-md border text-[10px] font-semibold whitespace-nowrap cursor-pointer ${
                                   tc.separator === s.val
                                     ? "bg-indigo-600 text-white border-indigo-600"
                                     : "bg-white border-slate-200 text-slate-600 hover:border-indigo-300"
@@ -1519,7 +1760,7 @@ function SalarySlipsContent() {
                               updateTitleConfig({ suffixText: e.target.value })
                             }
                             placeholder="e.g. (Confidential) or leave blank"
-                            className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs bg-white"
+                            className="w-full h-9 px-3 rounded-xl border border-slate-200 text-xs bg-white"
                           />
                         </div>
                       </div>
@@ -1536,7 +1777,7 @@ function SalarySlipsContent() {
                               updateTitleConfig({ customPattern: e.target.value })
                             }
                             placeholder="{prefix} — {month_full} {yyyy}"
-                            className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-mono"
+                            className="w-full h-9 px-3 rounded-xl border border-slate-200 text-xs font-mono"
                           />
                           <div className="flex flex-wrap gap-1.5">
                             {[
@@ -1567,9 +1808,9 @@ function SalarySlipsContent() {
                         </div>
                       )}
 
-                      <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-3 pt-1">
+                      <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 pt-1">
                         <div>
-                          <label className="block text-[10px] font-semibold uppercase text-slate-500 mb-1">
+                          <label className="block text-[11px] font-semibold uppercase text-slate-500 mb-1">
                             Alignment
                           </label>
                           <select
@@ -1579,7 +1820,7 @@ function SalarySlipsContent() {
                                 align: e.target.value as PayslipBoxAlign,
                               })
                             }
-                            className="w-full px-2 py-1.5 rounded-lg border border-slate-200 text-xs bg-white font-semibold"
+                            className="w-full h-9 px-2.5 rounded-lg border border-slate-200 text-xs bg-white font-semibold whitespace-nowrap"
                           >
                             <option value="AUTO">Auto</option>
                             <option value="LEFT">Left</option>
@@ -1589,7 +1830,7 @@ function SalarySlipsContent() {
                         </div>
 
                         <div>
-                          <label className="block text-[10px] font-semibold uppercase text-slate-500 mb-1">
+                          <label className="block text-[11px] font-semibold uppercase text-slate-500 mb-1">
                             Text Case
                           </label>
                           <select
@@ -1599,7 +1840,7 @@ function SalarySlipsContent() {
                                 textCase: e.target.value as PayslipTextCase,
                               })
                             }
-                            className="w-full px-2 py-1.5 rounded-lg border border-slate-200 text-xs bg-white font-semibold"
+                            className="w-full h-9 px-2.5 rounded-lg border border-slate-200 text-xs bg-white font-semibold whitespace-nowrap"
                           >
                             <option value="UPPERCASE">UPPERCASE</option>
                             <option value="AS_TYPED">As Typed</option>
@@ -1608,7 +1849,7 @@ function SalarySlipsContent() {
                         </div>
 
                         <div>
-                          <label className="block text-[10px] font-semibold uppercase text-slate-500 mb-1">
+                          <label className="block text-[11px] font-semibold uppercase text-slate-500 mb-1">
                             Font Size ({tc.fontSizePx}px)
                           </label>
                           <input
@@ -1621,12 +1862,12 @@ function SalarySlipsContent() {
                                 fontSizePx: Number(e.target.value) || 12,
                               })
                             }
-                            className="w-full px-2 py-1.5 rounded-lg border border-slate-200 text-xs bg-white"
+                            className="w-full h-9 px-2.5 rounded-lg border border-slate-200 text-xs bg-white"
                           />
                         </div>
 
                         <div>
-                          <label className="block text-[10px] font-semibold uppercase text-slate-500 mb-1">
+                          <label className="block text-[11px] font-semibold uppercase text-slate-500 mb-1">
                             Letter Space (em)
                           </label>
                           <input
@@ -1640,12 +1881,12 @@ function SalarySlipsContent() {
                                 letterSpacingEm: Number(e.target.value) || 0,
                               })
                             }
-                            className="w-full px-2 py-1.5 rounded-lg border border-slate-200 text-xs bg-white"
+                            className="w-full h-9 px-2.5 rounded-lg border border-slate-200 text-xs bg-white"
                           />
                         </div>
 
                         <div>
-                          <label className="block text-[10px] font-semibold uppercase text-slate-500 mb-1">
+                          <label className="block text-[11px] font-semibold uppercase text-slate-500 mb-1">
                             Word Space ({tc.wordSpacingPx}px)
                           </label>
                           <input
@@ -1658,15 +1899,15 @@ function SalarySlipsContent() {
                                 wordSpacingPx: Number(e.target.value) || 0,
                               })
                             }
-                            className="w-full px-2 py-1.5 rounded-lg border border-slate-200 text-xs bg-white"
+                            className="w-full h-9 px-2.5 rounded-lg border border-slate-200 text-xs bg-white"
                           />
                         </div>
 
                         <div>
-                          <label className="block text-[10px] font-semibold uppercase text-slate-500 mb-1">
+                          <label className="block text-[11px] font-semibold uppercase text-slate-500 mb-1">
                             Pad X / Y (px)
                           </label>
-                          <div className="flex gap-1">
+                          <div className="flex gap-1.5">
                             <input
                               type="number"
                               min={0}
@@ -1678,7 +1919,7 @@ function SalarySlipsContent() {
                                 })
                               }
                               title="Horizontal inner padding (px)"
-                              className="w-1/2 px-1.5 py-1.5 rounded-lg border border-slate-200 text-xs bg-white"
+                              className="w-1/2 h-9 px-2 rounded-lg border border-slate-200 text-xs bg-white"
                             />
                             <input
                               type="number"
@@ -1691,16 +1932,16 @@ function SalarySlipsContent() {
                                 })
                               }
                               title="Vertical inner padding (px)"
-                              className="w-1/2 px-1.5 py-1.5 rounded-lg border border-slate-200 text-xs bg-white"
+                              className="w-1/2 h-9 px-2 rounded-lg border border-slate-200 text-xs bg-white"
                             />
                           </div>
                         </div>
 
                         <div>
-                          <label className="block text-[10px] font-semibold uppercase text-slate-500 mb-1">
+                          <label className="block text-[11px] font-semibold uppercase text-slate-500 mb-1">
                             Space Top / Btm (px)
                           </label>
-                          <div className="flex gap-1">
+                          <div className="flex gap-1.5">
                             <input
                               type="number"
                               min={0}
@@ -1712,7 +1953,7 @@ function SalarySlipsContent() {
                                 })
                               }
                               title="Top outer spacing (px)"
-                              className="w-1/2 px-1.5 py-1.5 rounded-lg border border-slate-200 text-xs bg-white"
+                              className="w-1/2 h-9 px-2 rounded-lg border border-slate-200 text-xs bg-white"
                             />
                             <input
                               type="number"
@@ -1725,60 +1966,65 @@ function SalarySlipsContent() {
                                 })
                               }
                               title="Bottom outer spacing (px)"
-                              className="w-1/2 px-1.5 py-1.5 rounded-lg border border-slate-200 text-xs bg-white"
+                              className="w-1/2 h-9 px-2 rounded-lg border border-slate-200 text-xs bg-white"
                             />
                           </div>
                         </div>
 
-                        <div className="flex flex-col justify-between">
-                          <label className="flex items-center gap-1.5 text-[11px] font-semibold text-slate-700 cursor-pointer pt-1">
-                            <input
-                              type="checkbox"
-                              checked={tc.bold}
-                              onChange={(e) =>
-                                updateTitleConfig({ bold: e.target.checked })
-                              }
-                              className="rounded border-slate-300"
-                            />
-                            <span>Bold Text</span>
+                        <div className="flex flex-col justify-between sm:col-span-2">
+                          <label className="block text-[11px] font-semibold uppercase text-slate-500 mb-1">
+                            Weight &amp; Custom Colors
                           </label>
-                          <div className="flex items-center gap-1.5 pt-1">
-                            <input
-                              type="color"
-                              value={tc.customTextColor || "#ffffff"}
-                              onChange={(e) =>
-                                updateTitleConfig({
-                                  customTextColor: e.target.value,
-                                })
-                              }
-                              title="Custom Text Color"
-                              className="w-6 h-6 rounded border border-slate-200 cursor-pointer bg-white"
-                            />
-                            <input
-                              type="color"
-                              value={tc.customBgColor || "#0f172a"}
-                              onChange={(e) =>
-                                updateTitleConfig({
-                                  customBgColor: e.target.value,
-                                })
-                              }
-                              title="Custom Background Color"
-                              className="w-6 h-6 rounded border border-slate-200 cursor-pointer bg-white"
-                            />
-                            {(tc.customTextColor || tc.customBgColor) && (
-                              <button
-                                type="button"
-                                onClick={() =>
+                          <div className="flex flex-wrap items-center gap-3 h-9">
+                            <label className="flex items-center gap-1.5 text-xs font-semibold text-slate-700 cursor-pointer whitespace-nowrap">
+                              <input
+                                type="checkbox"
+                                checked={tc.bold}
+                                onChange={(e) =>
+                                  updateTitleConfig({ bold: e.target.checked })
+                                }
+                                className="rounded border-slate-300"
+                              />
+                              <span>Bold Text</span>
+                            </label>
+                            <div className="flex items-center gap-2">
+                              <input
+                                type="color"
+                                value={tc.customTextColor || "#ffffff"}
+                                onChange={(e) =>
                                   updateTitleConfig({
-                                    customTextColor: "",
-                                    customBgColor: "",
+                                    customTextColor: e.target.value,
                                   })
                                 }
-                                className="text-[10px] font-semibold text-indigo-600 hover:underline cursor-pointer"
-                              >
-                                Auto
-                              </button>
-                            )}
+                                title="Custom Text Color"
+                                className="w-7 h-7 rounded border border-slate-200 cursor-pointer bg-white"
+                              />
+                              <input
+                                type="color"
+                                value={tc.customBgColor || "#0f172a"}
+                                onChange={(e) =>
+                                  updateTitleConfig({
+                                    customBgColor: e.target.value,
+                                  })
+                                }
+                                title="Custom Background Color"
+                                className="w-7 h-7 rounded border border-slate-200 cursor-pointer bg-white"
+                              />
+                              {(tc.customTextColor || tc.customBgColor) && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    updateTitleConfig({
+                                      customTextColor: "",
+                                      customBgColor: "",
+                                    })
+                                  }
+                                  className="text-xs font-semibold text-indigo-600 hover:underline whitespace-nowrap cursor-pointer"
+                                >
+                                  Reset Auto
+                                </button>
+                              )}
+                            </div>
                           </div>
                         </div>
                       </div>
@@ -1788,7 +2034,7 @@ function SalarySlipsContent() {
               );
             })()}
 
-            {/* 2D. Salary Slip Reference Number Customizer (e.g. Emp 49 + May 2026 = 490526) */}
+            {/* Salary Slip Reference Number Customizer (e.g. Emp 49 + May 2026 = 490526) */}
             {(() => {
               const rc = payslipConfig.refConfig || DEFAULT_PAYSLIP_REF_CONFIG;
               const sample49May = formatPayslipRefNumber(
@@ -1806,14 +2052,14 @@ function SalarySlipsContent() {
                 <div className="p-4 sm:p-5 rounded-2xl border border-emerald-200/90 bg-emerald-50/35 space-y-4">
                   <div className="flex flex-wrap items-center justify-between gap-2 border-b border-emerald-100 pb-3">
                     <div className="flex items-center gap-2">
-                      <Hash className="w-4 h-4 text-emerald-700" />
+                      <Hash className="w-4 h-4 text-emerald-700 shrink-0" />
                       <span className="text-xs font-bold uppercase tracking-wider text-emerald-950">
                         Salary Slip Reference Number Generator (Emp Code + MM + YY)
                       </span>
                       <InfoTooltip content="Automatically builds a unique Reference Number by combining Employee Code + Month Paid (MM) + Year Paid (YY). For example, Emp Code 49 paid for May 2026 produces 490526. Customize formula, employee code extraction, position, label, spacing and style." />
                     </div>
                     <div className="flex flex-wrap items-center gap-2">
-                      <label className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white border border-emerald-200 text-xs font-semibold text-slate-700 cursor-pointer">
+                      <label className="h-7 inline-flex items-center gap-1.5 px-2.5 rounded-lg bg-white border border-emerald-200 text-xs font-semibold text-slate-700 whitespace-nowrap cursor-pointer">
                         <input
                           type="checkbox"
                           checked={rc.enabled}
@@ -1824,10 +2070,10 @@ function SalarySlipsContent() {
                         />
                         <span>Show Reference No.</span>
                       </label>
-                      <span className="px-2.5 py-1 rounded-lg bg-white border border-emerald-200 text-[11px] font-mono font-bold text-emerald-800">
+                      <span className="h-7 px-2.5 rounded-lg bg-white border border-emerald-200 text-[11px] font-mono font-bold text-emerald-800 inline-flex items-center whitespace-nowrap">
                         Emp 49 (May 2026) → {sample49May}
                       </span>
-                      <span className="px-2.5 py-1 rounded-lg bg-emerald-700 text-white text-[11px] font-mono font-bold">
+                      <span className="h-7 px-2.5 rounded-lg bg-emerald-700 text-white text-[11px] font-mono font-bold inline-flex items-center whitespace-nowrap">
                         Preview ({previewSample.employee.empCode}) →{" "}
                         {rc.label ? `${rc.label}${rc.labelSeparator ?? " "}` : ""}
                         {previewEmpRef}
@@ -1849,24 +2095,17 @@ function SalarySlipsContent() {
                                 formulaPreset: e.target.value as PayslipRefFormulaPreset,
                               })
                             }
-                            className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-semibold bg-white"
+                            className="w-full h-9 px-3 rounded-xl border border-slate-200 text-xs font-semibold bg-white whitespace-nowrap"
                           >
-                            <option value="EMPCODE_MM_YY">
-                              EmpCode + MM + YY (e.g. 490526)
-                            </option>
-                            <option value="EMPCODE_DASH_MMYY">
-                              EmpCode - MMYY (e.g. 49-0526)
-                            </option>
-                            <option value="PREFIX_EMPCODE_MMYY">
-                              Prefix + EmpCode + MMYY (e.g. SS/490526)
-                            </option>
-                            <option value="EMPCODE_YYYY_MM">
-                              EmpCode + YYYY + MM (e.g. 49202605)
-                            </option>
-                            <option value="CUSTOM_PATTERN">
-                              Custom Token Pattern
-                            </option>
+                            <option value="EMPCODE_MM_YY">EmpCode + MMYY (490526)</option>
+                            <option value="EMPCODE_DASH_MMYY">EmpCode - MMYY (49-0526)</option>
+                            <option value="PREFIX_EMPCODE_MMYY">Prefix + EmpCode + MMYY</option>
+                            <option value="EMPCODE_YYYY_MM">EmpCode + YYYYMM (49202605)</option>
+                            <option value="CUSTOM_PATTERN">Custom Token Pattern</option>
                           </select>
+                          <p className="text-[11px] text-slate-500 mt-1">
+                            Pattern joining employee code &amp; period
+                          </p>
                         </div>
 
                         <div>
@@ -1881,16 +2120,15 @@ function SalarySlipsContent() {
                                 empCodeMode: e.target.value as PayslipRefEmpCodeMode,
                               })
                             }
-                            className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-semibold bg-white"
+                            className="w-full h-9 px-3 rounded-xl border border-slate-200 text-xs font-semibold bg-white whitespace-nowrap"
                           >
-                            <option value="EXACT">Exact Emp Code (49 → 49 / EMP001 → EMP001)</option>
-                            <option value="NUMERIC_NO_ZERO">
-                              Numeric Only — Strip Prefix &amp; 0s (EMP049 → 49)
-                            </option>
-                            <option value="DIGITS_KEEP_ZERO">
-                              Digits Only — Keep Leading 0s (EMP049 → 049)
-                            </option>
+                            <option value="EXACT">Exact Code (EMP001)</option>
+                            <option value="NUMERIC_NO_ZERO">Numeric, No 0s (49)</option>
+                            <option value="DIGITS_KEEP_ZERO">Digits, Keep 0s (049)</option>
                           </select>
+                          <p className="text-[11px] text-slate-500 mt-1">
+                            Prefix &amp; zero-padding rule for EMP codes
+                          </p>
                         </div>
 
                         <div>
@@ -1905,18 +2143,15 @@ function SalarySlipsContent() {
                                 monthSource: e.target.value as PayslipRefMonthSource,
                               })
                             }
-                            className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-semibold bg-white"
+                            className="w-full h-9 px-3 rounded-xl border border-slate-200 text-xs font-semibold bg-white whitespace-nowrap"
                           >
-                            <option value="SALARY_MONTH">
-                              Salary Slip Month (May = 0526)
-                            </option>
-                            <option value="NEXT_MONTH_PAYOUT">
-                              Following Payout Month +1 (May paid Jun = 0626)
-                            </option>
-                            <option value="ACTUAL_PAID_DATE">
-                              Actual Payment Date (Uses Employee Paid Date)
-                            </option>
+                            <option value="SALARY_MONTH">Salary Slip Month (0526)</option>
+                            <option value="NEXT_MONTH_PAYOUT">Following Month +1 (0626)</option>
+                            <option value="ACTUAL_PAID_DATE">Actual Paid Date</option>
                           </select>
+                          <p className="text-[11px] text-slate-500 mt-1">
+                            Drives the MMYY digits in reference numbers
+                          </p>
                         </div>
 
                         <div>
@@ -1930,15 +2165,18 @@ function SalarySlipsContent() {
                                 position: e.target.value as PayslipRefPosition,
                               })
                             }
-                            className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-semibold bg-white"
+                            className="w-full h-9 px-3 rounded-xl border border-slate-200 text-xs font-semibold bg-white whitespace-nowrap"
                           >
-                            <option value="BELOW_TITLE">Below Title / Period</option>
-                            <option value="ABOVE_TITLE">Above Title / Period</option>
+                            <option value="BELOW_TITLE">Below Slip Title</option>
+                            <option value="ABOVE_TITLE">Above Slip Title</option>
                             <option value="TOP_BAR">Top Corner (Above Header)</option>
                             <option value="BELOW_HEADER_BAR">Below Header Bar</option>
-                            <option value="EMPLOYEE_GRID">Inside Employee Details Grid</option>
+                            <option value="EMPLOYEE_GRID">Inside Employee Grid</option>
                             <option value="FOOTER">Footer (Above Disclaimer)</option>
                           </select>
+                          <p className="text-[11px] text-slate-500 mt-1">
+                            Placement of the reference badge on the slip
+                          </p>
                         </div>
                       </div>
 
@@ -1954,7 +2192,7 @@ function SalarySlipsContent() {
                               updateRefConfig({ label: e.target.value })
                             }
                             placeholder="Ref No: (or leave blank for number only)"
-                            className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs bg-white"
+                            className="w-full h-9 px-3 rounded-xl border border-slate-200 text-xs bg-white"
                           />
                         </div>
 
@@ -1969,7 +2207,7 @@ function SalarySlipsContent() {
                               updateRefConfig({ labelSeparator: e.target.value })
                             }
                             placeholder="Space"
-                            className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs bg-white font-mono"
+                            className="w-full h-9 px-3 rounded-xl border border-slate-200 text-xs bg-white font-mono"
                           />
                         </div>
 
@@ -1984,7 +2222,7 @@ function SalarySlipsContent() {
                               updateRefConfig({ refPrefix: e.target.value })
                             }
                             placeholder="Leave blank for pure 490526 or e.g. SS/"
-                            className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs bg-white font-mono"
+                            className="w-full h-9 px-3 rounded-xl border border-slate-200 text-xs bg-white font-mono"
                           />
                         </div>
                       </div>
@@ -2001,7 +2239,7 @@ function SalarySlipsContent() {
                               updateRefConfig({ customPattern: e.target.value })
                             }
                             placeholder="{emp_code}{mm}{yy}"
-                            className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-mono"
+                            className="w-full h-9 px-3 rounded-xl border border-slate-200 text-xs font-mono"
                           />
                           <div className="flex flex-wrap gap-1.5">
                             {[
@@ -2033,9 +2271,9 @@ function SalarySlipsContent() {
                         </div>
                       )}
 
-                      <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-3">
+                      <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
                         <div>
-                          <label className="block text-[10px] font-semibold uppercase text-slate-500 mb-1">
+                          <label className="block text-[11px] font-semibold uppercase text-slate-500 mb-1">
                             Visual Style
                           </label>
                           <select
@@ -2045,17 +2283,17 @@ function SalarySlipsContent() {
                                 visualStyle: e.target.value as PayslipRefVisualStyle,
                               })
                             }
-                            className="w-full px-2 py-1.5 rounded-lg border border-slate-200 text-xs bg-white font-semibold"
+                            className="w-full h-9 px-2.5 rounded-lg border border-slate-200 text-xs bg-white font-semibold whitespace-nowrap"
                           >
                             <option value="SUBTLE_TEXT">Subtle Text</option>
                             <option value="PILL_BADGE">Soft Pill Badge</option>
                             <option value="ACCENT_TAG">Theme Accent Tag</option>
-                            <option value="BOXED">Clean Outlined Box</option>
+                            <option value="BOXED">Outlined Box</option>
                           </select>
                         </div>
 
                         <div>
-                          <label className="block text-[10px] font-semibold uppercase text-slate-500 mb-1">
+                          <label className="block text-[11px] font-semibold uppercase text-slate-500 mb-1">
                             Alignment
                           </label>
                           <select
@@ -2065,7 +2303,7 @@ function SalarySlipsContent() {
                                 align: e.target.value as PayslipBoxAlign,
                               })
                             }
-                            className="w-full px-2 py-1.5 rounded-lg border border-slate-200 text-xs bg-white font-semibold"
+                            className="w-full h-9 px-2.5 rounded-lg border border-slate-200 text-xs bg-white font-semibold whitespace-nowrap"
                           >
                             <option value="AUTO">Auto</option>
                             <option value="LEFT">Left</option>
@@ -2075,7 +2313,7 @@ function SalarySlipsContent() {
                         </div>
 
                         <div>
-                          <label className="block text-[10px] font-semibold uppercase text-slate-500 mb-1">
+                          <label className="block text-[11px] font-semibold uppercase text-slate-500 mb-1">
                             Font Style
                           </label>
                           <select
@@ -2086,7 +2324,7 @@ function SalarySlipsContent() {
                                   e.target.value === "SANS" ? "SANS" : "MONO",
                               })
                             }
-                            className="w-full px-2 py-1.5 rounded-lg border border-slate-200 text-xs bg-white font-semibold"
+                            className="w-full h-9 px-2.5 rounded-lg border border-slate-200 text-xs bg-white font-semibold whitespace-nowrap"
                           >
                             <option value="MONO">Monospace</option>
                             <option value="SANS">Clean Sans</option>
@@ -2094,7 +2332,7 @@ function SalarySlipsContent() {
                         </div>
 
                         <div>
-                          <label className="block text-[10px] font-semibold uppercase text-slate-500 mb-1">
+                          <label className="block text-[11px] font-semibold uppercase text-slate-500 mb-1">
                             Font Size ({rc.fontSizePx}px)
                           </label>
                           <input
@@ -2107,12 +2345,12 @@ function SalarySlipsContent() {
                                 fontSizePx: Number(e.target.value) || 11,
                               })
                             }
-                            className="w-full px-2 py-1.5 rounded-lg border border-slate-200 text-xs bg-white"
+                            className="w-full h-9 px-2.5 rounded-lg border border-slate-200 text-xs bg-white"
                           />
                         </div>
 
                         <div>
-                          <label className="block text-[10px] font-semibold uppercase text-slate-500 mb-1">
+                          <label className="block text-[11px] font-semibold uppercase text-slate-500 mb-1">
                             Letter Space (em)
                           </label>
                           <input
@@ -2126,15 +2364,15 @@ function SalarySlipsContent() {
                                 letterSpacingEm: Number(e.target.value) || 0,
                               })
                             }
-                            className="w-full px-2 py-1.5 rounded-lg border border-slate-200 text-xs bg-white"
+                            className="w-full h-9 px-2.5 rounded-lg border border-slate-200 text-xs bg-white"
                           />
                         </div>
 
                         <div>
-                          <label className="block text-[10px] font-semibold uppercase text-slate-500 mb-1">
+                          <label className="block text-[11px] font-semibold uppercase text-slate-500 mb-1">
                             Space Top / Btm (px)
                           </label>
-                          <div className="flex gap-1">
+                          <div className="flex gap-1.5">
                             <input
                               type="number"
                               min={0}
@@ -2146,7 +2384,7 @@ function SalarySlipsContent() {
                                 })
                               }
                               title="Top outer spacing (px)"
-                              className="w-1/2 px-1.5 py-1.5 rounded-lg border border-slate-200 text-xs bg-white"
+                              className="w-1/2 h-9 px-2 rounded-lg border border-slate-200 text-xs bg-white"
                             />
                             <input
                               type="number"
@@ -2159,42 +2397,47 @@ function SalarySlipsContent() {
                                 })
                               }
                               title="Bottom outer spacing (px)"
-                              className="w-1/2 px-1.5 py-1.5 rounded-lg border border-slate-200 text-xs bg-white"
+                              className="w-1/2 h-9 px-2 rounded-lg border border-slate-200 text-xs bg-white"
                             />
                           </div>
                         </div>
 
-                        <div className="flex flex-col justify-between">
-                          <label className="flex items-center gap-1.5 text-[11px] font-semibold text-slate-700 cursor-pointer pt-1">
-                            <input
-                              type="checkbox"
-                              checked={rc.bold}
-                              onChange={(e) =>
-                                updateRefConfig({ bold: e.target.checked })
-                              }
-                              className="rounded border-slate-300"
-                            />
-                            <span>Bold Text</span>
-                          </label>
-                          <div className="flex items-center gap-1.5 pt-1">
-                            <input
-                              type="color"
-                              value={rc.customColor || "#334155"}
-                              onChange={(e) =>
-                                updateRefConfig({ customColor: e.target.value })
-                              }
-                              title="Custom Reference Color"
-                              className="w-6 h-6 rounded border border-slate-200 cursor-pointer bg-white"
-                            />
-                            {rc.customColor && (
-                              <button
-                                type="button"
-                                onClick={() => updateRefConfig({ customColor: "" })}
-                                className="text-[10px] font-semibold text-emerald-700 hover:underline cursor-pointer"
-                              >
-                                Auto
-                              </button>
-                            )}
+                        <div className="flex flex-col justify-between sm:col-span-3">
+                          <div className="flex flex-wrap items-center gap-4 pt-1">
+                            <label className="flex items-center gap-1.5 text-xs font-semibold text-slate-700 cursor-pointer whitespace-nowrap">
+                              <input
+                                type="checkbox"
+                                checked={rc.bold}
+                                onChange={(e) =>
+                                  updateRefConfig({ bold: e.target.checked })
+                                }
+                                className="rounded border-slate-300"
+                              />
+                              <span>Bold Text</span>
+                            </label>
+                            <div className="flex items-center gap-2">
+                              <span className="text-[11px] font-semibold text-slate-500">
+                                Color:
+                              </span>
+                              <input
+                                type="color"
+                                value={rc.customColor || "#334155"}
+                                onChange={(e) =>
+                                  updateRefConfig({ customColor: e.target.value })
+                                }
+                                title="Custom Reference Color"
+                                className="w-7 h-7 rounded border border-slate-200 cursor-pointer bg-white"
+                              />
+                              {rc.customColor && (
+                                <button
+                                  type="button"
+                                  onClick={() => updateRefConfig({ customColor: "" })}
+                                  className="text-xs font-semibold text-emerald-700 hover:underline whitespace-nowrap cursor-pointer"
+                                >
+                                  Reset Auto
+                                </button>
+                              )}
+                            </div>
                           </div>
                         </div>
                       </div>
@@ -2203,12 +2446,21 @@ function SalarySlipsContent() {
                 </div>
               );
             })()}
+            </div>
 
-            {/* 3. How to Show Fields — Layout & Theme */}
-            <div className="space-y-3 pt-2 border-t border-slate-100">
-              <div className="text-xs font-bold uppercase tracking-wider text-slate-700 flex items-center gap-1.5">
-                <LayoutTemplate className="w-4 h-4 text-indigo-600" />
-                <span>How to Show Fields — Layout, Columns & Theme</span>
+            {/* CARD 3: 3. Body: Layout, Theme & Watermark */}
+            <div
+              id="ps-sec-body"
+              className="scroll-mt-20 rounded-2xl border border-slate-200/80 bg-slate-50/40 p-4 sm:p-5 space-y-4"
+            >
+              <div className="flex items-center justify-between gap-2 border-b border-slate-200/70 pb-3">
+                <div className="text-xs font-bold uppercase tracking-wider text-slate-800 flex items-center gap-2">
+                  <LayoutTemplate className="w-4 h-4 text-indigo-600 shrink-0" />
+                  <span>3. Body: Layout, Theme &amp; Watermark</span>
+                </div>
+                <span className="text-[11px] font-medium text-slate-500">
+                  Columns, Accent Palette &amp; Watermark
+                </span>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
@@ -2224,18 +2476,15 @@ function SalarySlipsContent() {
                         headerStyle: e.target.value as HeaderStyle,
                       }))
                     }
-                    className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-semibold bg-white"
+                    className="w-full h-9 px-3 rounded-xl border border-slate-200 text-xs font-semibold bg-white whitespace-nowrap"
                   >
-                    <option value="CLASSIC_SPLIT">
-                      Classic Split Letterhead
-                    </option>
-                    <option value="CENTERED_FORMAL">
-                      Centered Formal Corporate
-                    </option>
-                    <option value="COMPACT_BANNER">
-                      Modern Tinted Banner Header
-                    </option>
+                    <option value="CLASSIC_SPLIT">Classic Split</option>
+                    <option value="CENTERED_FORMAL">Centered Formal</option>
+                    <option value="COMPACT_BANNER">Modern Tinted Banner</option>
                   </select>
+                  <p className="text-[11px] text-slate-500 mt-1">
+                    Arrangement of logo, title &amp; company info
+                  </p>
                 </div>
 
                 <div>
@@ -2250,16 +2499,19 @@ function SalarySlipsContent() {
                         employeeGridCols: Number(e.target.value) === 2 ? 2 : 4,
                       }))
                     }
-                    className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-semibold bg-white"
+                    className="w-full h-9 px-3 rounded-xl border border-slate-200 text-xs font-semibold bg-white whitespace-nowrap"
                   >
-                    <option value={4}>4-Column Compact Grid</option>
-                    <option value={2}>2-Column Spacious Layout</option>
+                    <option value={4}>4-Column Compact</option>
+                    <option value={2}>2-Column Spacious</option>
                   </select>
+                  <p className="text-[11px] text-slate-500 mt-1">
+                    Columns used for employee metadata
+                  </p>
                 </div>
 
                 <div>
                   <label className="block text-[11px] font-semibold uppercase text-slate-500 mb-1">
-                    Earnings & Deductions Table
+                    Earnings &amp; Deductions Table
                   </label>
                   <select
                     value={payslipConfig.earningsLayout}
@@ -2269,15 +2521,14 @@ function SalarySlipsContent() {
                         earningsLayout: e.target.value as EarningsLayout,
                       }))
                     }
-                    className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-semibold bg-white"
+                    className="w-full h-9 px-3 rounded-xl border border-slate-200 text-xs font-semibold bg-white whitespace-nowrap"
                   >
-                    <option value="SIDE_BY_SIDE">
-                      Side-by-Side (Earnings | Deductions)
-                    </option>
-                    <option value="STACKED">
-                      Stacked (Full-Width Vertical)
-                    </option>
+                    <option value="SIDE_BY_SIDE">Side-by-Side Split</option>
+                    <option value="STACKED">Stacked Full-Width</option>
                   </select>
+                  <p className="text-[11px] text-slate-500 mt-1">
+                    Earnings | Deductions side-by-side or stacked
+                  </p>
                 </div>
 
                 <div>
@@ -2292,18 +2543,17 @@ function SalarySlipsContent() {
                         accentTheme: e.target.value as AccentTheme,
                       }))
                     }
-                    className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-semibold bg-white"
+                    className="w-full h-9 px-3 rounded-xl border border-slate-200 text-xs font-semibold bg-white whitespace-nowrap"
                   >
                     <option value="SLATE">Executive Dark Slate</option>
                     <option value="INDIGO">Corporate Indigo</option>
                     <option value="EMERALD">Finance Emerald</option>
-                    <option value="MINIMAL_BW">
-                      Minimal Monochrome (Print Ink Saver)
-                    </option>
-                    <option value="CUSTOM">
-                      Custom Color / Dual-Tone / Gradient
-                    </option>
+                    <option value="MINIMAL_BW">Minimal Monochrome</option>
+                    <option value="CUSTOM">Custom / Gradient</option>
                   </select>
+                  <p className="text-[11px] text-slate-500 mt-1">
+                    Print-friendly ink saver or branded accent
+                  </p>
                 </div>
               </div>
 
@@ -2312,14 +2562,14 @@ function SalarySlipsContent() {
                 <div className="p-4 rounded-2xl border border-indigo-200 bg-indigo-50/40 space-y-4 mt-3">
                   <div className="flex flex-wrap items-center justify-between gap-3">
                     <div className="flex items-center gap-2">
-                      <Palette className="w-4 h-4 text-indigo-600" />
+                      <Palette className="w-4 h-4 text-indigo-600 shrink-0" />
                       <span className="text-xs font-bold uppercase tracking-wider text-indigo-950">
                         Custom Color Accent — Single Color, Dual-Tone or
                         Gradient
                       </span>
                     </div>
 
-                    <div className="inline-flex rounded-xl bg-white border border-indigo-200 p-1 gap-1">
+                    <div className="inline-flex items-center rounded-xl bg-white border border-indigo-200 p-1 gap-1">
                       {(
                         [
                           { id: "SOLID", label: "1 Color (Solid)" },
@@ -2336,7 +2586,7 @@ function SalarySlipsContent() {
                               customColorMode: m.id,
                             }))
                           }
-                          className={`px-3 py-1 rounded-lg text-xs font-bold transition cursor-pointer ${
+                          className={`h-7 px-3 rounded-lg text-xs font-bold inline-flex items-center whitespace-nowrap transition cursor-pointer ${
                             payslipConfig.customColorMode === m.id
                               ? "bg-indigo-600 text-white"
                               : "text-slate-600 hover:bg-slate-100"
@@ -2353,7 +2603,7 @@ function SalarySlipsContent() {
                       <label className="block text-[11px] font-semibold uppercase text-slate-600 mb-1">
                         Primary Color (#1)
                       </label>
-                      <div className="flex items-center gap-2 bg-white border border-slate-200 rounded-xl px-2.5 py-1.5">
+                      <div className="h-9 flex items-center gap-2 bg-white border border-slate-200 rounded-xl px-2.5">
                         <input
                           type="color"
                           value={payslipConfig.customPrimaryColor}
@@ -2384,7 +2634,7 @@ function SalarySlipsContent() {
                         <label className="block text-[11px] font-semibold uppercase text-slate-600 mb-1">
                           Secondary Color (#2)
                         </label>
-                        <div className="flex items-center gap-2 bg-white border border-slate-200 rounded-xl px-2.5 py-1.5">
+                        <div className="h-9 flex items-center gap-2 bg-white border border-slate-200 rounded-xl px-2.5">
                           <input
                             type="color"
                             value={payslipConfig.customSecondaryColor}
@@ -2430,7 +2680,7 @@ function SalarySlipsContent() {
                           </label>
                         </div>
                         <div
-                          className={`flex items-center gap-2 bg-white border border-slate-200 rounded-xl px-2.5 py-1.5 ${
+                          className={`h-9 flex items-center gap-2 bg-white border border-slate-200 rounded-xl px-2.5 ${
                             payslipConfig.useThirdColorStop
                               ? ""
                               : "opacity-45 pointer-events-none"
@@ -2475,11 +2725,11 @@ function SalarySlipsContent() {
                               gradientAngle: Number(e.target.value),
                             }))
                           }
-                          className="w-full px-3 py-2.5 rounded-xl border border-slate-200 text-xs font-semibold bg-white"
+                          className="w-full h-9 px-3 rounded-xl border border-slate-200 text-xs font-semibold bg-white whitespace-nowrap"
                         >
-                          <option value={90}>90° Horizontal (Left → Right)</option>
-                          <option value={135}>135° Diagonal (Top-Left → Bottom-Right)</option>
-                          <option value={180}>180° Vertical (Top → Bottom)</option>
+                          <option value={90}>90° Horizontal</option>
+                          <option value={135}>135° Diagonal</option>
+                          <option value={180}>180° Vertical</option>
                           <option value={45}>45° Upward Diagonal</option>
                         </select>
                       </div>
@@ -2506,10 +2756,10 @@ function SalarySlipsContent() {
               )}
 
               {/* Background Watermark Image Customizer */}
-              <div className="p-4 rounded-2xl border border-slate-200 bg-slate-50/70 space-y-4 mt-3">
+              <div className="p-4 rounded-2xl border border-slate-200 bg-white space-y-4 mt-3">
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div className="flex items-center gap-2">
-                    <Sparkles className="w-4 h-4 text-teal-600" />
+                    <Sparkles className="w-4 h-4 text-teal-600 shrink-0" />
                     <div>
                       <div className="text-xs font-bold uppercase tracking-wider text-slate-800">
                         Background Image as Watermark
@@ -2521,7 +2771,7 @@ function SalarySlipsContent() {
                     </div>
                   </div>
 
-                  <label className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-white border border-slate-200 text-xs font-bold text-slate-800 cursor-pointer">
+                  <label className="h-9 inline-flex items-center gap-2 px-3.5 rounded-xl bg-slate-50 border border-slate-200 text-xs font-bold text-slate-800 whitespace-nowrap cursor-pointer">
                     <input
                       type="checkbox"
                       checked={payslipConfig.showWatermark}
@@ -2551,17 +2801,11 @@ function SalarySlipsContent() {
                             watermarkSource: e.target.value as WatermarkSource,
                           }))
                         }
-                        className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-semibold bg-white"
+                        className="w-full h-9 px-3 rounded-xl border border-slate-200 text-xs font-semibold bg-white whitespace-nowrap"
                       >
-                        <option value="PAYSLIP_LOGO">
-                          Use Active Payslip Logo
-                        </option>
-                        <option value="COMPANY_LOGO">
-                          Use Organization Logo
-                        </option>
-                        <option value="CUSTOM_IMAGE">
-                          Custom Uploaded Watermark Image
-                        </option>
+                        <option value="PAYSLIP_LOGO">Active Payslip Logo</option>
+                        <option value="COMPANY_LOGO">Organization Logo</option>
+                        <option value="CUSTOM_IMAGE">Custom Image Upload</option>
                       </select>
                     </div>
 
@@ -2571,8 +2815,8 @@ function SalarySlipsContent() {
                           Upload Watermark Image
                         </label>
                         <div className="flex items-center gap-2">
-                          <label className="px-3 py-2 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer">
-                            <ImagePlus className="w-3.5 h-3.5" />
+                          <label className="h-9 px-3 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer">
+                            <ImagePlus className="w-3.5 h-3.5 shrink-0" />
                             <span>
                               {payslipConfig.watermarkImageUrl
                                 ? "Change Image"
@@ -2614,7 +2858,7 @@ function SalarySlipsContent() {
                             watermarkOpacity: Number(e.target.value),
                           }))
                         }
-                        className="w-full accent-indigo-600"
+                        className="w-full h-9 accent-indigo-600"
                       />
                     </div>
 
@@ -2631,7 +2875,7 @@ function SalarySlipsContent() {
                               watermarkSize: e.target.value as WatermarkSize,
                             }))
                           }
-                          className="w-full px-2.5 py-2 rounded-xl border border-slate-200 text-xs font-semibold bg-white"
+                          className="w-full h-9 px-2.5 rounded-xl border border-slate-200 text-xs font-semibold bg-white whitespace-nowrap"
                         >
                           <option value="SM">Small</option>
                           <option value="MD">Medium</option>
@@ -2650,7 +2894,7 @@ function SalarySlipsContent() {
                               watermarkRotation: Number(e.target.value),
                             }))
                           }
-                          className="w-full px-2.5 py-2 rounded-xl border border-slate-200 text-xs font-semibold bg-white"
+                          className="w-full h-9 px-2.5 rounded-xl border border-slate-200 text-xs font-semibold bg-white whitespace-nowrap"
                         >
                           <option value={0}>0° Flat</option>
                           <option value={-20}>-20° Tilt</option>
@@ -2664,11 +2908,21 @@ function SalarySlipsContent() {
               </div>
             </div>
 
-            {/* 4. What to Show and What Not to Show (Checkboxes) */}
-            <div className="space-y-5 pt-2 border-t border-slate-100">
-              <div className="text-xs font-bold uppercase tracking-wider text-slate-700">
-                What to Show & What Not to Show on Payslip (Check / Uncheck Any
-                Field)
+            {/* CARD 4: 4. Fields & Footer: Earnings, Deductions & Signatory */}
+            <div
+              id="ps-sec-fields"
+              className="scroll-mt-20 rounded-2xl border border-slate-200/80 bg-slate-50/40 p-4 sm:p-5 space-y-5"
+            >
+              <div className="flex items-center justify-between gap-2 border-b border-slate-200/70 pb-3">
+                <div className="text-xs font-bold uppercase tracking-wider text-slate-800 flex items-center gap-2">
+                  <CheckSquare className="w-4 h-4 text-indigo-600 shrink-0" />
+                  <span>
+                    4. Fields &amp; Footer: Earnings, Deductions &amp; Signatory
+                  </span>
+                </div>
+                <span className="text-[11px] font-medium text-slate-500">
+                  Show / Hide Any Field
+                </span>
               </div>
 
               <div className="space-y-2">
@@ -2906,7 +3160,7 @@ function SalarySlipsContent() {
                       }))
                     }
                     placeholder="Footer disclaimer text..."
-                    className="w-full mt-2 px-3.5 py-2 rounded-xl border border-slate-200 text-xs"
+                    className="w-full h-9 mt-2 px-3.5 rounded-xl border border-slate-200 bg-white text-xs"
                   />
                 )}
               </div>
@@ -2925,6 +3179,7 @@ function SalarySlipsContent() {
               org={orgBundle}
               config={payslipConfig}
               month={month}
+              earningsDisplay={resolveSlipEarningsDisplay(previewSample)}
             />
           </div>
         </div>
@@ -2966,13 +3221,66 @@ function SalarySlipsContent() {
                 </>
               )}
             </p>
+            {checkingPaidMonths ? (
+              <div className="text-xs text-slate-400">
+                Checking recent months for available paid salary slips...
+              </div>
+            ) : availablePaidMonths.length > 0 ? (
+              <div className="pt-2 flex flex-col items-center gap-2">
+                <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                  Available Paid Months (Click to Open)
+                </div>
+                <div className="flex flex-wrap items-center justify-center gap-2">
+                  {availablePaidMonths.map((item) => (
+                    <button
+                      key={item.month}
+                      type="button"
+                      data-ro-keep="true"
+                      onClick={() => setMonth(item.month)}
+                      className="h-8 px-3 rounded-xl border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+                    >
+                      <Calendar className="w-3.5 h-3.5 shrink-0" />
+                      <span>
+                        {item.label} ({item.count}{" "}
+                        {item.count === 1 ? "slip" : "slips"})
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            ) : (
+              <div className="pt-1 flex flex-wrap items-center justify-center gap-2">
+                {getRecentMonthsBefore(month, 1)[0] && (
+                  <button
+                    type="button"
+                    data-ro-keep="true"
+                    onClick={() =>
+                      setMonth(getRecentMonthsBefore(month, 1)[0])
+                    }
+                    className="h-8 px-3 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700 text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+                  >
+                    <Calendar className="w-3.5 h-3.5 shrink-0" />
+                    <span>
+                      Check Previous Month (
+                      {formatShortMonthLabel(
+                        getRecentMonthsBefore(month, 1)[0]
+                      )}
+                      )
+                    </span>
+                  </button>
+                )}
+                <span className="text-xs text-slate-400">
+                  Use the month selector above to browse earlier paid months.
+                </span>
+              </div>
+            )}
             {!isEmployeeSelfOnly && (
               <div className="pt-1">
                 <Link
                   href={`/payroll?month=${month}`}
-                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-xs"
+                  className="inline-flex items-center gap-1.5 h-8 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold whitespace-nowrap shadow-xs"
                 >
-                  <CheckCircle2 className="w-4 h-4" />
+                  <CheckCircle2 className="w-4 h-4 shrink-0" />
                   <span>Go to Payroll ({month}) to Mark Paid →</span>
                 </Link>
               </div>
@@ -3015,6 +3323,7 @@ function SalarySlipsContent() {
                   config={resolvedConfig}
                   month={month}
                   pageBreakAfter={idx < visibleSlips.length - 1}
+                  earningsDisplay={resolveSlipEarningsDisplay(item)}
                 />
               );
             })}

@@ -33,7 +33,7 @@ RBAC is driven centrally by `src/lib/rbac.ts` (`RolePermission` table) and enfor
 1. **`ADMIN`**: System administrator with full access across organizations, User & Role settings, Document Studio templates, Payroll finalization, and Loan proposals/disbursement.
 2. **`MANAGER`**: Full operational approval access (`isFullAccessRole` returns `true` for both `ADMIN` and `MANAGER`).
 3. **`EMPLOYEE`**: Self-service role scoped to own `employeeId`: My Profile, Organization Chart (`RO`), Requests (`REQ`), My Attendances (`RO`), My Leave Requests & Comp-Off (`REQ`), Loans & Reimbursements (`REQ`), Payslips (`RO`), My Documents & E-Sign Vault (`REQ`), Holidays & Company Calendar (`RO`), Income Tax/TDS (`RO`), Asset Requests (`REQ`).
-4. **`ACCOUNTANT`**: Focused external billing role with `WRITE` access to `Invoices → Raise Invoice` and `READ` access to `Organization Policies`.
+4. **`ACCOUNTANT`**: Focused external billing role with `WRITE` access to `Invoices → Raise Invoice` (automatically gaining own-scoped `Invoices → Agency` access) and `READ` access to `Organization Policies`.
 
 ### Cross-Role Approval Notifications
 When any user requests a profile update, email change, or tracked change, `ChangeApprovalRequest` notifies reviewers in the top header **`Approvals`** badge (`/approvals`) and delivers decision notifications back to the requester in the **`Notifications`** popover (`requesterNotified` dismissal).
@@ -83,3 +83,12 @@ To let the repository owner manage demo access and share read-only repository ac
 - **Taglines & Section Subtitles**: `Plus Jakarta Sans` (`500` Medium / `600`, `0.12em` tracking)
 - **UI Body & Data Tables**: `Inter` (`400`–`700` with `font-variant-numeric: tabular-nums`)
 
+
+---
+
+## 6. Sign-in Methods, Own-Profile Rules & Role-Aware UX
+- **Google OAuth login** (`/api/auth/google`, `/api/auth/google/callback`, `/api/auth/providers`): enabled when `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` are set. Only pre-existing users may sign in; a Google email with no matching user gets a **404 / "no account"** result on `/login` (no auto-signup). Redirect URIs: `http://localhost:3000/api/auth/google/callback` and `https://<your-domain>/api/auth/google/callback`.
+- **Local Gmail simulator**: without Google credentials in local dev, the login page offers a simulated Gmail chooser so the flow can be tested offline.
+- **Own profile**: Admin, Manager and Accountant see an account view of their own profile; `CREATE_SELF_EMPLOYEE` creates their Employee record if missing; managers can "view team member".
+- **Role-aware copy**: labels and loan filters differ for own-scope vs. org-wide roles.
+- **Workspace Setup Checklist** on `/dashboard`; **⌘K Command Palette** (`GET /api/search`); short org labels via `src/lib/org-label.ts`.

@@ -5,6 +5,7 @@ import { ensureHrRecordsSeeded } from "@/lib/hr-seed";
 import {
   createChangeApprovalRequest,
   getAccessContext,
+  resolveScopedEmployeeIds,
 } from "@/lib/server-access";
 import {
   EMPLOYEE_PROFILE_SECTIONS,
@@ -54,6 +55,101 @@ const DEFAULT_SHIFTS = [
 
 const DEFAULT_WORK_TYPES = ["On-Site", "Hybrid", "Remote", "Field"];
 
+function canCreateSelfEmployeeFor(ctx: {
+  role: string;
+  isFullAccess: boolean;
+  moduleAccess: Record<string, string | undefined>;
+}) {
+  if (ctx.isFullAccess) return true;
+  const lvl = (ctx.moduleAccess || {})["employee"] as string | undefined;
+  return lvl === "WRITE" || lvl === "WRITE_ALL";
+}
+
+export async function POST(req: NextRequest) {
+  await ensureBootstrapped();
+  const ctx = await getAccessContext();
+  if (!ctx) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+  const body = await req.json().catch(() => ({}));
+  if (body?.action !== "CREATE_SELF_EMPLOYEE") {
+    return NextResponse.json({ error: "Unknown action" }, { status: 400 });
+  }
+  if (!canCreateSelfEmployeeFor(ctx)) {
+    return NextResponse.json(
+      { error: "Ask an Admin/Manager to link your employee record." },
+      { status: 403 }
+    );
+  }
+  const dbUser = await prisma.user.findUnique({ where: { id: ctx.userId } });
+  if (!dbUser) {
+    return NextResponse.json({ error: "User not found" }, { status: 404 });
+  }
+  if (dbUser.employeeId) {
+    return NextResponse.json({
+      ok: true,
+      alreadyLinked: true,
+      employeeId: dbUser.employeeId,
+    });
+  }
+  const existing = await prisma.employee.findFirst({
+    where: { OR: [{ email: dbUser.email }, { workEmail: dbUser.email }] },
+  });
+  if (existing) {
+    const taken = await prisma.user.findUnique({
+      where: { employeeId: existing.id },
+    });
+    if (taken && taken.id !== dbUser.id) {
+      return NextResponse.json(
+        { error: "An employee with this email is already linked to another login." },
+        { status: 409 }
+      );
+    }
+    await prisma.user.update({
+      where: { id: dbUser.id },
+      data: { employeeId: existing.id },
+    });
+    return NextResponse.json({
+      ok: true,
+      linkedExisting: true,
+      employeeId: existing.id,
+    });
+  }
+
+  const roleRow = await prisma.rolePermission.findUnique({
+    where: { roleName: ctx.role },
+  });
+  const orgCtx = await getActiveOrganizationContext({ userId: ctx.userId });
+  const count = await prisma.employee.count();
+  let empCode = `EMP-${String(101 + count).padStart(3, "0")}`;
+  if (await prisma.employee.findUnique({ where: { empCode } })) {
+    empCode = `EMP-${Date.now().toString().slice(-4)}`;
+  }
+  const parts = dbUser.name.trim().split(/\s+/);
+  const created = await prisma.employee.create({
+    data: {
+      empCode,
+      name: dbUser.name,
+      firstName: parts[0] || dbUser.name,
+      lastName: parts.slice(1).join(" "),
+      email: dbUser.email,
+      joinDate: todayISO(),
+      department: "Management",
+      designation: roleRow?.label || ctx.role,
+      organizationId: orgCtx.activeOrganization?.id || dbUser.organizationId || null,
+      company:
+        orgCtx.activeOrganization?.companyName ||
+        orgCtx.activeOrganization?.brandName ||
+        null,
+    },
+  });
+  await prisma.user.update({
+    where: { id: dbUser.id },
+    data: { employeeId: created.id },
+  });
+  return NextResponse.json({ ok: true, created: true, employeeId: created.id });
+}
+
 export async function GET(req: NextRequest) {
   await ensureBootstrapped();
   await ensureHrRecordsSeeded();
@@ -69,19 +165,22 @@ export async function GET(req: NextRequest) {
       ? String(previewRoleParam).toUpperCase()
       : ctx.role;
 
-  const targetEmpIdParam =
+  const requestedEmpId =
     canManage && req.nextUrl.searchParams.get("employeeId")
       ? String(req.nextUrl.searchParams.get("employeeId"))
       : null;
 
-  let employeeId = targetEmpIdParam || ctx.selfEmployeeId;
-
-  if (!employeeId && canManage) {
-    const firstEmp = await prisma.employee.findFirst({
-      where: { isActive: true },
-      orderBy: { empCode: "asc" },
-    });
-    employeeId = firstEmp?.id || null;
+  // Default target is ALWAYS the logged-in user's own record.
+  let employeeId: string | null = ctx.selfEmployeeId;
+  let scopedIds: Set<string> | null = null;
+  if (canManage && !isSystemAdminRole(ctx.role)) {
+    const scoped = await resolveScopedEmployeeIds(ctx);
+    scopedIds = scoped.allowedOrgEmployeeIds;
+  }
+  if (requestedEmpId && requestedEmpId !== ctx.selfEmployeeId) {
+    if (!scopedIds || scopedIds.has(requestedEmpId)) {
+      employeeId = requestedEmpId;
+    }
   }
 
   const todayStr = todayISO();
@@ -135,11 +234,17 @@ export async function GET(req: NextRequest) {
           },
         })
       : Promise.resolve(null),
-    prisma.employee.findMany({
-      where: { isActive: true },
-      select: { id: true, empCode: true, name: true, designation: true },
-      orderBy: { name: "asc" },
-    }),
+    prisma.employee
+      .findMany({
+        where: { isActive: true },
+        select: { id: true, empCode: true, name: true, designation: true },
+        orderBy: { name: "asc" },
+      })
+      .then((rows) =>
+        scopedIds
+          ? rows.filter((r) => scopedIds!.has(r.id) || r.id === ctx.selfEmployeeId)
+          : rows
+      ),
     prisma.changeApprovalRequest.findMany({
       where: {
         requesterId: ctx.userId,
@@ -230,8 +335,38 @@ export async function GET(req: NextRequest) {
   });
 
   if (!employee) {
+    const selfUser = await prisma.user.findUnique({
+      where: { id: ctx.userId },
+      select: {
+        name: true,
+        email: true,
+        role: true,
+        status: true,
+        lastLoginAt: true,
+        createdAt: true,
+        organizationId: true,
+        allowedOrgIdsJson: true,
+      },
+    });
+    const roleRow = roleMap.get(ctx.role.toUpperCase()) || null;
+    const canCreateSelfEmployee = canCreateSelfEmployeeFor(ctx);
     return NextResponse.json({
       linked: false,
+      selfEmployeeId: ctx.selfEmployeeId,
+      canCreateSelfEmployee,
+      account: {
+        name: selfUser?.name || ctx.userName,
+        email: selfUser?.email || ctx.userEmail,
+        role: ctx.role,
+        roleLabel: roleRow?.label || ctx.role,
+        organizations: organizations.map((o) => ({
+          id: o.id,
+          name: o.brandName || o.companyName || o.id,
+        })),
+        status: selfUser?.status || "ACTIVE",
+        lastLoginAt: selfUser?.lastLoginAt || null,
+        createdAt: selfUser?.createdAt || null,
+      },
       role: previewRole,
       canManage,
       profileAccess,
@@ -430,6 +565,7 @@ export async function GET(req: NextRequest) {
 
   return NextResponse.json({
     linked: true,
+    selfEmployeeId: ctx.selfEmployeeId,
     role: previewRole,
     canManage,
     isContractBased: onContract,

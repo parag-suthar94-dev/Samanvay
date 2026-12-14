@@ -32,6 +32,7 @@ import {
   sanitizeCssColor,
   type LetterheadConfig,
   type LetterheadContactItem,
+  type OrganizationIdentity,
   type RecipientProfile,
 } from "@/lib/document-studio";
 import { Link2, Mail, MapPin, Phone } from "lucide-react";
@@ -40,6 +41,15 @@ interface Props {
   sheetRef?: React.Ref<HTMLDivElement>;
   letterhead: LetterheadConfig;
   orgLogoUrl: string | null;
+  organization?: Partial<
+    OrganizationIdentity & {
+      companyGstin?: string | null;
+      companyCin?: string | null;
+      cinNumber?: string | null;
+      companyTan?: string | null;
+      companyPan?: string | null;
+    }
+  > | null;
   documentTitle: string;
   subjectLine?: string;
   refNumber: string;
@@ -106,10 +116,63 @@ function renderRichSegments(text: string): React.ReactNode[] {
   });
 }
 
+function stripTaxLabelPrefix(raw: string): string {
+  return raw
+    .trim()
+    .replace(/^(?:GSTIN|CIN|TAN|TIN|PAN|REG(?:\.?\s*NO\.?)?)\s*[:\-]\s*/i, "")
+    .trim();
+}
+
+function parseCombinedTaxFields(raw: string): Partial<{
+  gstin: string;
+  cin: string;
+  tan: string;
+  tin: string;
+  pan: string;
+  reg: string;
+}> {
+  const out: Partial<{
+    gstin: string;
+    cin: string;
+    tan: string;
+    tin: string;
+    pan: string;
+    reg: string;
+  }> = {};
+  const parts = raw
+    .split(/\s*[•·|;]\s*|\n+/)
+    .map((p) => p.trim())
+    .filter(Boolean);
+  for (const part of parts) {
+    const m = part.match(
+      /^(GSTIN|CIN|TAN|TIN|PAN|REG(?:\.?\s*NO\.?)?)\s*[:\-]\s*(.+)$/i
+    );
+    if (!m) continue;
+    const key = m[1].toUpperCase();
+    const val = m[2].trim();
+    if (!val) continue;
+    if (key === "GSTIN" && !out.gstin) out.gstin = val;
+    else if (key === "CIN" && !out.cin) out.cin = val;
+    else if (key === "TAN" && !out.tan) out.tan = val;
+    else if (key === "TIN" && !out.tin) out.tin = val;
+    else if (key === "PAN" && !out.pan) out.pan = val;
+    else if (key.startsWith("REG") && !out.reg) out.reg = val;
+  }
+  return out;
+}
+
+function isCombinedTaxBlob(raw: string): boolean {
+  const matches = raw.match(
+    /\b(?:GSTIN|CIN|TAN|TIN|PAN|REG(?:\.?\s*NO\.?)?)\s*[:\-]/gi
+  );
+  return Boolean(matches && matches.length >= 2);
+}
+
 export default function DocumentLetterheadSheet({
   sheetRef,
   letterhead: lh,
   orgLogoUrl,
+  organization,
   documentTitle,
   subjectLine,
   refNumber,
@@ -194,12 +257,56 @@ export default function DocumentLetterheadSheet({
 
   const fontStack = getLetterheadFontStack(lh.fontFamily);
 
+  const lhWithOptionalTan = lh as LetterheadConfig & { tan?: string };
+  const parsedFromBlobs = [
+    lh.cin,
+    lh.gstin,
+    lh.tin,
+    lhWithOptionalTan.tan,
+    lh.pan,
+    organization?.companyTaxId,
+  ]
+    .filter((v): v is string => typeof v === "string" && isCombinedTaxBlob(v))
+    .reduce<ReturnType<typeof parseCombinedTaxFields>>(
+      (acc, v) => ({ ...parseCombinedTaxFields(v), ...acc }),
+      {}
+    );
+
+  const cleanField = (val: string | null | undefined) => {
+    const t = (val || "").trim();
+    if (!t || isCombinedTaxBlob(t)) return "";
+    return stripTaxLabelPrefix(t);
+  };
+
+  const resolvedGstin =
+    cleanField(lh.gstin) ||
+    cleanField(organization?.companyGstin) ||
+    cleanField(parsedFromBlobs.gstin);
+  const resolvedCin =
+    cleanField(lh.cin) ||
+    cleanField(organization?.companyCin) ||
+    cleanField(organization?.cinNumber) ||
+    cleanField(parsedFromBlobs.cin);
+  const resolvedTan =
+    cleanField(lhWithOptionalTan.tan) ||
+    cleanField(organization?.companyTan) ||
+    cleanField(parsedFromBlobs.tan);
+  const resolvedTin =
+    cleanField(lh.tin) || cleanField(parsedFromBlobs.tin);
+  const resolvedPan =
+    cleanField(lh.pan) ||
+    cleanField(organization?.companyPan) ||
+    cleanField(parsedFromBlobs.pan);
+  const resolvedReg =
+    cleanField(lh.regNumber) || cleanField(parsedFromBlobs.reg);
+
   const regIdItems = [
-    lh.cin ? `CIN: ${lh.cin}` : null,
-    lh.gstin ? `GSTIN: ${lh.gstin}` : null,
-    lh.tin ? `TIN: ${lh.tin}` : null,
-    lh.pan ? `PAN: ${lh.pan}` : null,
-    lh.regNumber ? `Reg: ${lh.regNumber}` : null,
+    resolvedGstin ? `GSTIN: ${resolvedGstin}` : null,
+    resolvedCin ? `CIN: ${resolvedCin}` : null,
+    resolvedTan ? `TAN: ${resolvedTan}` : null,
+    resolvedTin && resolvedTin !== resolvedTan ? `TIN: ${resolvedTin}` : null,
+    resolvedPan ? `PAN: ${resolvedPan}` : null,
+    resolvedReg ? `Reg: ${resolvedReg}` : null,
   ].filter(Boolean) as string[];
 
   const borderStyleObj: React.CSSProperties =

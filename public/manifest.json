@@ -1,0 +1,24 @@
+{
+  "name": "Samanvay — Unified Operations Portal",
+  "short_name": "Samanvay",
+  "description": "Samanvay Unified Operations Portal — Stock, HR, Attendance, Leaves, Payroll, Loans, Invoices & Document Vault",
+  "start_url": "/dashboard",
+  "display": "standalone",
+  "background_color": "#F4F7FA",
+  "theme_color": "#0F1035",
+  "orientation": "any",
+  "icons": [
+    {
+      "src": "/brand/samanvay-icon.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/brand/samanvay-icon.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

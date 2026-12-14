@@ -1,6 +1,6 @@
 import crypto from "crypto";
 import { SignJWT, jwtVerify } from "jose";
-import { cookies } from "next/headers";
+import { cookies, headers } from "next/headers";
 
 export const AUTH_COOKIE = "stock_att_session";
 export const OAUTH_STATE_COOKIE = "stock_att_oauth_state";
@@ -54,9 +54,25 @@ export async function verifySessionToken(
 
 export async function getSessionUser(): Promise<SessionUser | null> {
   const cookieStore = await cookies();
-  const token = cookieStore.get(AUTH_COOKIE)?.value;
-  if (!token) return null;
-  return verifySessionToken(token);
+  const cookieToken = cookieStore.get(AUTH_COOKIE)?.value;
+  if (cookieToken) {
+    const cookieUser = await verifySessionToken(cookieToken);
+    if (cookieUser) return cookieUser;
+  }
+
+  try {
+    const headerStore = await headers();
+    const authHeader = headerStore.get("authorization") || "";
+    const bearerMatch = authHeader.match(/^Bearer\s+(.+)$/i);
+    const bearerToken = bearerMatch?.[1]?.trim();
+    if (bearerToken) {
+      return await verifySessionToken(bearerToken);
+    }
+  } catch {
+    // headers() unavailable outside a request context
+  }
+
+  return null;
 }
 
 export function computePasswordFingerprint(passwordHash: string): string {

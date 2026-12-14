@@ -34,6 +34,22 @@ import {
   getAccessContext,
   resolveScopedEmployeeIds,
 } from "@/lib/server-access";
+import {
+  parseSalaryRevision,
+  type SalaryRevisionRecord,
+} from "@/lib/salary-revisions";
+
+interface PayrollMonthRevision {
+  id: string;
+  revisionType: "INCREMENT" | "DECREMENT" | "ADJUSTMENT";
+  effectiveDate: string; // YYYY-MM-DD
+  previousMonthlySalary: number;
+  newMonthlySalary: number;
+  deltaAmount: number;
+  deltaPercent: number;
+  reason: string;
+  count: number;
+}
 
 export async function GET(req: NextRequest) {
   await ensureBootstrapped();
@@ -82,7 +98,13 @@ export async function GET(req: NextRequest) {
   const monthStart = `${month}-01`;
   const monthEnd = `${month}-${String(daysInMonth).padStart(2, "0")}`;
 
-  const [holidays, allEmployees, savedRecords, contractRoles] = await Promise.all([
+  const [
+    holidays,
+    allEmployees,
+    savedRecords,
+    contractRoles,
+    monthRevisionRecords,
+  ] = await Promise.all([
     prisma.holiday.findMany({
       where: { date: { startsWith: `${month}-` } },
     }),
@@ -110,7 +132,25 @@ export async function GET(req: NextRequest) {
       where: { isContractBased: true },
       select: { roleName: true },
     }),
+    prisma.hrRecord.findMany({
+      where: {
+        module: "PAYROLL",
+        category: "SALARY_REVISION",
+        date: { startsWith: `${month}-` },
+      },
+      orderBy: [{ date: "asc" }, { createdAt: "asc" }],
+    }),
   ]);
+  const revisionsByEmpId = new Map<string, SalaryRevisionRecord[]>();
+  for (const rec of monthRevisionRecords) {
+    const parsed = parseSalaryRevision(rec);
+    if (!parsed.employeeId || !parsed.effectiveDate.startsWith(`${month}-`)) {
+      continue;
+    }
+    const list = revisionsByEmpId.get(parsed.employeeId) || [];
+    list.push(parsed);
+    revisionsByEmpId.set(parsed.employeeId, list);
+  }
   const contractRoleSet = new Set(contractRoles.map((r) => r.roleName.toUpperCase()));
   const isAdminCaller = isSystemAdminRole(ctx?.role);
   const employees =
@@ -218,6 +258,40 @@ export async function GET(req: NextRequest) {
 
     const { attendances: _a, leaves: _l, user: _u, ...empClean } = emp;
 
+    const empRevs = revisionsByEmpId.get(emp.id);
+    let monthRevision: PayrollMonthRevision | null = null;
+    if (empRevs && empRevs.length > 0) {
+      const first = empRevs[0];
+      const last = empRevs[empRevs.length - 1];
+      const deltaAmount =
+        Math.round((last.newMonthlySalary - first.previousMonthlySalary) * 100) /
+        100;
+      const deltaPercent =
+        first.previousMonthlySalary > 0
+          ? Math.round(
+              ((last.newMonthlySalary - first.previousMonthlySalary) /
+                first.previousMonthlySalary) *
+                10000
+            ) / 100
+          : 0;
+      monthRevision = {
+        id: last.id,
+        revisionType:
+          deltaAmount > 0
+            ? "INCREMENT"
+            : deltaAmount < 0
+            ? "DECREMENT"
+            : last.revisionType,
+        effectiveDate: last.effectiveDate,
+        previousMonthlySalary: first.previousMonthlySalary,
+        newMonthlySalary: last.newMonthlySalary,
+        deltaAmount,
+        deltaPercent,
+        reason: last.reason,
+        count: empRevs.length,
+      };
+    }
+
     return {
       employee: {
         ...empClean,
@@ -241,6 +315,7 @@ export async function GET(req: NextRequest) {
             : null),
         remarks: saved?.remarks || "",
       },
+      monthRevision,
     };
   });
 

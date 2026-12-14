@@ -9,7 +9,7 @@ export const DEMO_SNAPSHOT_RELATIVE_PATH = path.join(
 );
 
 /**
- * Foreign-key safe insertion order across all 29 Prisma models:
+ * Foreign-key safe insertion order across all 30 Prisma models:
  * - Tier 1: Root / parent tables with no mandatory parent references
  * - Tier 2: Tables depending on Tier 1 models
  * - Tier 3: Child ledger / transaction tables depending on Tier 2 models
@@ -25,6 +25,7 @@ export const SNAPSHOT_TIERS = [
     "organizationPolicy",
     "stockCategory",
     "stockVendor",
+    "stockExpense",
     "invoiceClient",
     "invoiceTemplate",
     "rentProperty",
@@ -68,6 +69,7 @@ const DATETIME_FIELDS = new Set<string>([
   "disbursedAt",
   "recordedAt",
   "executedAt",
+  "settledAt",
 ]);
 
 export interface DemoSnapshotPayload {

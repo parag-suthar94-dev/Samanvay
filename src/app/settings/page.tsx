@@ -19,6 +19,7 @@ function SettingsPageBody() {
     "module-access",
     "profile-access",
     "documents-policies",
+    "apps",
   ];
   const initialTab: SettingsTabId = validTabs.includes(rawTab as SettingsTabId)
     ? (rawTab as SettingsTabId)

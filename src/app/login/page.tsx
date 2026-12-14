@@ -1532,13 +1532,14 @@ function LoginPageContent() {
             <div className="p-6 space-y-5">
               <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200 text-xs text-slate-600 space-y-2">
                 <div className="font-bold text-slate-900">
-                  Live Google OAuth Setup (.env)
+                  {providers.devGoogleSimulatorAllowed
+                    ? "Enable real Google sign-in (optional)"
+                    : "Google sign-in is not configured on this server"}
                 </div>
                 <p className="text-[11px] leading-relaxed">
-                  Add <code className="font-mono text-indigo-700">GOOGLE_CLIENT_ID</code> and{" "}
+                  Set <code className="font-mono text-indigo-700">GOOGLE_CLIENT_ID</code> and{" "}
                   <code className="font-mono text-indigo-700">GOOGLE_CLIENT_SECRET</code>{" "}
-                  in <code className="font-mono">.env</code> and register this
-                  Authorized Redirect URI in Google Cloud Console:
+                  in the server environment, then add this exact Authorized redirect URI in Google Cloud Console (OAuth client of type Web application):
                 </p>
                 {providers.googleCallbackUrl && (
                   <div className="flex items-center justify-between gap-2 bg-white border border-slate-200 rounded-xl px-2.5 py-1.5">
@@ -1547,21 +1548,31 @@ function LoginPageContent() {
                     </span>
                     <button
                       type="button"
-                      onClick={() =>
-                        copyValue("cb", providers.googleCallbackUrl)
-                      }
+                      onClick={() => copyValue("cb", providers.googleCallbackUrl)}
                       className="text-[10px] font-semibold text-indigo-600 hover:underline shrink-0 cursor-pointer"
                     >
                       {copiedKey === "cb" ? "Copied" : "Copy"}
                     </button>
                   </div>
                 )}
+                <div className="flex items-center justify-between gap-2 bg-white border border-slate-200 rounded-xl px-2.5 py-1.5">
+                  <span className="font-mono text-[10px] text-slate-700 truncate">
+                    GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => copyValue("envs", "GOOGLE_CLIENT_ID=\nGOOGLE_CLIENT_SECRET=")}
+                    className="text-[10px] font-semibold text-indigo-600 hover:underline shrink-0 cursor-pointer"
+                  >
+                    {copiedKey === "envs" ? "Copied" : "Copy"}
+                  </button>
+                </div>
               </div>
 
               {providers.devGoogleSimulatorAllowed ? (
                 <form onSubmit={handleDevGoogleSubmit} className="space-y-3.5">
                   <div className="text-xs font-bold text-indigo-900">
-                    Local Dev Gmail Auth Simulator
+                    Local test mode (no real Google)
                   </div>
                   <p className="text-[11px] text-slate-500 leading-relaxed">
                     {googleModalMode === "signup"

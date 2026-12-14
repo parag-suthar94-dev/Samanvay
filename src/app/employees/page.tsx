@@ -30,6 +30,8 @@ import SectionSubTabs, {
 } from "@/components/SectionSubTabs";
 import { WorkspacePanelSkeleton } from "@/components/WorkspaceRouteSkeleton";
 import InfoTooltip from "@/components/InfoTooltip";
+import ScrollableTableWrapper from "@/components/ScrollableTableWrapper";
+import MobileFilterBar from "@/components/MobileFilterBar";
 import type { RoleSummaryItem } from "@/components/Employee360ProfileModal";
 import { isContractBasedEmployment } from "@/lib/contract-rules";
 import type { HrRecordItem } from "@/components/HrRecordsManager";
@@ -1418,9 +1420,9 @@ function EmployeesSectionContent() {
           <button
             type="button"
             onClick={openNew}
-            className="px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-semibold flex items-center gap-2 shadow-xs cursor-pointer self-start sm:self-auto"
+            className="h-8 px-3.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 shadow-xs cursor-pointer self-start sm:self-auto"
           >
-            <UserPlus className="w-4 h-4" />
+            <UserPlus className="w-3.5 h-3.5" />
             <span>Add New Employee</span>
           </button>
         )}
@@ -1666,145 +1668,162 @@ function EmployeesSectionContent() {
       {/* 2. EMPLOYEES DIRECTORY (Horilla Search, Group By, Card/Table Toggle, Export, Archive & 360° Profile) */}
       {activeTab === "employees" && (
         <div className="space-y-4">
-          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-            <div className="relative flex-1 max-w-md">
-              <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
-              <input
-                type="text"
-                placeholder="Search employee name, badge ID, department, role, tags..."
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                className="w-full pl-10 pr-4 py-2 rounded-xl border border-slate-200 bg-white text-sm"
-              />
+          <MobileFilterBar
+            activeFilterCount={
+              (groupBy !== "NONE" ? 1 : 0) +
+              (orgFilter !== "ALL" ? 1 : 0) +
+              (statusFilter !== "ACTIVE" ? 1 : 0)
+            }
+            searchSlot={
+              <div className="relative flex-1 min-w-0 sm:max-w-md">
+                <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  placeholder="Search employee name, badge ID, department, role, tags..."
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  className="h-8 w-full pl-9 pr-4 rounded-xl border border-slate-200 bg-white text-xs sm:text-sm"
+                />
+              </div>
+            }
+            primaryActionSlot={
+              canAddNewEmployee ? (
+                <button
+                  type="button"
+                  onClick={openNew}
+                  className="sm:hidden h-8 px-3 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold inline-flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  <UserPlus className="w-3.5 h-3.5 shrink-0" />
+                  <span>Add</span>
+                </button>
+              ) : undefined
+            }
+          >
+            <div className="h-8 inline-flex items-center gap-1.5 px-3 rounded-xl border border-slate-200 bg-white text-xs whitespace-nowrap shrink-0">
+              <Layers className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+              <span className="text-slate-500">Group By:</span>
+              <select
+                value={groupBy}
+                onChange={(e) =>
+                  setGroupBy(
+                    e.target.value as
+                      | "NONE"
+                      | "DEPARTMENT"
+                      | "DESIGNATION"
+                      | "WORK_TYPE"
+                      | "SHIFT"
+                  )
+                }
+                className="font-semibold text-slate-700 bg-transparent focus:outline-none"
+              >
+                <option value="NONE">None</option>
+                <option value="DEPARTMENT">Department</option>
+                <option value="DESIGNATION">Job Position</option>
+                <option value="WORK_TYPE">Work Type</option>
+                <option value="SHIFT">Shift</option>
+              </select>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2">
-              <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-200 bg-white text-xs">
-                <Layers className="w-3.5 h-3.5 text-slate-400" />
-                <span className="text-slate-500">Group By:</span>
+            {effectiveOrganizations.length > 0 && (
+              <div
+                data-ro-keep="true"
+                className="h-8 inline-flex items-center gap-1.5 px-3 rounded-xl border border-slate-200 bg-white text-xs whitespace-nowrap shrink-0"
+              >
+                <Building2 className="w-3.5 h-3.5 text-indigo-500 shrink-0" />
+                <span className="text-slate-500">Organization:</span>
                 <select
-                  value={groupBy}
-                  onChange={(e) =>
-                    setGroupBy(
-                      e.target.value as
-                        | "NONE"
-                        | "DEPARTMENT"
-                        | "DESIGNATION"
-                        | "WORK_TYPE"
-                        | "SHIFT"
-                    )
-                  }
-                  className="font-semibold text-slate-700 bg-transparent focus:outline-none"
+                  data-ro-keep="true"
+                  value={orgFilter}
+                  onChange={(e) => setOrgFilter(e.target.value)}
+                  className="font-semibold text-slate-700 bg-transparent focus:outline-none max-w-[170px] truncate"
                 >
-                  <option value="NONE">None</option>
-                  <option value="DEPARTMENT">Department</option>
-                  <option value="DESIGNATION">Job Position</option>
-                  <option value="WORK_TYPE">Work Type</option>
-                  <option value="SHIFT">Shift</option>
+                  <option value="ALL">All Organizations</option>
+                  {effectiveOrganizations.map((org) => {
+                    const orgId = org.id || "default";
+                    return (
+                      <option key={orgId} value={orgId}>
+                        {org.brandName} ({org.companyName})
+                      </option>
+                    );
+                  })}
                 </select>
               </div>
+            )}
 
-              {effectiveOrganizations.length > 0 && (
-                <div
-                  data-ro-keep="true"
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-200 bg-white text-xs"
-                >
-                  <Building2 className="w-3.5 h-3.5 text-indigo-500" />
-                  <span className="text-slate-500">Organization:</span>
-                  <select
-                    data-ro-keep="true"
-                    value={orgFilter}
-                    onChange={(e) => setOrgFilter(e.target.value)}
-                    className="font-semibold text-slate-700 bg-transparent focus:outline-none max-w-[170px] truncate"
-                  >
-                    <option value="ALL">All Organizations</option>
-                    {effectiveOrganizations.map((org) => {
-                      const orgId = org.id || "default";
-                      return (
-                        <option key={orgId} value={orgId}>
-                          {org.brandName} ({org.companyName})
-                        </option>
-                      );
-                    })}
-                  </select>
-                </div>
-              )}
-
-              {!isReadOnly && (
-                <div className="flex flex-wrap items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={exportEmployeesCSV}
-                    className="px-3 py-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 flex items-center gap-1.5 cursor-pointer"
-                  >
-                    <Download className="w-3.5 h-3.5" />
-                    <span>Export Excel/CSV</span>
-                  </button>
-                  {(isFullAccess || canWriteAllOnRoute(currentRouteAccess)) && (
-                    <div className="flex items-center gap-1">
-                      <button
-                        type="button"
-                        onClick={() => setShowBulkModal(true)}
-                        className="px-3 py-1.5 rounded-xl border border-indigo-200 bg-indigo-50/70 hover:bg-indigo-100 text-xs font-semibold text-indigo-700 flex items-center gap-1.5 cursor-pointer"
-                      >
-                        <FileSpreadsheet className="w-3.5 h-3.5" />
-                        <span>Bulk Import / Export</span>
-                      </button>
-                      <InfoTooltip content="Bulk import or export All Employee Details or All Role Profile Details via CSV, including downloadable Sample CSV files." />
-                    </div>
-                  )}
-                </div>
-              )}
-
-              <div className="inline-flex p-1 rounded-xl bg-slate-200/70">
-                {(["ACTIVE", "INACTIVE", "ALL"] as const).map((st) => (
-                  <button
-                    key={st}
-                    type="button"
-                    onClick={() => setStatusFilter(st)}
-                    className={`px-3 py-1 rounded-lg text-xs font-semibold transition cursor-pointer ${
-                      statusFilter === st
-                        ? "bg-white text-slate-900 shadow-2xs"
-                        : "text-slate-600"
-                    }`}
-                  >
-                    {st === "ACTIVE"
-                      ? "Active"
-                      : st === "INACTIVE"
-                      ? "Archived"
-                      : "All"}
-                  </button>
-                ))}
-              </div>
-
-              <div className="inline-flex p-1 rounded-xl bg-slate-200/70">
+            {!isReadOnly && (
+              <div className="flex flex-wrap items-center gap-2">
                 <button
                   type="button"
-                  onClick={() => setViewMode("TABLE")}
-                  title="Table View"
-                  className={`p-1.5 rounded-lg cursor-pointer ${
-                    viewMode === "TABLE"
-                      ? "bg-white text-indigo-600 shadow-2xs"
-                      : "text-slate-500"
-                  }`}
+                  onClick={exportEmployeesCSV}
+                  className="h-8 px-3 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
                 >
-                  <List className="w-4 h-4" />
+                  <Download className="w-3.5 h-3.5" />
+                  <span>Export Excel/CSV</span>
                 </button>
-                <button
-                  type="button"
-                  onClick={() => setViewMode("CARDS")}
-                  title="Horilla Card View"
-                  className={`p-1.5 rounded-lg cursor-pointer ${
-                    viewMode === "CARDS"
-                      ? "bg-white text-indigo-600 shadow-2xs"
-                      : "text-slate-500"
-                  }`}
-                >
-                  <LayoutGrid className="w-4 h-4" />
-                </button>
+                {(isFullAccess || canWriteAllOnRoute(currentRouteAccess)) && (
+                  <div className="flex items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={() => setShowBulkModal(true)}
+                      className="h-8 px-3 rounded-xl border border-indigo-200 bg-indigo-50/70 hover:bg-indigo-100 text-xs font-semibold text-indigo-700 inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
+                    >
+                      <FileSpreadsheet className="w-3.5 h-3.5" />
+                      <span>Bulk Import / Export</span>
+                    </button>
+                    <InfoTooltip content="Bulk import or export All Employee Details or All Role Profile Details via CSV, including downloadable Sample CSV files." />
+                  </div>
+                )}
               </div>
+            )}
+
+            <div className="h-8 inline-flex items-center p-0.5 rounded-xl bg-slate-200/70 shrink-0">
+              {(["ACTIVE", "INACTIVE", "ALL"] as const).map((st) => (
+                <button
+                  key={st}
+                  type="button"
+                  onClick={() => setStatusFilter(st)}
+                  className={`h-7 px-3 rounded-lg text-xs font-semibold inline-flex items-center whitespace-nowrap shrink-0 transition cursor-pointer ${
+                    statusFilter === st
+                      ? "bg-white text-slate-900 shadow-2xs"
+                      : "text-slate-600"
+                  }`}
+                >
+                  {st === "ACTIVE"
+                    ? "Active"
+                    : st === "INACTIVE"
+                    ? "Archived"
+                    : "All"}
+                </button>
+              ))}
             </div>
-          </div>
+
+            <div className="h-8 inline-flex items-center p-0.5 rounded-xl bg-slate-200/70 shrink-0">
+              <button
+                type="button"
+                onClick={() => setViewMode("TABLE")}
+                title="Table View"
+                className={`h-7 w-7 inline-flex items-center justify-center rounded-lg cursor-pointer ${
+                  viewMode === "TABLE"
+                    ? "bg-white text-indigo-600 shadow-2xs"
+                    : "text-slate-500"
+                }`}
+              >
+                <List className="w-4 h-4" />
+              </button>
+              <button
+                type="button"
+                onClick={() => setViewMode("CARDS")}
+                title="Horilla Card View"
+                className={`h-7 w-7 inline-flex items-center justify-center rounded-lg cursor-pointer ${
+                  viewMode === "CARDS"
+                    ? "bg-white text-indigo-600 shadow-2xs"
+                    : "text-slate-500"
+                }`}
+              >
+                <LayoutGrid className="w-4 h-4" />
+              </button>
+            </div>
+          </MobileFilterBar>
 
           {loading ? (
             <div className="p-12 text-center text-sm text-slate-500 bg-white rounded-2xl border border-slate-200/80">
@@ -1935,11 +1954,13 @@ function EmployeesSectionContent() {
             </div>
           ) : (
             <div className="bg-white rounded-2xl border border-slate-200/80 shadow-2xs overflow-hidden">
-              <div className="overflow-x-auto">
+              <ScrollableTableWrapper>
                 <table className="w-full text-left border-collapse">
                   <thead>
                     <tr className="bg-slate-50/80 border-b border-slate-200/80 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-                      <th className="py-3.5 px-4">Employee</th>
+                      <th className="py-3.5 px-4 sticky left-0 z-20 bg-slate-50 border-r border-slate-200/60">
+                        Employee
+                      </th>
                       <th className="py-3.5 px-4">Position & Employment</th>
                       <th className="py-3.5 px-4">Contract CTC & Deductions</th>
                       <th className="py-3.5 px-4 text-teal-700">
@@ -1964,7 +1985,7 @@ function EmployeesSectionContent() {
                         )}
                         {grp.list.map((emp) => (
                           <tr key={emp.id} className="hover:bg-slate-50/50">
-                            <td className="py-3.5 px-4">
+                            <td className="py-3.5 px-4 sticky left-0 z-10 bg-white border-r border-slate-100">
                               <div className="flex items-center gap-3">
                                 {renderAvatar(emp)}
                                 <div>
@@ -2138,7 +2159,7 @@ function EmployeesSectionContent() {
                     ))}
                   </tbody>
                 </table>
-              </div>
+              </ScrollableTableWrapper>
             </div>
           )}
         </div>
@@ -2153,8 +2174,9 @@ function EmployeesSectionContent() {
               <span>Organization Reporting Hierarchy</span>
             </h2>
             <p className="text-xs text-slate-500 mt-0.5">
-              Click &ldquo;Edit Profile&rdquo; on any card to update reporting
-              lines or work location
+              {isReadOnly
+                ? "Browse your organisation structure and reporting lines."
+                : "Click \u201cEdit Profile\u201d on any card to update reporting lines or work location"}
             </p>
           </div>
 

@@ -841,22 +841,92 @@ export function resolveOrganizationFavicon(
   return "/brand/samanvay-icon.png";
 }
 
+function resolveFaviconMimeType(rawHref: string): string | null {
+  const trimmed = rawHref.trim();
+  if (!trimmed) return null;
+
+  if (/^data:/i.test(trimmed)) {
+    const match = trimmed.match(/^data:([^;,]+)[;,]/i);
+    const mime = match?.[1]?.trim().toLowerCase();
+    return mime && mime.includes("/") ? mime : null;
+  }
+
+  const withoutHash = trimmed.split("#")[0] || "";
+  const pathname = (withoutHash.split("?")[0] || "").toLowerCase();
+  if (pathname === "/api/favicon" || pathname.endsWith("/api/favicon")) {
+    return null;
+  }
+
+  if (pathname.endsWith(".svg")) return "image/svg+xml";
+  if (pathname.endsWith(".png")) return "image/png";
+  if (pathname.endsWith(".ico")) return "image/x-icon";
+  if (pathname.endsWith(".webp")) return "image/webp";
+  if (pathname.endsWith(".jpg") || pathname.endsWith(".jpeg")) {
+    return "image/jpeg";
+  }
+  if (pathname.endsWith(".gif")) return "image/gif";
+  return null;
+}
+
+function withFaviconCacheBust(rawHref: string): string {
+  const trimmed = rawHref.trim();
+  if (!trimmed || /^data:/i.test(trimmed) || /^blob:/i.test(trimmed)) {
+    return trimmed;
+  }
+  const hashIdx = trimmed.indexOf("#");
+  const baseAndQuery = hashIdx >= 0 ? trimmed.slice(0, hashIdx) : trimmed;
+  const hash = hashIdx >= 0 ? trimmed.slice(hashIdx) : "";
+  const qIdx = baseAndQuery.indexOf("?");
+  const pathPart = qIdx >= 0 ? baseAndQuery.slice(0, qIdx) : baseAndQuery;
+  const queryPart = qIdx >= 0 ? baseAndQuery.slice(qIdx + 1) : "";
+  const params = new URLSearchParams(queryPart);
+  params.set("_fav", String(Date.now()));
+  return `${pathPart}?${params.toString()}${hash}`;
+}
+
 export function syncBrowserFavicon(href: string) {
   if (typeof document === "undefined" || !href) return;
   const head = document.head;
   if (!head) return;
 
-  const existingIcons = Array.from(
-    head.querySelectorAll('link[rel="icon"], link[rel="shortcut icon"], link[rel="apple-touch-icon"]')
+  const trimmed = href.trim();
+  if (!trimmed) return;
+
+  const mimeType = resolveFaviconMimeType(trimmed);
+  const effectiveHref = withFaviconCacheBust(trimmed);
+
+  // Remove ONLY previously appended links that we own (never React/Next.js-owned nodes)
+  const ownLinks = Array.from(
+    head.querySelectorAll<HTMLLinkElement>('link[data-samanvay-favicon="true"]')
   );
-  for (const el of existingIcons) {
-    el.parentNode?.removeChild(el);
+  for (const own of ownLinks) {
+    own.parentNode?.removeChild(own);
   }
 
+  // Update all existing React/Next.js-owned icon links in place without removing them
   for (const rel of ["icon", "shortcut icon", "apple-touch-icon"]) {
+    const existing = Array.from(
+      head.querySelectorAll<HTMLLinkElement>(`link[rel="${rel}"]`)
+    );
+    for (const link of existing) {
+      link.setAttribute("href", effectiveHref);
+      if (mimeType) {
+        link.setAttribute("type", mimeType);
+      } else {
+        link.removeAttribute("type");
+      }
+    }
+  }
+
+  // Append fresh owned icon links at the end of <head> to force immediate browser tab repaint
+  for (const rel of ["icon", "shortcut icon"]) {
     const link = document.createElement("link");
     link.rel = rel;
-    link.href = href;
+    if (mimeType) {
+      link.type = mimeType;
+    }
+    link.href = effectiveHref;
+    link.setAttribute("data-samanvay-favicon", "true");
     head.appendChild(link);
   }
 }

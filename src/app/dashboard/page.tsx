@@ -1,7 +1,9 @@
 "use client";
 
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
+import WorkspaceSetupChecklist from "@/components/WorkspaceSetupChecklist";
+import DashboardLifecycleChecklist from "@/components/DashboardLifecycleChecklist";
 import AppShell, { useWorkspaceSession } from "@/components/AppShell";
 import {
   HolidayIconBadge,
@@ -10,6 +12,7 @@ import {
 import { getHolidayTimingMeta, resolveHolidayOption } from "@/lib/holiday-icons";
 import { formatOrdinal } from "@/lib/celebrations";
 import {
+  ArrowUpRight,
   Award,
   BellRing,
   BookOpenCheck,
@@ -20,24 +23,33 @@ import {
   Check,
   CheckCircle2,
   Clock,
+  FileSignature,
   FileText,
   FolderLock,
   IndianRupee,
   Laptop,
   Megaphone,
   Plus,
+  RotateCcw,
   ShieldCheck,
   Sparkles,
   Trash2,
   UserCircle2,
+  Users,
   X,
 } from "lucide-react";
+
+interface AvailableRoleOption {
+  roleName: string;
+  label: string;
+}
 
 interface AnnouncementItem {
   id: string;
   title: string;
   message: string;
   priority: string;
+  targetRoles?: string[];
   createdBy: string;
   expiresAt: string | null;
   createdAt: string;
@@ -88,12 +100,33 @@ interface ApprovalRequestItem {
   createdAt: string;
 }
 
+type DashboardNotificationCategory =
+  | "APPROVALS"
+  | "DOCUMENTS"
+  | "LOANS_PAYROLL"
+  | "ANNOUNCEMENTS";
+
+type NotificationFilterTab = "ALL" | DashboardNotificationCategory;
+
+interface DashboardNotificationItem {
+  id: string;
+  category: DashboardNotificationCategory;
+  title: string;
+  message: string;
+  status: string;
+  createdAt: string;
+  href: string;
+  actionLabel?: string;
+  unread?: boolean;
+}
+
 interface DashboardPayload {
   user: {
     name: string;
     role: string;
     isFullAccess: boolean;
   };
+  availableRoles?: AvailableRoleOption[];
   announcements: AnnouncementItem[];
   celebrations: {
     birthdays: CelebrationPerson[];
@@ -101,6 +134,7 @@ interface DashboardPayload {
     markedDays?: MarkedDaySummary[];
   };
   customIcons?: unknown[];
+  notifications?: DashboardNotificationItem[];
   widgets: {
     attendance?: {
       scope: "ALL" | "SELF";
@@ -169,12 +203,130 @@ interface DashboardPayload {
   };
 }
 
+function formatAttendanceStatusLabel(status?: string): string {
+  if (!status) return "Not Marked";
+  const normalized = status.trim().toUpperCase();
+  const map: Record<string, string> = {
+    NOT_MARKED: "Not Marked",
+    UNMARKED: "Not Marked",
+    PRESENT: "Present",
+    ABSENT: "Absent",
+    LATE: "Late",
+    HALF_DAY: "Half Day",
+    ON_LEAVE: "On Leave",
+    HOLIDAY: "Holiday",
+    WEEKEND: "Weekend",
+  };
+  if (map[normalized]) return map[normalized];
+  return normalized
+    .replace(/_/g, " ")
+    .toLowerCase()
+    .replace(/\b\w/g, (c) => c.toUpperCase());
+}
+
+function formatNotificationStatus(status?: string): {
+  label: string;
+  className: string;
+} {
+  const normalized = String(status || "INFO")
+    .trim()
+    .toUpperCase();
+  switch (normalized) {
+    case "ACTION_REQUIRED":
+      return {
+        label: "Action Required",
+        className: "bg-rose-50 text-rose-700 border-rose-200",
+      };
+    case "PENDING":
+      return {
+        label: "Pending",
+        className: "bg-amber-50 text-amber-800 border-amber-200",
+      };
+    case "APPROVED":
+      return {
+        label: "Approved",
+        className: "bg-emerald-50 text-emerald-700 border-emerald-200",
+      };
+    case "REJECTED":
+      return {
+        label: "Rejected",
+        className: "bg-rose-50 text-rose-700 border-rose-200",
+      };
+    case "PAID":
+      return {
+        label: "Paid",
+        className: "bg-emerald-50 text-emerald-700 border-emerald-200",
+      };
+    default:
+      return {
+        label: "Info",
+        className: "bg-indigo-50 text-indigo-700 border-indigo-200",
+      };
+  }
+}
+
+function getNotificationCategoryMeta(category: DashboardNotificationCategory): {
+  label: string;
+  iconBg: string;
+  Icon: React.ComponentType<{ className?: string }>;
+} {
+  switch (category) {
+    case "DOCUMENTS":
+      return {
+        label: "Documents & E-Sign",
+        iconBg: "bg-violet-50 text-violet-600",
+        Icon: FileSignature,
+      };
+    case "LOANS_PAYROLL":
+      return {
+        label: "Loans & Payroll",
+        iconBg: "bg-emerald-50 text-emerald-600",
+        Icon: IndianRupee,
+      };
+    case "ANNOUNCEMENTS":
+      return {
+        label: "Announcements & Events",
+        iconBg: "bg-sky-50 text-sky-600",
+        Icon: Megaphone,
+      };
+    default:
+      return {
+        label: "Update Requests",
+        iconBg: "bg-amber-50 text-amber-600",
+        Icon: BellRing,
+      };
+  }
+}
+
+function formatRoleLabel(
+  roleName: string,
+  roleLabelMap: Map<string, string>
+): string {
+  const normalized = String(roleName || "")
+    .trim()
+    .toUpperCase();
+  if (!normalized) return "Member";
+  const mapped = roleLabelMap.get(normalized);
+  if (mapped) return mapped;
+  return normalized
+    .replace(/_/g, " ")
+    .toLowerCase()
+    .replace(/\b\w/g, (c) => c.toUpperCase());
+}
+
 function DashboardBody() {
-  const { user, isFullAccess, refreshSession, formatDate } =
-    useWorkspaceSession();
+  const {
+    user,
+    isFullAccess,
+    refreshSession,
+    dismissNotification,
+    formatDate,
+  } = useWorkspaceSession();
   const [data, setData] = useState<DashboardPayload | null>(null);
   const [approvals, setApprovals] = useState<ApprovalRequestItem[]>([]);
   const [canReviewApprovals, setCanReviewApprovals] = useState(false);
+  const [notificationTab, setNotificationTab] =
+    useState<NotificationFilterTab>("ALL");
   const [approvalFilter, setApprovalFilter] = useState<"PENDING" | "ALL">(
     "PENDING"
   );
@@ -186,6 +338,69 @@ function DashboardBody() {
     note: string;
   } | null>(null);
 
+  // Per-user dismissed notifications (persisted in localStorage)
+  const dismissedStorageKey = `samanvay_dismissed_notifs_v1_${user?.id || "anon"}`;
+  const [dismissedIds, setDismissedIds] = useState<string[]>([]);
+
+  useEffect(() => {
+    try {
+      const raw = window.localStorage.getItem(dismissedStorageKey);
+      if (!raw) {
+        setDismissedIds([]);
+        return;
+      }
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) {
+        setDismissedIds(
+          parsed.filter(
+            (v): v is string => typeof v === "string" && v.length > 0
+          )
+        );
+      } else {
+        setDismissedIds([]);
+      }
+    } catch {
+      setDismissedIds([]);
+    }
+  }, [dismissedStorageKey]);
+
+  const dismissedSet = useMemo(() => new Set(dismissedIds), [dismissedIds]);
+
+  const persistDismissedIds = useCallback(
+    (nextIds: string[]) => {
+      setDismissedIds(nextIds);
+      try {
+        if (nextIds.length === 0) {
+          window.localStorage.removeItem(dismissedStorageKey);
+        } else {
+          window.localStorage.setItem(
+            dismissedStorageKey,
+            JSON.stringify(nextIds)
+          );
+        }
+      } catch {
+        // Ignore storage quota or privacy mode errors
+      }
+    },
+    [dismissedStorageKey]
+  );
+
+  const handleDismissNotificationItem = useCallback(
+    (notifId: string, reviewedApprovalId?: string) => {
+      if (!dismissedSet.has(notifId)) {
+        persistDismissedIds([...dismissedIds, notifId]);
+      }
+      if (reviewedApprovalId) {
+        void dismissNotification(reviewedApprovalId);
+      }
+    },
+    [dismissedIds, dismissedSet, persistDismissedIds, dismissNotification]
+  );
+
+  const handleRestoreDismissedNotifications = useCallback(() => {
+    persistDismissedIds([]);
+  }, [persistDismissedIds]);
+
   // Announcement Modal
   const [showAnnModal, setShowAnnModal] = useState(false);
   const [annForm, setAnnForm] = useState({
@@ -193,6 +408,7 @@ function DashboardBody() {
     message: "",
     priority: "INFO",
     expiresAt: "",
+    targetRoles: [] as string[],
   });
   const [savingAnn, setSavingAnn] = useState(false);
 
@@ -250,11 +466,18 @@ function DashboardBody() {
           message: annForm.message,
           priority: annForm.priority,
           expiresAt: annForm.expiresAt || null,
+          targetRoles: annForm.targetRoles,
         }),
       });
       if (res.ok) {
         setShowAnnModal(false);
-        setAnnForm({ title: "", message: "", priority: "INFO", expiresAt: "" });
+        setAnnForm({
+          title: "",
+          message: "",
+          priority: "INFO",
+          expiresAt: "",
+          targetRoles: [],
+        });
         await loadDashboard();
       }
     } finally {
@@ -302,14 +525,97 @@ function DashboardBody() {
     }
   }
 
+  const availableRoles = useMemo<AvailableRoleOption[]>(() => {
+    const fromApi = data?.availableRoles || [];
+    if (fromApi.length > 0) return fromApi;
+    return [
+      { roleName: "ADMIN", label: "Admin" },
+      { roleName: "MANAGER", label: "Manager" },
+      { roleName: "EMPLOYEE", label: "Employee" },
+      { roleName: "ACCOUNTANT", label: "Accountant" },
+    ];
+  }, [data?.availableRoles]);
+
+  const roleLabelMap = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const r of availableRoles) {
+      map.set(r.roleName.trim().toUpperCase(), r.label || r.roleName);
+    }
+    return map;
+  }, [availableRoles]);
+
+  function toggleAnnTargetRole(roleName: string) {
+    const normalized = roleName.trim().toUpperCase();
+    setAnnForm((prev) => {
+      const exists = prev.targetRoles.includes(normalized);
+      const next = exists
+        ? prev.targetRoles.filter((r) => r !== normalized)
+        : [...prev.targetRoles, normalized];
+      return { ...prev, targetRoles: next };
+    });
+  }
+
   const widgets = data?.widgets || {};
   const birthdays = data?.celebrations?.birthdays || [];
   const anniversaries = data?.celebrations?.anniversaries || [];
   const markedDays = data?.celebrations?.markedDays || [];
-  const announcements = data?.announcements || [];
+  const rawAnnouncements = data?.announcements || [];
+  const seenAnnouncementKeys = new Set<string>();
+  const announcements = rawAnnouncements.filter((ann) => {
+    const key = `${(ann.title || "")
+      .trim()
+      .toLowerCase()
+      .replace(/\s+/g, " ")}::${(ann.message || "")
+      .trim()
+      .toLowerCase()
+      .replace(/\s+/g, " ")}`;
+    if (seenAnnouncementKeys.has(key)) return false;
+    seenAnnouncementKeys.add(key);
+    return true;
+  });
+
+  const visibleApprovals = approvals.filter(
+    (req) => !dismissedSet.has(`approval-${req.id}`)
+  );
+  const allNotifications = (data?.notifications || []).filter(
+    (n) => !dismissedSet.has(n.id)
+  );
+  const docNotifications = allNotifications.filter(
+    (n) => n.category === "DOCUMENTS"
+  );
+  const loanPayrollNotifications = allNotifications.filter(
+    (n) => n.category === "LOANS_PAYROLL"
+  );
+  const announcementNotifications = allNotifications.filter(
+    (n) => n.category === "ANNOUNCEMENTS"
+  );
+  const nonApprovalNotifications = allNotifications.filter(
+    (n) => n.category !== "APPROVALS"
+  );
+  const totalUnifiedCount =
+    visibleApprovals.length +
+    docNotifications.length +
+    loanPayrollNotifications.length +
+    announcementNotifications.length;
+
+  const visibleCategoryNotifications: DashboardNotificationItem[] =
+    notificationTab === "DOCUMENTS"
+      ? docNotifications
+      : notificationTab === "LOANS_PAYROLL"
+      ? loanPayrollNotifications
+      : notificationTab === "ANNOUNCEMENTS"
+      ? announcementNotifications
+      : notificationTab === "ALL"
+      ? nonApprovalNotifications
+      : [];
+
+  const showApprovalsSection =
+    notificationTab === "ALL" || notificationTab === "APPROVALS";
+  const showCategoryNotifications = notificationTab !== "APPROVALS";
 
   return (
     <div className="p-5 sm:p-8 max-w-7xl mx-auto space-y-6">
+      <WorkspaceSetupChecklist />
       {/* Top Greeting Header */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
@@ -384,6 +690,15 @@ function DashboardBody() {
                   : ann.priority === "CELEBRATION"
                   ? "bg-amber-500/25 text-amber-200 border-amber-400/40"
                   : "bg-indigo-500/25 text-indigo-200 border-indigo-400/40";
+              const targetRoles = Array.isArray(ann.targetRoles)
+                ? ann.targetRoles
+                : [];
+              const audienceText =
+                targetRoles.length === 0
+                  ? "All Roles"
+                  : `Roles: ${targetRoles
+                      .map((r) => formatRoleLabel(r, roleLabelMap))
+                      .join(", ")}`;
               return (
                 <div
                   key={ann.id}
@@ -392,11 +707,15 @@ function DashboardBody() {
                   <div className="space-y-1 min-w-0">
                     <div className="flex flex-wrap items-center gap-2">
                       <span
-                        className={`text-[10px] font-bold uppercase px-2 py-0.5 rounded-full border ${pill}`}
+                        className={`text-[10px] font-bold uppercase px-2 py-0.5 rounded-full border whitespace-nowrap ${pill}`}
                       >
                         {ann.priority}
                       </span>
-                      <span className="font-bold text-sm text-white">
+                      <span className="inline-flex items-center gap-1 text-[10px] font-semibold px-2 py-0.5 rounded-full border bg-white/10 text-slate-200 border-white/15 max-w-full">
+                        <Users className="w-2.5 h-2.5 shrink-0 text-indigo-300" />
+                        <span className="truncate">{audienceText}</span>
+                      </span>
+                      <span className="font-bold text-sm text-white break-words">
                         {ann.title}
                       </span>
                     </div>
@@ -427,10 +746,13 @@ function DashboardBody() {
         )}
       </div>
 
+      {/* EMPLOYEE LIFECYCLE DOCUMENT CHECKLIST (AUTO-HIDES WHEN COMPLETE) */}
+      <DashboardLifecycleChecklist />
+
       {/* 2. BIRTHDAY, WORK ANNIVERSARY & COMPANY MARKED DAYS */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
+      <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-5">
         {/* Birthdays Card */}
-        <div className="bg-white rounded-2xl border border-rose-200/70 shadow-2xs p-5 space-y-3 flex flex-col justify-between">
+        <div className="bg-white rounded-2xl border border-rose-200/70 shadow-2xs p-5 space-y-3 flex flex-col justify-between min-w-0">
           <div className="space-y-3">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
@@ -452,23 +774,24 @@ function DashboardBody() {
             </div>
 
             {birthdays.length === 0 ? (
-              <div className="text-xs text-slate-400 py-4 text-center bg-slate-50/70 rounded-xl">
-                No birthdays in the next 45 days. Add employee Date of Birth to
-                track reminders!
+              <div className="text-xs text-slate-400 py-4 px-3 text-center bg-slate-50/70 rounded-xl">
+                {isFullAccess
+                  ? "No birthdays in the next 45 days. Add employee Date of Birth to track reminders!"
+                  : "No upcoming team birthdays in the next 45 days."}
               </div>
             ) : (
               <div className="space-y-2">
                 {birthdays.map((b) => (
                   <div
                     key={b.id}
-                    className={`p-3 rounded-xl border flex items-center justify-between gap-3 ${
+                    className={`p-2.5 rounded-xl border flex items-center justify-between gap-2 ${
                       b.daysAway === 0
                         ? "bg-rose-50/80 border-rose-300"
                         : "bg-slate-50/60 border-slate-200/70"
                     }`}
                   >
-                    <div className="flex items-center gap-3 min-w-0">
-                      <div className="w-9 h-9 rounded-full bg-rose-100 text-rose-700 font-bold text-xs flex items-center justify-center overflow-hidden shrink-0">
+                    <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                      <div className="w-8 h-8 rounded-full bg-rose-100 text-rose-700 font-bold text-xs flex items-center justify-center overflow-hidden shrink-0">
                         {b.photoUrl ? (
                           <img
                             src={b.photoUrl}
@@ -490,7 +813,7 @@ function DashboardBody() {
                     </div>
                     <div className="text-right shrink-0">
                       <span
-                        className={`px-2.5 py-1 rounded-full text-[11px] font-bold ${
+                        className={`px-2 py-0.5 rounded-full text-[10px] font-bold whitespace-nowrap inline-block ${
                           b.daysAway === 0
                             ? "bg-rose-600 text-white"
                             : "bg-white border border-rose-200 text-rose-700"
@@ -519,7 +842,7 @@ function DashboardBody() {
         </div>
 
         {/* Work Anniversaries Card */}
-        <div className="bg-white rounded-2xl border border-amber-200/80 shadow-2xs p-5 space-y-3 flex flex-col justify-between">
+        <div className="bg-white rounded-2xl border border-amber-200/80 shadow-2xs p-5 space-y-3 flex flex-col justify-between min-w-0">
           <div className="space-y-3">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
@@ -549,14 +872,14 @@ function DashboardBody() {
                 {anniversaries.map((a) => (
                   <div
                     key={a.id}
-                    className={`p-3 rounded-xl border flex items-center justify-between gap-3 ${
+                    className={`p-2.5 rounded-xl border flex items-center justify-between gap-2 ${
                       a.daysAway === 0
                         ? "bg-amber-50/80 border-amber-300"
                         : "bg-slate-50/60 border-slate-200/70"
                     }`}
                   >
-                    <div className="flex items-center gap-3 min-w-0">
-                      <div className="w-9 h-9 rounded-full bg-amber-100 text-amber-800 font-bold text-xs flex items-center justify-center overflow-hidden shrink-0">
+                    <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                      <div className="w-8 h-8 rounded-full bg-amber-100 text-amber-800 font-bold text-xs flex items-center justify-center overflow-hidden shrink-0">
                         {a.photoUrl ? (
                           <img
                             src={a.photoUrl}
@@ -567,22 +890,24 @@ function DashboardBody() {
                           a.name.slice(0, 2).toUpperCase()
                         )}
                       </div>
-                      <div className="min-w-0">
-                        <div className="text-xs font-bold text-slate-900 flex items-center gap-1.5">
-                          <span className="truncate">{a.name}</span>
-                          <span className="px-2 py-0.2 rounded-full bg-amber-100 text-amber-900 text-[10px] font-extrabold shrink-0">
+                      <div className="min-w-0 flex-1">
+                        <div className="text-xs font-bold text-slate-900 truncate">
+                          {a.name}
+                        </div>
+                        <div className="flex items-center gap-1.5 min-w-0 mt-0.5">
+                          <span className="px-1.5 py-0.2 rounded-full bg-amber-100 text-amber-900 text-[10px] font-extrabold shrink-0 whitespace-nowrap">
                             {a.yearsCompleted} Yr
                             {a.yearsCompleted === 1 ? "" : "s"}
                           </span>
-                        </div>
-                        <div className="text-[11px] text-slate-500 truncate">
-                          {a.designation} • {a.department}
+                          <span className="text-[11px] text-slate-500 truncate">
+                            {a.designation} • {a.department}
+                          </span>
                         </div>
                       </div>
                     </div>
                     <div className="text-right shrink-0">
                       <span
-                        className={`px-2.5 py-1 rounded-full text-[11px] font-bold ${
+                        className={`px-2 py-0.5 rounded-full text-[10px] font-bold whitespace-nowrap inline-block ${
                           a.daysAway === 0
                             ? "bg-amber-600 text-white"
                             : "bg-white border border-amber-200 text-amber-800"
@@ -613,7 +938,7 @@ function DashboardBody() {
         {/* Company Founding & Manually Marked Special Days Card */}
         <div
           data-testid="dashboard-marked-days-card"
-          className="bg-white rounded-2xl border border-indigo-200/80 shadow-2xs p-5 space-y-3 flex flex-col justify-between"
+          className="bg-white rounded-2xl border border-indigo-200/80 shadow-2xs p-5 space-y-3 flex flex-col justify-between min-w-0 md:col-span-2 xl:col-span-1"
         >
           <div className="space-y-3">
             <div className="flex items-center justify-between gap-2">
@@ -661,7 +986,7 @@ function DashboardBody() {
                       key={md.id}
                       className={`p-2.5 rounded-xl border flex items-center justify-between gap-2.5 ${opt.theme.border} ${opt.theme.cardBg}`}
                     >
-                      <div className="flex items-center gap-2.5 min-w-0">
+                      <div className="flex items-center gap-2 min-w-0 flex-1">
                         <HolidayIconBadge
                           iconId={md.icon}
                           holiday={{
@@ -671,27 +996,29 @@ function DashboardBody() {
                           }}
                           size="xs"
                         />
-                        <div className="min-w-0">
-                          <div className="text-xs font-bold text-slate-900 truncate flex items-center gap-1.5">
-                            <span className="truncate">{md.title}</span>
+                        <div className="min-w-0 flex-1">
+                          <div className="text-xs font-bold text-slate-900 truncate">
+                            {md.title}
+                          </div>
+                          <div className="flex items-center gap-1.5 min-w-0 mt-0.5">
                             {md.yearsCompleted != null &&
                               md.yearsCompleted >= 1 && (
-                                <span className="px-1.5 py-0.2 rounded-full bg-white/90 border border-indigo-200 text-indigo-800 text-[10px] font-extrabold shrink-0">
+                                <span className="px-1.5 py-0.2 rounded-full bg-white/90 border border-indigo-200 text-indigo-800 text-[10px] font-extrabold shrink-0 whitespace-nowrap">
                                   {formatOrdinal(md.yearsCompleted)} Yr
                                 </span>
                               )}
-                          </div>
-                          <div className="text-[11px] text-slate-500 truncate">
-                            {md.originYear
-                              ? `Founded ${md.originYear} • ${md.categoryLabel}`
-                              : md.personOrSubLabel || md.categoryLabel}
+                            <span className="text-[11px] text-slate-500 truncate">
+                              {md.originYear
+                                ? `Founded ${md.originYear} • ${md.categoryLabel}`
+                                : md.personOrSubLabel || md.categoryLabel}
+                            </span>
                           </div>
                         </div>
                       </div>
 
                       <div className="text-right shrink-0">
                         <span
-                          className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                          className={`px-2 py-0.5 rounded-full text-[10px] font-bold whitespace-nowrap inline-block ${
                             md.daysAway === 0
                               ? "bg-indigo-600 text-white"
                               : "bg-white border border-indigo-200 text-indigo-800"
@@ -763,8 +1090,8 @@ function DashboardBody() {
               </div>
 
               {widgets.attendance.scope === "ALL" ? (
-                <div className="grid grid-cols-3 gap-2.5 text-center">
-                  <div className="p-2.5 rounded-xl bg-emerald-50/70">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-center">
+                  <div className="p-2.5 rounded-xl bg-emerald-50/70 min-w-0">
                     <div className="text-lg font-extrabold text-emerald-700">
                       {widgets.attendance.presentToday ?? 0}
                     </div>
@@ -772,7 +1099,7 @@ function DashboardBody() {
                       Present
                     </div>
                   </div>
-                  <div className="p-2.5 rounded-xl bg-amber-50/70">
+                  <div className="p-2.5 rounded-xl bg-amber-50/70 min-w-0">
                     <div className="text-lg font-extrabold text-amber-700">
                       {widgets.attendance.onLeaveToday ?? 0}
                     </div>
@@ -780,7 +1107,7 @@ function DashboardBody() {
                       On Leave
                     </div>
                   </div>
-                  <div className="p-2.5 rounded-xl bg-slate-100">
+                  <div className="p-2.5 rounded-xl bg-slate-100 min-w-0">
                     <div className="text-lg font-extrabold text-slate-800">
                       {widgets.attendance.totalEmployees ?? 0}
                     </div>
@@ -790,16 +1117,16 @@ function DashboardBody() {
                   </div>
                 </div>
               ) : (
-                <div className="grid grid-cols-3 gap-2.5 text-center">
-                  <div className="p-2.5 rounded-xl bg-indigo-50/70">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-center">
+                  <div className="p-2.5 rounded-xl bg-indigo-50/70 min-w-0">
                     <div className="text-xs font-extrabold text-indigo-800">
-                      {widgets.attendance.todayStatus}
+                      {formatAttendanceStatusLabel(widgets.attendance.todayStatus)}
                     </div>
                     <div className="text-[10px] text-indigo-600 mt-0.5">
                       Today
                     </div>
                   </div>
-                  <div className="p-2.5 rounded-xl bg-emerald-50/70">
+                  <div className="p-2.5 rounded-xl bg-emerald-50/70 min-w-0">
                     <div className="text-lg font-extrabold text-emerald-700">
                       {widgets.attendance.presentThisMonth ?? 0}d
                     </div>
@@ -807,7 +1134,7 @@ function DashboardBody() {
                       This Month
                     </div>
                   </div>
-                  <div className="p-2.5 rounded-xl bg-teal-50/70">
+                  <div className="p-2.5 rounded-xl bg-teal-50/70 min-w-0">
                     <div className="text-lg font-extrabold text-teal-700">
                       {widgets.attendance.freeLeaveQuota ?? 0}d
                     </div>
@@ -961,12 +1288,12 @@ function DashboardBody() {
           {/* Organization Policies Widget */}
           {widgets.policies && (
             <div className="bg-white rounded-2xl border border-slate-200/80 shadow-2xs p-5 flex flex-col justify-between space-y-4">
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2.5">
-                  <div className="w-9 h-9 rounded-xl bg-teal-50 text-teal-600 flex items-center justify-center">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <div className="w-9 h-9 rounded-xl bg-teal-50 text-teal-600 flex items-center justify-center shrink-0">
                     <BookOpenCheck className="w-5 h-5" />
                   </div>
-                  <div>
+                  <div className="min-w-0">
                     <h3 className="text-sm font-bold text-slate-900">
                       Organization Policies
                     </h3>
@@ -975,7 +1302,7 @@ function DashboardBody() {
                     </p>
                   </div>
                 </div>
-                <span className="text-[10px] font-bold uppercase px-2 py-0.5 rounded bg-slate-100 text-slate-600">
+                <span className="text-[10px] font-bold uppercase px-2 py-0.5 rounded bg-slate-100 text-slate-600 whitespace-nowrap shrink-0">
                   {widgets.policies.access === "WRITE"
                     ? "Read & Write"
                     : "Read Only"}
@@ -1170,236 +1497,447 @@ function DashboardBody() {
         </div>
       )}
 
-      {/* 4. CHANGE APPROVAL WORKFLOW CENTER (#approvals) */}
+      {/* 4. UNIFIED NOTIFICATIONS & UPDATE REQUESTS CENTER (#approvals) */}
       <div
         id="approvals"
         className="bg-white rounded-2xl border border-slate-200/90 shadow-2xs overflow-hidden"
       >
-        <div className="px-6 py-4 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5">
-            <div className="w-9 h-9 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center">
-              <BellRing className="w-5 h-5" />
+        <div className="px-4 sm:px-6 py-4 border-b border-slate-100 space-y-3">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="flex items-start sm:items-center gap-2.5 min-w-0">
+              <div className="w-9 h-9 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center shrink-0">
+                <BellRing className="w-5 h-5" />
+              </div>
+              <div className="min-w-0">
+                <h2 className="text-base font-bold text-slate-900">
+                  Notifications &amp; Update Requests
+                </h2>
+                <p className="text-xs text-slate-500">
+                  {isFullAccess || canReviewApprovals
+                    ? "Unified workspace inbox for approval requests, e-signatures, loans, salary slips, announcements & upcoming events."
+                    : "Track your submitted update requests, pending e-signatures, loan proposals, salary slips & upcoming company events."}
+                </p>
+              </div>
             </div>
-            <div>
-              <h2 className="text-base font-bold text-slate-900">
-                {isFullAccess || canReviewApprovals
-                  ? "Role Change Approval Requests (Admin, Manager & Approver Inbox)"
-                  : "My Submitted Update Requests (Pending Admin / Manager Approval)"}
-              </h2>
-              <p className="text-xs text-slate-500">
-                {isFullAccess || canReviewApprovals
-                  ? "Any profile, login email, or module update submitted by employees stays staged here until approved."
-                  : "Updates you make across permitted modules are queued here and take effect as soon as an Admin, Manager, or authorized approver approves them."}
-              </p>
-            </div>
+
+            {(showApprovalsSection || dismissedIds.length > 0) && (
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                {dismissedIds.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={handleRestoreDismissedNotifications}
+                    className="h-8 px-3 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-600 hover:text-slate-900 text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition cursor-pointer"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5 shrink-0" />
+                    <span>Restore removed ({dismissedIds.length})</span>
+                  </button>
+                )}
+                {showApprovalsSection && (
+                  <div className="inline-flex items-center rounded-xl bg-slate-100 p-1 gap-1 w-fit shrink-0">
+                    {(["PENDING", "ALL"] as const).map((st) => (
+                      <button
+                        key={st}
+                        type="button"
+                        onClick={() => setApprovalFilter(st)}
+                        className={`h-8 px-3 rounded-lg text-xs font-bold inline-flex items-center justify-center whitespace-nowrap shrink-0 transition cursor-pointer ${
+                          approvalFilter === st
+                            ? "bg-white text-slate-900 shadow-2xs"
+                            : "text-slate-600 hover:text-slate-900"
+                        }`}
+                      >
+                        {st === "PENDING" ? "Pending Only" : "All History"}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
           </div>
 
-          <div className="inline-flex rounded-xl bg-slate-100 p-1 gap-1 w-fit">
-            {(["PENDING", "ALL"] as const).map((st) => (
-              <button
-                key={st}
-                type="button"
-                onClick={() => setApprovalFilter(st)}
-                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer ${
-                  approvalFilter === st
-                    ? "bg-white text-slate-900 shadow-2xs"
-                    : "text-slate-600 hover:text-slate-900"
-                }`}
-              >
-                {st === "PENDING" ? "Pending Only" : "All History"}
-              </button>
-            ))}
+          {/* Unified Single-Line Category Filter Tabs */}
+          <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+            {(
+              [
+                { id: "ALL", label: `All (${totalUnifiedCount})` },
+                {
+                  id: "APPROVALS",
+                  label: `Update Requests (${visibleApprovals.length})`,
+                },
+                {
+                  id: "DOCUMENTS",
+                  label: `Documents & E-Sign (${docNotifications.length})`,
+                },
+                {
+                  id: "LOANS_PAYROLL",
+                  label: `Loans & Payroll (${loanPayrollNotifications.length})`,
+                },
+                {
+                  id: "ANNOUNCEMENTS",
+                  label: `Announcements & Events (${announcementNotifications.length})`,
+                },
+              ] as Array<{ id: NotificationFilterTab; label: string }>
+            ).map((tab) => {
+              const active = notificationTab === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setNotificationTab(tab.id)}
+                  className={`h-8 px-3 rounded-lg text-xs font-bold inline-flex items-center justify-center whitespace-nowrap shrink-0 border transition cursor-pointer ${
+                    active
+                      ? "bg-indigo-600 text-white border-indigo-600 shadow-2xs"
+                      : "bg-slate-50 text-slate-700 border-slate-200/80 hover:bg-slate-100 hover:text-slate-900"
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              );
+            })}
           </div>
         </div>
 
-        {approvals.length === 0 ? (
+        {/* Empty State */}
+        {(notificationTab === "APPROVALS" && visibleApprovals.length === 0) ||
+        (notificationTab !== "APPROVALS" &&
+          notificationTab !== "ALL" &&
+          visibleCategoryNotifications.length === 0) ||
+        (notificationTab === "ALL" &&
+          visibleApprovals.length === 0 &&
+          visibleCategoryNotifications.length === 0) ? (
           <div className="p-8 text-center text-xs text-slate-500 flex flex-col items-center gap-2">
             <CheckCircle2 className="w-7 h-7 text-emerald-500" />
             <span>
-              {approvalFilter === "PENDING"
-                ? "All caught up! No pending approval requests."
-                : "No change approval requests recorded yet."}
+              {notificationTab === "APPROVALS"
+                ? approvalFilter === "PENDING"
+                  ? "All caught up! No pending update requests."
+                  : "No update requests recorded yet."
+                : notificationTab === "DOCUMENTS"
+                ? "No pending e-signatures or recent vault documents."
+                : notificationTab === "LOANS_PAYROLL"
+                ? "No actionable loans or recent salary slip notifications."
+                : notificationTab === "ANNOUNCEMENTS"
+                ? "No active announcements or events in the next 7 days."
+                : "All caught up! No active notifications or pending requests."}
             </span>
           </div>
         ) : (
           <div className="divide-y divide-slate-100">
-            {approvals.map((req) => {
-              const badge =
-                req.status === "APPROVED"
-                  ? "bg-emerald-50 text-emerald-700 border-emerald-200"
-                  : req.status === "REJECTED"
-                  ? "bg-rose-50 text-rose-700 border-rose-200"
-                  : "bg-amber-50 text-amber-800 border-amber-200";
+            {/* Inline Actionable Update Requests (Approval Workflow) */}
+            {showApprovalsSection &&
+              visibleApprovals.map((req) => {
+                const isReviewedDecision =
+                  req.status === "APPROVED" || req.status === "REJECTED";
+                const badge =
+                  req.status === "APPROVED"
+                    ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                    : req.status === "REJECTED"
+                    ? "bg-rose-50 text-rose-700 border-rose-200"
+                    : "bg-amber-50 text-amber-800 border-amber-200";
 
-              return (
-                <div
-                  key={req.id}
-                  className="p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4 hover:bg-slate-50/60"
-                >
-                  <div className="space-y-1.5 min-w-0 flex-1">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span
-                        className={`px-2.5 py-0.5 rounded-full border text-[10px] font-bold uppercase ${badge}`}
-                      >
-                        {req.status}
-                      </span>
-                      <span className="px-2 py-0.5 rounded bg-indigo-50 text-indigo-700 text-[10px] font-bold uppercase">
-                        {req.module} • {req.actionType}
-                      </span>
-                      <span className="text-xs text-slate-500">
-                        by{" "}
-                        <b className="text-slate-800">{req.requesterName}</b> (
-                        {req.requesterRole})
-                      </span>
-                    </div>
-
-                    <div className="text-sm font-bold text-slate-900">
-                      {req.title}
-                    </div>
-
-                    {Object.keys(req.beforeData || {}).length > 0 ? (
-                      <div className="text-[11px] text-slate-700 bg-slate-50 border border-slate-200/70 rounded-xl px-3 py-2 flex flex-wrap gap-x-4 gap-y-1">
-                        {Object.keys(req.proposedData || {})
-                          .filter((k) => k !== "photoUrl" && k !== "fileDataUrl")
-                          .map((k) => (
-                            <span key={k}>
-                              <b className="text-slate-800">{k}:</b>{" "}
-                              <span className="line-through text-slate-400">
-                                {String(
-                                  (req.beforeData as Record<string, unknown>)?.[
-                                    k
-                                  ] ?? "—"
-                                )}
-                              </span>{" "}
-                              →{" "}
-                              <b className="text-indigo-700">
-                                {String(
-                                  (
-                                    req.proposedData as Record<string, unknown>
-                                  )?.[k] ?? "—"
-                                )}
-                              </b>
-                            </span>
-                          ))}
+                return (
+                  <div
+                    key={req.id}
+                    className="p-4 sm:p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4 hover:bg-slate-50/60"
+                  >
+                    <div className="space-y-1.5 min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span
+                          className={`px-2.5 py-0.5 rounded-full border text-[10px] font-bold uppercase whitespace-nowrap ${badge}`}
+                        >
+                          {req.status}
+                        </span>
+                        <span className="px-2 py-0.5 rounded bg-indigo-50 text-indigo-700 text-[10px] font-bold uppercase whitespace-nowrap">
+                          {req.module} • {req.actionType}
+                        </span>
+                        <span className="text-xs text-slate-500 break-words">
+                          by{" "}
+                          <b className="text-slate-800">{req.requesterName}</b>{" "}
+                          ({req.requesterRole})
+                        </span>
                       </div>
-                    ) : req.actionType === "CREATE_LEAVE" ? (
-                      <div className="text-xs text-slate-700 bg-slate-50 border border-slate-200/80 rounded-xl p-3 space-y-2">
-                        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px]">
-                          <span>
-                            <b className="text-slate-800">Dates:</b>{" "}
-                            {req.proposedData?.startDate
-                              ? formatDate(String(req.proposedData.startDate))
-                              : "—"}
-                            {req.proposedData?.endDate &&
-                            req.proposedData?.endDate !==
-                              req.proposedData?.startDate
-                              ? ` → ${formatDate(String(req.proposedData.endDate))}`
-                              : ""}
-                          </span>
-                          <span>
-                            <b className="text-slate-800">Total Days:</b>{" "}
-                            {String(req.proposedData?.daysCount ?? "—")}d
-                          </span>
-                          {Number(req.proposedData?.paidPortionDays || 0) > 0 && (
-                            <span className="px-2 py-0.5 rounded bg-teal-50 text-teal-800 border border-teal-200 font-semibold">
-                              Free: {String(req.proposedData.paidPortionDays)}d
+
+                      <div className="text-sm font-bold text-slate-900 break-words">
+                        {req.title}
+                      </div>
+
+                      {Object.keys(req.beforeData || {}).length > 0 ? (
+                        <div className="text-[11px] text-slate-700 bg-slate-50 border border-slate-200/70 rounded-xl px-3 py-2 flex flex-wrap gap-x-4 gap-y-1">
+                          {Object.keys(req.proposedData || {})
+                            .filter(
+                              (k) => k !== "photoUrl" && k !== "fileDataUrl"
+                            )
+                            .map((k) => (
+                              <span key={k} className="break-words">
+                                <b className="text-slate-800">{k}:</b>{" "}
+                                <span className="line-through text-slate-400">
+                                  {String(
+                                    (
+                                      req.beforeData as Record<string, unknown>
+                                    )?.[k] ?? "—"
+                                  )}
+                                </span>{" "}
+                                →{" "}
+                                <b className="text-indigo-700">
+                                  {String(
+                                    (
+                                      req.proposedData as Record<
+                                        string,
+                                        unknown
+                                      >
+                                    )?.[k] ?? "—"
+                                  )}
+                                </b>
+                              </span>
+                            ))}
+                        </div>
+                      ) : req.actionType === "CREATE_LEAVE" ? (
+                        <div className="text-xs text-slate-700 bg-slate-50 border border-slate-200/80 rounded-xl p-3 space-y-2">
+                          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px]">
+                            <span>
+                              <b className="text-slate-800">Dates:</b>{" "}
+                              {req.proposedData?.startDate
+                                ? formatDate(String(req.proposedData.startDate))
+                                : "—"}
+                              {req.proposedData?.endDate &&
+                              req.proposedData?.endDate !==
+                                req.proposedData?.startDate
+                                ? ` → ${formatDate(
+                                    String(req.proposedData.endDate)
+                                  )}`
+                                : ""}
                             </span>
-                          )}
-                          {Number(req.proposedData?.unpaidPortionDays || 0) >
-                            0 && (
-                            <span className="px-2 py-0.5 rounded bg-rose-50 text-rose-800 border border-rose-200 font-semibold">
-                              Unpaid:{" "}
-                              {String(req.proposedData.unpaidPortionDays)}d
+                            <span>
+                              <b className="text-slate-800">Total Days:</b>{" "}
+                              {String(req.proposedData?.daysCount ?? "—")}d
                             </span>
+                            {Number(req.proposedData?.paidPortionDays || 0) >
+                              0 && (
+                              <span className="px-2 py-0.5 rounded bg-teal-50 text-teal-800 border border-teal-200 font-semibold">
+                                Free:{" "}
+                                {String(req.proposedData.paidPortionDays)}d
+                              </span>
+                            )}
+                            {Number(req.proposedData?.unpaidPortionDays || 0) >
+                              0 && (
+                              <span className="px-2 py-0.5 rounded bg-rose-50 text-rose-800 border border-rose-200 font-semibold">
+                                Unpaid:{" "}
+                                {String(req.proposedData.unpaidPortionDays)}d
+                              </span>
+                            )}
+                          </div>
+                          {Boolean(req.proposedData?.reason) && (
+                            <div className="bg-white border border-slate-200/80 rounded-lg p-2.5 text-xs text-slate-800 whitespace-pre-wrap leading-relaxed">
+                              {String(req.proposedData.reason)}
+                            </div>
                           )}
                         </div>
-                        {Boolean(req.proposedData?.reason) && (
-                          <div className="bg-white border border-slate-200/80 rounded-lg p-2.5 text-xs text-slate-800 whitespace-pre-wrap leading-relaxed">
-                            {String(req.proposedData.reason)}
+                      ) : Boolean(req.proposedData?.subtitle) ? (
+                        <div className="text-xs text-slate-700 bg-slate-50 border border-slate-200/80 rounded-xl p-3 space-y-1">
+                          {Boolean(req.proposedData?.title) && (
+                            <div className="font-semibold text-slate-900">
+                              {String(req.proposedData.title)}
+                            </div>
+                          )}
+                          <div className="whitespace-pre-wrap leading-relaxed text-slate-700">
+                            {String(req.proposedData.subtitle)}
                           </div>
-                        )}
-                      </div>
-                    ) : Boolean(req.proposedData?.subtitle) ? (
-                      <div className="text-xs text-slate-700 bg-slate-50 border border-slate-200/80 rounded-xl p-3 space-y-1">
-                        {Boolean(req.proposedData?.title) && (
-                          <div className="font-semibold text-slate-900">
-                            {String(req.proposedData.title)}
-                          </div>
-                        )}
-                        <div className="whitespace-pre-wrap leading-relaxed text-slate-700">
-                          {String(req.proposedData.subtitle)}
                         </div>
+                      ) : (
+                        <div className="text-[11px] font-mono text-slate-600 bg-slate-50 border border-slate-200/70 rounded-xl px-3 py-2 overflow-x-auto">
+                          Proposed:{" "}
+                          {JSON.stringify(req.proposedData).slice(0, 260)}
+                          {JSON.stringify(req.proposedData).length > 260
+                            ? "..."
+                            : ""}
+                        </div>
+                      )}
+
+                      {req.reviewedBy && (
+                        <div
+                          className={`text-xs font-medium ${
+                            req.status === "REJECTED"
+                              ? "text-rose-700"
+                              : "text-emerald-700"
+                          }`}
+                        >
+                          {req.status === "REJECTED"
+                            ? "Rejected by "
+                            : "Approved by "}
+                          <b>{req.reviewedBy}</b>
+                          {req.reviewNote ? ` — Note: "${req.reviewNote}"` : ""}
+                        </div>
+                      )}
+                    </div>
+
+                    {(req.canReview ?? isFullAccess) &&
+                    req.status === "PENDING" ? (
+                      <div className="flex flex-wrap items-center gap-2 shrink-0">
+                        <button
+                          type="button"
+                          disabled={processingId === req.id}
+                          onClick={() =>
+                            handleApprovalDecision(req.id, "APPROVE")
+                          }
+                          className="h-9 px-3.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer shadow-2xs"
+                        >
+                          <Check className="w-3.5 h-3.5 shrink-0" />
+                          <span>Approve &amp; Apply</span>
+                        </button>
+                        <button
+                          type="button"
+                          disabled={processingId === req.id}
+                          onClick={() =>
+                            setRejectDialog({
+                              id: req.id,
+                              title: req.title,
+                              note: "",
+                            })
+                          }
+                          className="h-9 px-3.5 rounded-xl border border-rose-200 bg-rose-50 hover:bg-rose-100 disabled:opacity-50 text-rose-700 text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
+                        >
+                          <X className="w-3.5 h-3.5 shrink-0" />
+                          <span>Reject</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            handleDismissNotificationItem(`approval-${req.id}`)
+                          }
+                          aria-label="Remove notification"
+                          title="Remove notification"
+                          className="h-9 w-9 rounded-xl border border-slate-200 bg-white hover:bg-rose-50 hover:border-rose-200 text-slate-400 hover:text-rose-600 inline-flex items-center justify-center shrink-0 transition cursor-pointer"
+                        >
+                          <X className="w-4 h-4" />
+                        </button>
                       </div>
                     ) : (
-                      <div className="text-[11px] font-mono text-slate-600 bg-slate-50 border border-slate-200/70 rounded-xl px-3 py-2 overflow-x-auto">
-                        Proposed:{" "}
-                        {JSON.stringify(req.proposedData).slice(0, 260)}
-                        {JSON.stringify(req.proposedData).length > 260
-                          ? "..."
-                          : ""}
-                      </div>
-                    )}
-
-                    {req.reviewedBy && (
-                      <div
-                        className={`text-xs font-medium ${
-                          req.status === "REJECTED"
-                            ? "text-rose-700"
-                            : "text-emerald-700"
-                        }`}
-                      >
-                        {req.status === "REJECTED"
-                          ? "Rejected by "
-                          : "Approved by "}
-                        <b>{req.reviewedBy}</b>
-                        {req.reviewNote ? ` — Note: "${req.reviewNote}"` : ""}
+                      <div className="flex items-center justify-between sm:justify-end gap-2.5 shrink-0">
+                        <div className="flex items-center gap-1.5 text-xs text-slate-400 shrink-0 whitespace-nowrap">
+                          <Clock className="w-3.5 h-3.5 shrink-0" />
+                          <span>
+                            {new Date(req.createdAt).toLocaleDateString(
+                              "en-IN",
+                              {
+                                day: "2-digit",
+                                month: "short",
+                              }
+                            )}
+                          </span>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            handleDismissNotificationItem(
+                              `approval-${req.id}`,
+                              isReviewedDecision ? req.id : undefined
+                            )
+                          }
+                          aria-label="Remove notification"
+                          title="Remove notification"
+                          className="h-8 w-8 rounded-lg border border-slate-200 bg-white hover:bg-rose-50 hover:border-rose-200 text-slate-400 hover:text-rose-600 inline-flex items-center justify-center shrink-0 transition cursor-pointer"
+                        >
+                          <X className="w-3.5 h-3.5" />
+                        </button>
                       </div>
                     )}
                   </div>
+                );
+              })}
 
-                  {(req.canReview ?? isFullAccess) && req.status === "PENDING" ? (
-                    <div className="flex items-center gap-2 shrink-0">
-                      <button
-                        type="button"
-                        disabled={processingId === req.id}
-                        onClick={() =>
-                          handleApprovalDecision(req.id, "APPROVE")
-                        }
-                        className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer shadow-2xs"
+            {/* Workspace Notification Cards (Documents & E-Sign, Loans & Payroll, Announcements & Events) */}
+            {showCategoryNotifications &&
+              visibleCategoryNotifications.map((item) => {
+                const statusMeta = formatNotificationStatus(item.status);
+                const catMeta = getNotificationCategoryMeta(item.category);
+                const CatIcon = catMeta.Icon;
+                const actionText = item.actionLabel || "Open";
+
+                return (
+                  <div
+                    key={item.id}
+                    className="p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3.5 hover:bg-slate-50/60"
+                  >
+                    <div className="flex items-start gap-3 min-w-0 flex-1">
+                      <div
+                        className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 mt-0.5 ${catMeta.iconBg}`}
                       >
-                        <Check className="w-3.5 h-3.5" />
-                        <span>Approve & Apply</span>
-                      </button>
-                      <button
-                        type="button"
-                        disabled={processingId === req.id}
-                        onClick={() =>
-                          setRejectDialog({
-                            id: req.id,
-                            title: req.title,
-                            note: "",
-                          })
-                        }
-                        className="px-3.5 py-2 rounded-xl border border-rose-200 bg-rose-50 hover:bg-rose-100 disabled:opacity-50 text-rose-700 text-xs font-bold flex items-center gap-1.5 cursor-pointer"
-                      >
-                        <X className="w-3.5 h-3.5" />
-                        <span>Reject</span>
-                      </button>
+                        <CatIcon className="w-4 h-4" />
+                      </div>
+                      <div className="space-y-1 min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span
+                            className={`px-2 py-0.5 rounded-full border text-[10px] font-bold whitespace-nowrap ${statusMeta.className}`}
+                          >
+                            {statusMeta.label}
+                          </span>
+                          <span className="text-[11px] font-semibold text-slate-500 whitespace-nowrap">
+                            {catMeta.label}
+                          </span>
+                          {item.unread && (
+                            <span
+                              className="w-2 h-2 rounded-full bg-indigo-600 shrink-0"
+                              title="Needs attention"
+                            />
+                          )}
+                        </div>
+                        <div className="text-sm font-bold text-slate-900 break-words">
+                          {item.title}
+                        </div>
+                        <p className="text-xs text-slate-600 leading-relaxed break-words">
+                          {item.message}
+                        </p>
+                      </div>
                     </div>
-                  ) : (
-                    <div className="flex items-center gap-1.5 text-xs text-slate-400 shrink-0">
-                      <Clock className="w-3.5 h-3.5" />
-                      <span>
-                        {new Date(req.createdAt).toLocaleDateString("en-IN", {
-                          day: "2-digit",
-                          month: "short",
-                        })}
-                      </span>
+
+                    <div className="flex items-center justify-between sm:justify-end gap-2.5 pl-12 sm:pl-0 shrink-0">
+                      <div className="flex items-center gap-1 text-xs text-slate-400 whitespace-nowrap">
+                        <Clock className="w-3.5 h-3.5 shrink-0" />
+                        <span>
+                          {new Date(item.createdAt).toLocaleDateString(
+                            "en-IN",
+                            {
+                              day: "2-digit",
+                              month: "short",
+                            }
+                          )}
+                        </span>
+                      </div>
+                      <div className="flex items-center gap-2 shrink-0">
+                        <Link
+                          href={item.href}
+                          data-ro-keep="true"
+                          className={`h-8 px-3 rounded-lg text-xs font-bold inline-flex items-center gap-1 whitespace-nowrap shrink-0 transition ${
+                            item.status === "ACTION_REQUIRED"
+                              ? "bg-indigo-600 hover:bg-indigo-700 text-white shadow-2xs"
+                              : "border border-slate-200 bg-white hover:bg-slate-50 text-slate-700"
+                          }`}
+                        >
+                          <span>{actionText}</span>
+                          <ArrowUpRight className="w-3.5 h-3.5 shrink-0" />
+                        </Link>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            handleDismissNotificationItem(
+                              item.id,
+                              item.id.startsWith("approval-") &&
+                                (item.status === "APPROVED" ||
+                                  item.status === "REJECTED")
+                                ? item.id.slice("approval-".length)
+                                : undefined
+                            )
+                          }
+                          aria-label="Remove notification"
+                          title="Remove notification"
+                          className="h-8 w-8 rounded-lg border border-slate-200 bg-white hover:bg-rose-50 hover:border-rose-200 text-slate-400 hover:text-rose-600 inline-flex items-center justify-center shrink-0 transition cursor-pointer"
+                        >
+                          <X className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
                     </div>
-                  )}
-                </div>
-              );
-            })}
+                  </div>
+                );
+              })}
           </div>
         )}
       </div>
@@ -1407,7 +1945,7 @@ function DashboardBody() {
       {/* REJECT REQUEST REASON MODAL */}
       {rejectDialog && (
         <div className="fixed inset-0 z-50 bg-slate-900/55 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-3xl border border-slate-200 shadow-xl w-full max-w-md overflow-hidden">
+          <div className="bg-white rounded-3xl border border-slate-200 shadow-xl w-full max-w-md max-h-[90vh] overflow-y-auto">
             <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between bg-rose-50/60">
               <div className="font-bold text-rose-900 text-sm">
                 Reject Change Request
@@ -1475,7 +2013,7 @@ function DashboardBody() {
       {/* POST ANNOUNCEMENT MODAL */}
       {showAnnModal && (
         <div className="fixed inset-0 z-50 bg-slate-900/55 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-3xl border border-slate-200 shadow-xl w-full max-w-lg overflow-hidden">
+          <div className="bg-white rounded-3xl border border-slate-200 shadow-xl w-full max-w-lg max-h-[90vh] overflow-y-auto">
             <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between">
               <div className="flex items-center gap-2 font-bold text-slate-900">
                 <Sparkles className="w-4 h-4 text-indigo-600" />
@@ -1516,11 +2054,70 @@ function DashboardBody() {
                   onChange={(e) =>
                     setAnnForm((p) => ({ ...p, message: e.target.value }))
                   }
-                  placeholder="Write announcement visible to all logged-in roles..."
+                  placeholder="Write announcement visible to the selected roles..."
                   className="w-full px-3.5 py-2 rounded-xl border border-slate-200 text-sm"
                 />
               </div>
-              <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-bold uppercase text-slate-600 mb-1.5">
+                  Visible To (Roles)
+                </label>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setAnnForm((p) => ({ ...p, targetRoles: [] }))
+                    }
+                    aria-pressed={annForm.targetRoles.length === 0}
+                    className={`h-8 px-3 rounded-full text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap border transition cursor-pointer ${
+                      annForm.targetRoles.length === 0
+                        ? "bg-indigo-600 text-white border-indigo-600 shadow-2xs"
+                        : "bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100"
+                    }`}
+                  >
+                    {annForm.targetRoles.length === 0 && (
+                      <Check className="w-3.5 h-3.5 shrink-0" />
+                    )}
+                    <span>All Roles</span>
+                  </button>
+                  {availableRoles.map((roleOpt) => {
+                    const norm = roleOpt.roleName.trim().toUpperCase();
+                    const selected = annForm.targetRoles.includes(norm);
+                    return (
+                      <button
+                        key={roleOpt.roleName}
+                        type="button"
+                        onClick={() => toggleAnnTargetRole(norm)}
+                        aria-pressed={selected}
+                        className={`h-8 px-3 rounded-full text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap border transition cursor-pointer ${
+                          selected
+                            ? "bg-indigo-50 text-indigo-800 border-indigo-400 shadow-2xs"
+                            : "bg-white text-slate-600 border-slate-200 hover:bg-slate-50 hover:text-slate-900"
+                        }`}
+                      >
+                        <span
+                          className={`w-3.5 h-3.5 rounded flex items-center justify-center border shrink-0 ${
+                            selected
+                              ? "bg-indigo-600 border-indigo-600 text-white"
+                              : "border-slate-300 bg-white"
+                          }`}
+                        >
+                          {selected && <Check className="w-2.5 h-2.5" />}
+                        </span>
+                        <span>{roleOpt.label || roleOpt.roleName}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+                <p className="text-[11px] text-slate-500 mt-1.5">
+                  {annForm.targetRoles.length === 0
+                    ? "Visible to all logged-in roles across the organization."
+                    : `Visible to: ${annForm.targetRoles
+                        .map((r) => formatRoleLabel(r, roleLabelMap))
+                        .join(", ")} (Admins always see all announcements).`}
+                </p>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs font-bold uppercase text-slate-600 mb-1">
                     Badge Type

@@ -28,6 +28,10 @@ const InvoiceClientsPanel = dynamic(
   () => import("@/components/InvoiceClientsPanel"),
   { loading: () => <WorkspacePanelSkeleton /> }
 );
+const InvoiceAgenciesPanel = dynamic(
+  () => import("@/components/InvoiceAgenciesPanel"),
+  { loading: () => <WorkspacePanelSkeleton /> }
+);
 import InfoTooltip from "@/components/InfoTooltip";
 
 function InvoicesContent() {
@@ -56,6 +60,7 @@ function InvoicesContent() {
       {activeTab === "rent" && <InvoiceRentPanel />}
       {activeTab === "templates" && <InvoiceTemplatesPanel />}
       {activeTab === "clients" && <InvoiceClientsPanel />}
+      {activeTab === "agencies" && <InvoiceAgenciesPanel />}
     </div>
   );
 }

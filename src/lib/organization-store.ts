@@ -8,6 +8,15 @@ import { parsePortalThemeConfig, type PortalThemeConfig } from "@/lib/portal-the
 
 export const ACTIVE_ORG_COOKIE = "stock_att_org";
 
+export interface OrganizationContact {
+  id: string;
+  label: string;
+  name?: string;
+  phone?: string;
+  email?: string;
+  isPrimary?: boolean;
+}
+
 export interface OrganizationData {
   id: string;
   isDefault: boolean;
@@ -20,8 +29,114 @@ export interface OrganizationData {
   companyPhone: string;
   companyWebsite: string;
   companyTaxId: string;
+  companyGstin: string;
+  companyTan: string;
+  companyCin: string;
+  companyContacts: OrganizationContact[];
   payslipConfig: PayslipConfig;
   portalTheme: PortalThemeConfig;
+}
+
+export function parseLegacyTaxIds(companyTaxId?: string | null): {
+  gstin: string;
+  tan: string;
+  cin: string;
+} {
+  const raw = String(companyTaxId || "").trim();
+  if (!raw) {
+    return { gstin: "", tan: "", cin: "" };
+  }
+
+  const extract = (label: string) => {
+    const regex = new RegExp(
+      `(?:^|[•|,;/\\s])${label}\\s*[:\\-]?\\s*([A-Za-z0-9-]+)(?=\\s*(?:[•|,;/]|\\b(?:GSTIN|TAN|CIN)\\b|$))`,
+      "i"
+    );
+    const match = raw.match(regex);
+    return match?.[1] ? match[1].trim().toUpperCase() : "";
+  };
+
+  return {
+    gstin: extract("GSTIN"),
+    tan: extract("TAN"),
+    cin: extract("CIN"),
+  };
+}
+
+export function composeCompanyTaxId(
+  gstin?: string | null,
+  tan?: string | null,
+  cin?: string | null
+): string {
+  const cleanGstin = String(gstin || "").trim().toUpperCase();
+  const cleanTan = String(tan || "").trim().toUpperCase();
+  const cleanCin = String(cin || "").trim().toUpperCase();
+  const parts: string[] = [];
+  if (cleanGstin) parts.push(`GSTIN: ${cleanGstin}`);
+  if (cleanTan) parts.push(`TAN: ${cleanTan}`);
+  if (cleanCin) parts.push(`CIN: ${cleanCin}`);
+  return parts.join(" • ");
+}
+
+export function normalizeOrganizationContacts(
+  input: unknown
+): OrganizationContact[] {
+  let rawList: unknown[] = [];
+  if (Array.isArray(input)) {
+    rawList = input;
+  } else if (typeof input === "string" && input.trim()) {
+    try {
+      const parsed = JSON.parse(input);
+      if (Array.isArray(parsed)) rawList = parsed;
+    } catch {
+      rawList = [];
+    }
+  }
+
+  const seenIds = new Set<string>();
+  const normalized: OrganizationContact[] = [];
+
+  for (let idx = 0; idx < rawList.length; idx += 1) {
+    const item = rawList[idx];
+    if (!item || typeof item !== "object") continue;
+    const rec = item as Record<string, unknown>;
+    const label = String(rec.label || "").trim();
+    const name = String(rec.name || "").trim();
+    const phone = String(rec.phone || "").trim();
+    const email = String(rec.email || "").trim();
+    const isPrimary = Boolean(rec.isPrimary);
+
+    if (!label && !name && !phone && !email) continue;
+
+    let id = String(rec.id || "").trim() || `contact_${idx + 1}`;
+    if (seenIds.has(id)) {
+      id = `${id}_${idx + 1}`;
+    }
+    seenIds.add(id);
+
+    normalized.push({
+      id,
+      label,
+      ...(name ? { name } : {}),
+      ...(phone ? { phone } : {}),
+      ...(email ? { email } : {}),
+      ...(isPrimary ? { isPrimary: true } : {}),
+    });
+  }
+
+  return normalized;
+}
+
+export function parseOrganizationContacts(
+  rawJson?: string | null
+): OrganizationContact[] {
+  if (!rawJson) return [];
+  try {
+    const parsed = JSON.parse(rawJson);
+    return normalizeOrganizationContacts(parsed);
+  } catch {
+    return [];
+  }
 }
 
 export class OrganizationStoreError extends Error {
@@ -34,6 +149,14 @@ export class OrganizationStoreError extends Error {
 }
 
 export function serializeOrganization(policy: AttendancePolicy): OrganizationData {
+  const legacyTax = parseLegacyTaxIds(policy.companyTaxId);
+  const companyGstin =
+    (policy.companyGstin || "").trim().toUpperCase() || legacyTax.gstin;
+  const companyTan =
+    (policy.companyTan || "").trim().toUpperCase() || legacyTax.tan;
+  const companyCin =
+    (policy.companyCin || "").trim().toUpperCase() || legacyTax.cin;
+
   return {
     id: policy.id,
     isDefault: Boolean(policy.isDefault),
@@ -46,6 +169,10 @@ export function serializeOrganization(policy: AttendancePolicy): OrganizationDat
     companyPhone: policy.companyPhone || "",
     companyWebsite: policy.companyWebsite || "",
     companyTaxId: policy.companyTaxId || "",
+    companyGstin,
+    companyTan,
+    companyCin,
+    companyContacts: parseOrganizationContacts(policy.companyContactsJson),
     payslipConfig: parsePayslipConfig(policy.payslipConfigJson),
     portalTheme: parsePortalThemeConfig(policy.portalThemeJson),
   };
@@ -103,6 +230,8 @@ export async function ensureOrganizationsLoaded(): Promise<AttendancePolicy[]> {
           companyPhone: "+91 22 4000 8800",
           companyWebsite: "https://samanvay.in",
           companyTaxId: "GSTIN: 27AABCO1234F1Z5 • TAN: MUMO12345B",
+          companyGstin: "27AABCO1234F1Z5",
+          companyTan: "MUMO12345B",
           workingDays: "1,2,3,4,5,6",
           weeklyWorkingHours: 48,
           salaryDivisorMode: "WORKING_DAYS",
@@ -465,7 +594,11 @@ function deriveShortBrandName(companyName: string): string {
 
 function buildOrgFieldPatch(
   input: Record<string, unknown>,
-  options: { requireCompanyName?: boolean; fallbackBrand?: string }
+  options: {
+    requireCompanyName?: boolean;
+    fallbackBrand?: string;
+    existing?: AttendancePolicy | null;
+  }
 ): Record<string, unknown> {
   const patch: Record<string, unknown> = {};
 
@@ -503,8 +636,48 @@ function buildOrgFieldPatch(
   if (input.companyWebsite !== undefined) {
     patch.companyWebsite = String(input.companyWebsite || "").trim();
   }
-  if (input.companyTaxId !== undefined) {
-    patch.companyTaxId = String(input.companyTaxId || "").trim();
+
+  const hasGstin = input.companyGstin !== undefined;
+  const hasTan = input.companyTan !== undefined;
+  const hasCin = input.companyCin !== undefined;
+  const hasAnySeparateTax = hasGstin || hasTan || hasCin;
+
+  if (hasAnySeparateTax) {
+    const existingLegacy = parseLegacyTaxIds(options.existing?.companyTaxId);
+    const nextGstin = hasGstin
+      ? String(input.companyGstin || "").trim().toUpperCase()
+      : (options.existing?.companyGstin || "").trim().toUpperCase() ||
+        existingLegacy.gstin;
+    const nextTan = hasTan
+      ? String(input.companyTan || "").trim().toUpperCase()
+      : (options.existing?.companyTan || "").trim().toUpperCase() ||
+        existingLegacy.tan;
+    const nextCin = hasCin
+      ? String(input.companyCin || "").trim().toUpperCase()
+      : (options.existing?.companyCin || "").trim().toUpperCase() ||
+        existingLegacy.cin;
+
+    patch.companyGstin = nextGstin;
+    patch.companyTan = nextTan;
+    patch.companyCin = nextCin;
+    patch.companyTaxId = composeCompanyTaxId(nextGstin, nextTan, nextCin);
+  } else if (input.companyTaxId !== undefined) {
+    const cleanTaxId = String(input.companyTaxId || "").trim();
+    const parsedLegacy = parseLegacyTaxIds(cleanTaxId);
+    patch.companyTaxId = cleanTaxId;
+    patch.companyGstin = parsedLegacy.gstin;
+    patch.companyTan = parsedLegacy.tan;
+    patch.companyCin = parsedLegacy.cin;
+  }
+
+  if (input.companyContacts !== undefined) {
+    patch.companyContactsJson = JSON.stringify(
+      normalizeOrganizationContacts(input.companyContacts)
+    );
+  } else if (typeof input.companyContactsJson === "string") {
+    patch.companyContactsJson = JSON.stringify(
+      parseOrganizationContacts(input.companyContactsJson)
+    );
   }
 
   if (input.payslipConfig !== undefined) {
@@ -630,6 +803,7 @@ export async function updateOrganization(
 
   const updateData = buildOrgFieldPatch(input, {
     fallbackBrand: existing?.brandName || "Samanvay",
+    existing,
   });
 
   if (input.isDefault === true) {
@@ -716,6 +890,14 @@ export async function duplicateOrganization(
     ? deriveShortBrandName(companyName)
     : `${source.brandName || "Org"} Copy`;
 
+  const sourceLegacyTax = parseLegacyTaxIds(source.companyTaxId);
+  const duplicatedGstin =
+    (source.companyGstin || "").trim().toUpperCase() || sourceLegacyTax.gstin;
+  const duplicatedTan =
+    (source.companyTan || "").trim().toUpperCase() || sourceLegacyTax.tan;
+  const duplicatedCin =
+    (source.companyCin || "").trim().toUpperCase() || sourceLegacyTax.cin;
+
   const created = await prisma.attendancePolicy.create({
     data: {
       id: generateOrganizationId(),
@@ -729,7 +911,15 @@ export async function duplicateOrganization(
       companyEmail: source.companyEmail,
       companyPhone: source.companyPhone,
       companyWebsite: source.companyWebsite,
-      companyTaxId: source.companyTaxId,
+      companyTaxId:
+        source.companyTaxId ||
+        composeCompanyTaxId(duplicatedGstin, duplicatedTan, duplicatedCin),
+      companyGstin: duplicatedGstin,
+      companyTan: duplicatedTan,
+      companyCin: duplicatedCin,
+      companyContactsJson: JSON.stringify(
+        parseOrganizationContacts(source.companyContactsJson)
+      ),
       payslipConfigJson: source.payslipConfigJson,
       portalThemeJson: source.portalThemeJson,
       workingDays: source.workingDays,

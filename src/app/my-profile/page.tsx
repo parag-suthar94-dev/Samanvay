@@ -55,6 +55,17 @@ import {
   XCircle,
 } from "lucide-react";
 
+interface AccountInfo {
+  name: string;
+  email: string;
+  role: string;
+  roleLabel: string;
+  organizations: Array<{ id: string; name: string }>;
+  status: string;
+  lastLoginAt: string | null;
+  createdAt: string | null;
+}
+
 interface ManagerOption {
   id: string;
   empCode: string;
@@ -128,7 +139,7 @@ function ProfileFieldInput({
   value: string | number | null | undefined;
   editable: boolean;
   type?: "text" | "number" | "date" | "email" | "select";
-  options?: { value: string; label: string }[];
+  options?: { value: string; label: string; title?: string }[];
   onChange?: (val: string) => void;
   placeholder?: string;
   mono?: boolean;
@@ -142,12 +153,16 @@ function ProfileFieldInput({
 
   if (!editable) {
     let display = strVal || "—";
+    let displayTitle: string | undefined;
     if (type === "select" && options && strVal) {
       const opt = options.find((o) => o.value === strVal);
-      if (opt) display = opt.label;
+      if (opt) {
+        display = opt.label;
+        displayTitle = opt.title || opt.label;
+      }
     }
     return (
-      <div className="p-3 rounded-xl bg-slate-50 border border-slate-200/70">
+      <div className="min-w-0 p-3 rounded-xl bg-slate-50 border border-slate-200/70">
         {(label || labelBadge) && (
           <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-400 flex items-center gap-1">
             <span>{label}</span>
@@ -155,6 +170,7 @@ function ProfileFieldInput({
           </div>
         )}
         <div
+          title={displayTitle}
           className={`text-sm font-semibold text-slate-800 ${
             label || labelBadge ? "mt-0.5" : ""
           } break-words ${mono ? "font-mono" : ""} ${
@@ -167,8 +183,13 @@ function ProfileFieldInput({
     );
   }
 
+  const selectedOpt =
+    type === "select" && options
+      ? options.find((o) => o.value === strVal)
+      : undefined;
+
   return (
-    <div>
+    <div className="min-w-0">
       {(label || labelBadge) && (
         <label className="flex items-center gap-1 text-[11px] font-semibold uppercase tracking-wider text-slate-600 mb-1">
           <span>{label}</span>
@@ -178,11 +199,12 @@ function ProfileFieldInput({
       {type === "select" && options ? (
         <select
           value={strVal}
+          title={selectedOpt?.title || selectedOpt?.label || strVal || label}
           onChange={(e) => onChange?.(e.target.value)}
-          className="w-full px-3 py-2 rounded-xl border border-emerald-300 bg-white text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+          className="h-10 w-full min-w-0 truncate whitespace-nowrap px-3 rounded-xl border border-indigo-200 hover:border-indigo-300 bg-white text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-400 transition"
         >
           {options.map((opt) => (
-            <option key={opt.value} value={opt.value}>
+            <option key={opt.value} value={opt.value} title={opt.title || opt.label}>
               {opt.label}
             </option>
           ))}
@@ -197,7 +219,7 @@ function ProfileFieldInput({
           onChange={(e) =>
             onChange?.(uppercase ? e.target.value.toUpperCase() : e.target.value)
           }
-          className={`w-full px-3 py-2 rounded-xl border border-emerald-300 bg-white text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500 ${
+          className={`h-10 w-full min-w-0 px-3 rounded-xl border border-indigo-200 hover:border-indigo-300 bg-white text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-400 transition ${
             mono ? "font-mono" : ""
           } ${uppercase ? "uppercase" : ""}`}
         />
@@ -219,6 +241,11 @@ function MyProfileBody() {
 
   const [loading, setLoading] = useState(true);
   const [linked, setLinked] = useState(false);
+  const [account, setAccount] = useState<AccountInfo | null>(null);
+  const [canCreateSelfEmployee, setCanCreateSelfEmployee] = useState(false);
+  const [selfEmpId, setSelfEmpId] = useState<string>("");
+  const [creatingSelf, setCreatingSelf] = useState(false);
+  const [createSelfErr, setCreateSelfErr] = useState("");
   const [canManage, setCanManage] = useState(false);
   const [isContractRole, setIsContractRole] = useState(false);
   const [activeRole, setActiveRole] = useState<string>(initialPreviewRole);
@@ -336,6 +363,9 @@ function MyProfileBody() {
         if (res.ok) {
           const data = await res.json();
           setLinked(Boolean(data.linked));
+          setAccount(data.account || null);
+          setCanCreateSelfEmployee(Boolean(data.canCreateSelfEmployee));
+          setSelfEmpId(String(data.selfEmployeeId || ""));
           setCanManage(Boolean(data.canManage));
           setIsContractRole(Boolean(data.isContractBased));
           setActiveRole(data.role || "EMPLOYEE");
@@ -345,6 +375,7 @@ function MyProfileBody() {
             setSelectedEmpId(String(data.employee.id || ""));
           } else {
             setEmpData({});
+            setSelectedEmpId("");
           }
           setManagers(data.managers || []);
           if (
@@ -402,6 +433,27 @@ function MyProfileBody() {
   }, [initialPreviewRole, loadProfile]);
 
   const effectiveIsFullAccess = canManage && isFullAccessRole(activeRole);
+
+  async function handleCreateSelfEmployee() {
+    setCreatingSelf(true);
+    setCreateSelfErr("");
+    try {
+      const res = await fetch("/api/my-profile", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "CREATE_SELF_EMPLOYEE" }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setCreateSelfErr(data.error || "Could not create employee profile.");
+        return;
+      }
+      void refreshSession();
+      await loadProfile(undefined, undefined);
+    } finally {
+      setCreatingSelf(false);
+    }
+  }
 
   const isOnContract = isContractBasedEmployment({
     employeeType: empData.employeeType as string | undefined,
@@ -660,10 +712,10 @@ function MyProfileBody() {
 
   const isInspectingOtherEmployee = Boolean(
     linked &&
-      user?.employeeId &&
       selectedEmpId &&
-      selectedEmpId !== user.employeeId
+      selectedEmpId !== selfEmpId
   );
+  const viewedName = String(empData.name || "this employee");
 
   const jumpToAccountSecurity = useCallback(
     (target: "email" | "password") => {
@@ -825,7 +877,11 @@ function MyProfileBody() {
     ) || null;
 
   return (
-    <div className="p-5 sm:p-8 max-w-6xl mx-auto space-y-6">
+    <div
+      className={`p-5 sm:p-8 max-w-6xl mx-auto space-y-6 ${
+        hasAnyWritableField && activeGroup !== "ACCOUNT_SECURITY" ? "pb-24" : ""
+      }`}
+    >
       {/* Header */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
@@ -844,32 +900,32 @@ function MyProfileBody() {
           <button
             type="button"
             onClick={() => jumpToAccountSecurity("email")}
-            className="px-3.5 py-2 rounded-xl border border-indigo-200 bg-indigo-50/70 hover:bg-indigo-100 text-indigo-800 text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
+            className="h-9 px-3.5 rounded-xl border border-indigo-200 bg-indigo-50/70 hover:bg-indigo-100 text-indigo-800 text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition"
           >
-            <Mail className="w-3.5 h-3.5" />
+            <Mail className="w-3.5 h-3.5 shrink-0" />
             <span>Change Login Email</span>
           </button>
           <button
             type="button"
             onClick={() => jumpToAccountSecurity("password")}
-            className="px-3.5 py-2 rounded-xl border border-emerald-200 bg-emerald-50/70 hover:bg-emerald-100 text-emerald-800 text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
+            className="h-9 px-3.5 rounded-xl border border-indigo-200 bg-indigo-50/70 hover:bg-indigo-100 text-indigo-800 text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition"
           >
-            <KeyRound className="w-3.5 h-3.5" />
+            <KeyRound className="w-3.5 h-3.5 shrink-0" />
             <span>Change Password</span>
           </button>
           {canManage && (
             <>
               <Link
                 href="/employees"
-                className="px-3.5 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold flex items-center gap-1.5"
+                className="h-9 px-3.5 rounded-xl border border-slate-200 bg-white hover:bg-indigo-50 hover:border-indigo-200 hover:text-indigo-700 text-slate-700 text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition"
               >
                 <span>Employees Directory →</span>
               </Link>
               <Link
                 href="/settings?tab=profile-access"
-                className="px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold flex items-center gap-2 shadow-xs"
+                className="h-9 px-4 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold inline-flex items-center gap-2 whitespace-nowrap shrink-0 shadow-xs transition"
               >
-                <Settings className="w-3.5 h-3.5" />
+                <Settings className="w-3.5 h-3.5 shrink-0" />
                 <span>Configure Role Profile Access</span>
               </Link>
             </>
@@ -880,44 +936,75 @@ function MyProfileBody() {
       {/* Admin / Manager Role & Employee Preview Bar */}
       {canManage && (
         <div className="bg-indigo-50/80 border border-indigo-200 rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-2 text-xs text-indigo-950">
+          <div className="flex items-center gap-2 text-xs text-indigo-950 min-w-0">
             <ShieldCheck className="w-4 h-4 text-indigo-600 shrink-0" />
             <span>
-              <b>Admin/Manager Preview Bar:</b> Switch Employee or Role to
-              inspect exact section &amp; field visibility + Read/Write rules.
+              <b>View team member profile:</b> pick a person (or your own
+              profile) and preview a role to inspect section &amp; field rules.
             </span>
           </div>
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2 min-w-0 w-full sm:w-auto">
             <select
-              value={selectedEmpId}
+              value={isInspectingOtherEmployee ? selectedEmpId : selfEmpId}
+              title={
+                isInspectingOtherEmployee
+                  ? viewedName
+                  : selfEmpId
+                  ? "My profile"
+                  : "My profile (account)"
+              }
               onChange={(e) => {
                 setSelectedEmpId(e.target.value);
-                loadProfile(activeRole, e.target.value);
+                loadProfile(activeRole, e.target.value || undefined);
               }}
-              className="px-3 py-1.5 rounded-xl border border-indigo-200 bg-white text-xs font-semibold text-slate-800"
+              className="h-9 w-full sm:w-56 min-w-0 truncate whitespace-nowrap px-3 rounded-xl border border-indigo-200 hover:border-indigo-300 bg-white text-xs font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500 transition"
             >
-              {managers.map((m) => (
-                <option key={m.id} value={m.id}>
-                  {m.empCode} — {m.name}
-                </option>
-              ))}
+              <option value={selfEmpId}>
+                {selfEmpId ? "My profile" : "My profile (account)"}
+              </option>
+              {managers
+                .filter((m) => m.id !== selfEmpId)
+                .map((m) => (
+                  <option key={m.id} value={m.id} title={`${m.empCode} — ${m.name}`}>
+                    {m.empCode} — {m.name}
+                  </option>
+                ))}
             </select>
 
             <select
               value={activeRole}
+              title={`View as Role: ${activeRole}`}
               onChange={(e) => {
                 setActiveRole(e.target.value);
                 loadProfile(e.target.value, selectedEmpId);
               }}
-              className="px-3 py-1.5 rounded-xl border border-indigo-200 bg-white text-xs font-bold text-indigo-700"
+              className="h-9 w-full sm:w-44 min-w-0 truncate whitespace-nowrap px-3 rounded-xl border border-indigo-200 hover:border-indigo-300 bg-white text-xs font-bold text-indigo-700 focus:outline-none focus:ring-2 focus:ring-indigo-500 transition"
             >
               {availableRoles.map((r) => (
                 <option key={r} value={r}>
-                  View as Role: {r}
+                  Role: {r}
                 </option>
               ))}
             </select>
           </div>
+        </div>
+      )}
+
+      {canManage && isInspectingOtherEmployee && (
+        <div className="bg-amber-50 border border-amber-300 rounded-2xl px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-xs text-amber-900">
+          <span>
+            Viewing <b>{viewedName}</b>&apos;s profile —
+          </span>
+          <button
+            type="button"
+            onClick={() => {
+              setSelectedEmpId("");
+              void loadProfile(undefined, undefined);
+            }}
+            className="h-9 px-3.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold inline-flex items-center justify-center whitespace-nowrap shrink-0 cursor-pointer transition"
+          >
+            Back to my profile
+          </button>
         </div>
       )}
 
@@ -926,16 +1013,93 @@ function MyProfileBody() {
           Loading employee profile...
         </div>
       ) : !linked ? (
-        <div className="bg-white rounded-2xl border border-slate-200 p-10 text-center space-y-3">
-          <AlertCircle className="w-8 h-8 text-amber-500 mx-auto" />
-          <h2 className="text-lg font-bold text-slate-900">
-            No Employee Record Linked Yet
-          </h2>
-          <p className="text-sm text-slate-600 max-w-md mx-auto">
-            Your login account (<b>{user?.email}</b>) is active, and an Admin or
-            Manager can link your Employee record under{" "}
-            <b>Settings → Users &amp; Employee Email Invites</b>.
-          </p>
+        <div className="bg-white rounded-2xl border border-slate-200/90 shadow-2xs p-6 space-y-5">
+          <div className="flex items-center gap-4">
+            <div className="w-16 h-16 rounded-2xl bg-indigo-50 border border-indigo-200 text-indigo-700 font-bold text-xl flex items-center justify-center shrink-0">
+              {String(account?.name || user?.name || "U")
+                .split(" ")
+                .map((n) => n[0])
+                .join("")
+                .slice(0, 2)
+                .toUpperCase()}
+            </div>
+            <div>
+              <div className="flex flex-wrap items-center gap-2">
+                <h2 className="text-lg font-bold text-slate-900">
+                  My Account Profile
+                </h2>
+                <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200 uppercase whitespace-nowrap">
+                  {account?.roleLabel || account?.role || user?.role}
+                </span>
+                <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 uppercase">
+                  {account?.status || "ACTIVE"}
+                </span>
+              </div>
+              <p className="text-sm text-slate-700 font-semibold">
+                {account?.name || user?.name}
+              </p>
+              <p className="text-xs text-slate-500">{account?.email || user?.email}</p>
+            </div>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+            <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200">
+              <div className="text-[10px] uppercase font-bold text-slate-500">Role</div>
+              <div className="text-sm font-bold text-slate-900 mt-0.5">
+                {account?.roleLabel || account?.role}
+              </div>
+            </div>
+            <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200">
+              <div className="text-[10px] uppercase font-bold text-slate-500">
+                Organization
+              </div>
+              <div className="text-sm font-bold text-slate-900 mt-0.5">
+                {(account?.organizations || []).map((o) => o.name).join(", ") || "—"}
+              </div>
+            </div>
+            <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200">
+              <div className="text-[10px] uppercase font-bold text-slate-500">
+                Last Login
+              </div>
+              <div className="text-sm font-bold text-slate-900 mt-0.5">
+                {account?.lastLoginAt
+                  ? new Date(account.lastLoginAt).toLocaleString()
+                  : "—"}
+              </div>
+              <div className="text-[11px] text-slate-500">
+                Created:{" "}
+                {account?.createdAt
+                  ? new Date(account.createdAt).toLocaleDateString()
+                  : "—"}
+              </div>
+            </div>
+          </div>
+          {canCreateSelfEmployee ? (
+            <div className="p-4 rounded-xl bg-indigo-50/70 border border-indigo-200 flex flex-wrap items-center justify-between gap-3">
+              <div className="text-xs text-indigo-950">
+                <b>No employee record is linked to this login.</b> Create your
+                own employee profile to use attendance, leave and payroll
+                features.
+                {createSelfErr && (
+                  <div className="text-rose-700 font-semibold mt-1">
+                    {createSelfErr}
+                  </div>
+                )}
+              </div>
+              <button
+                type="button"
+                disabled={creatingSelf}
+                onClick={handleCreateSelfEmployee}
+                className="h-9 px-4 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 text-white text-sm font-semibold inline-flex items-center justify-center whitespace-nowrap shrink-0 cursor-pointer transition"
+              >
+                {creatingSelf ? "Creating..." : "Create my employee profile"}
+              </button>
+            </div>
+          ) : (
+            <div className="p-4 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900 flex items-center gap-2">
+              <AlertCircle className="w-4 h-4 text-amber-600 shrink-0" />
+              <span>Ask an Admin/Manager to link your employee record.</span>
+            </div>
+          )}
         </div>
       ) : visibleSections.length === 0 ? (
         <div className="bg-white rounded-2xl border border-slate-200 p-10 text-center space-y-2">
@@ -994,7 +1158,7 @@ function MyProfileBody() {
                     )}
                     {isFieldVisible("rolePortalAccess", "linkedRole") &&
                       rolePortalInfo?.linkedRole && (
-                        <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-purple-50 text-purple-700 border border-purple-200 uppercase">
+                        <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200 uppercase whitespace-nowrap">
                           Role: {rolePortalInfo.linkedRole}
                         </span>
                       )}
@@ -1024,7 +1188,7 @@ function MyProfileBody() {
             {(showCompensationKpi || showLeaveKpi || showScheduleKpi) && (
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
                 {showCompensationKpi && (
-                  <div className="p-3.5 rounded-xl bg-indigo-50/60 border border-indigo-200">
+                  <div className="min-w-0 p-3.5 rounded-xl bg-indigo-50/60 border border-indigo-200">
                     <div className="text-[10px] uppercase font-bold text-indigo-700 flex items-center gap-1">
                       <span>
                         {isOnContract
@@ -1059,16 +1223,16 @@ function MyProfileBody() {
                 )}
 
                 {showLeaveKpi && (
-                  <div className="p-3.5 rounded-xl bg-teal-50/60 border border-teal-200">
-                    <div className="text-[10px] uppercase font-bold text-teal-700">
+                  <div className="min-w-0 p-3.5 rounded-xl bg-indigo-50/40 border border-indigo-200/80">
+                    <div className="text-[10px] uppercase font-bold text-indigo-700">
                       Free Leave Balance
                     </div>
-                    <div className="text-lg font-bold text-teal-800 mt-0.5">
+                    <div className="text-lg font-bold text-slate-900 mt-0.5">
                       {leaveUsage?.freeRemaining ?? Number(empData.freeLeaveQuota ?? 0)} avail /{" "}
                       {Number(empData.freeLeaveQuota ?? 0)} yr
                     </div>
                     {leaveUsage?.freeModeSummary && (
-                      <div className="text-[10px] font-semibold text-teal-700 mt-0.5">
+                      <div className="text-[10px] font-semibold text-indigo-700 mt-0.5">
                         {leaveUsage.freeModeSummary}
                         {(leaveUsage.freeCarriedForward || 0) > 0
                           ? ` (${leaveUsage.freeCarriedForward}d carried)`
@@ -1090,14 +1254,22 @@ function MyProfileBody() {
                 )}
 
                 {showScheduleKpi && (
-                  <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200">
+                  <div className="min-w-0 p-3.5 rounded-xl bg-slate-50 border border-slate-200">
                     <div className="text-[10px] uppercase font-bold text-slate-500">
                       Shift &amp; Schedule
                     </div>
                     <div className="text-sm font-bold text-slate-900 mt-0.5">
                       {isFieldVisible("employmentDetails", "shiftName")
-                        ? String(empData.shiftName || "General Shift")
-                        : String(empData.workType || "Schedule")}
+                        ? `${String(empData.shiftName || "Standard Shift")}${
+                            isFieldVisible("employmentDetails", "workType") &&
+                            empData.workType
+                              ? ` • ${String(empData.workType)}`
+                              : ""
+                          }`
+                        : isFieldVisible("employmentDetails", "workType") &&
+                          empData.workType
+                        ? String(empData.workType)
+                        : "Standard Shift"}
                     </div>
                     <div className="text-[11px] text-slate-500 mt-0.5">
                       {isFieldVisible("employmentDetails", "standardHours")
@@ -1124,10 +1296,10 @@ function MyProfileBody() {
                 key={g.id}
                 type="button"
                 onClick={() => setActiveGroup(g.id)}
-                className={`px-3 py-1.5 rounded-xl text-xs font-semibold transition cursor-pointer ${
+                className={`h-9 px-3 rounded-xl text-xs font-semibold inline-flex items-center whitespace-nowrap shrink-0 transition cursor-pointer ${
                   activeGroup === g.id
-                    ? "bg-slate-900 text-white shadow-2xs"
-                    : "bg-white border border-slate-200 text-slate-600 hover:bg-slate-100"
+                    ? "bg-indigo-600 text-white border border-indigo-600 shadow-2xs"
+                    : "bg-white border border-slate-200 text-slate-600 hover:bg-indigo-50 hover:border-indigo-200 hover:text-indigo-700"
                 }`}
               >
                 {g.label}
@@ -1267,7 +1439,7 @@ function MyProfileBody() {
                   <button
                     type="button"
                     onClick={() => navigator.clipboard?.writeText(inviteResultUrl)}
-                    className="px-2.5 py-1 rounded-lg bg-emerald-600 text-white font-semibold cursor-pointer shrink-0"
+                    className="h-8 px-3 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold inline-flex items-center justify-center whitespace-nowrap shrink-0 cursor-pointer transition"
                   >
                     Copy Link
                   </button>
@@ -1328,27 +1500,37 @@ function MyProfileBody() {
                     </h2>
                     <p className="text-[11px] text-slate-500">{sec.subtitle}</p>
                   </div>
-                  <div className="flex items-center gap-2">
+                  <div className="flex items-center gap-2 shrink-0">
                     {sec.key === "salaryContract" &&
                       (canManage || sessionModuleAccess["payroll"] !== "NONE") && (
                         <Link
                           href="/payroll?tab=contracts"
-                          className="text-xs font-semibold text-indigo-600 hover:text-indigo-800"
+                          className="text-xs font-semibold text-indigo-600 hover:text-indigo-800 whitespace-nowrap shrink-0"
                         >
                           View Contracts →
                         </Link>
                       )}
                     {hasWrite ? (
-                      <span className="px-2.5 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700 text-[11px] font-bold flex items-center gap-1">
-                        <Edit3 className="w-3 h-3" />
-                        <span>
-                          {isPartialWrite ? "Mixed Field Access" : "Read & Write"}
+                      effectiveIsFullAccess ? (
+                        <span className="px-2.5 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700 text-[11px] font-bold inline-flex items-center gap-1 whitespace-nowrap shrink-0">
+                          <Edit3 className="w-3 h-3 shrink-0" />
+                          <span>
+                            {isPartialWrite ? "Editable (some fields)" : "Editable"}
+                          </span>
                         </span>
-                      </span>
+                      ) : (
+                        <span className="px-2.5 py-1 rounded-full bg-amber-50 border border-amber-300 text-amber-800 text-[11px] font-bold inline-flex items-center gap-1 whitespace-nowrap shrink-0">
+                          <Clock className="w-3 h-3 shrink-0" />
+                          <span>
+                            Needs approval
+                            {isPartialWrite ? " (some fields)" : ""}
+                          </span>
+                        </span>
+                      )
                     ) : (
-                      <span className="px-2.5 py-1 rounded-full bg-amber-50 border border-amber-200 text-amber-800 text-[11px] font-bold flex items-center gap-1">
-                        <Eye className="w-3 h-3" />
-                        <span>Read Only</span>
+                      <span className="px-2.5 py-1 rounded-full bg-slate-100 border border-slate-200 text-slate-600 text-[11px] font-bold inline-flex items-center gap-1 whitespace-nowrap shrink-0">
+                        <Eye className="w-3 h-3 shrink-0" />
+                        <span>Read-only</span>
                       </span>
                     )}
                   </div>
@@ -1382,9 +1564,9 @@ function MyProfileBody() {
                               </div>
                             )}
                             {isFieldWritable("basicIdentity", "photoUrl") && (
-                              <div className="mt-2 flex items-center gap-2">
-                                <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-emerald-800 text-xs font-semibold cursor-pointer">
-                                  <Camera className="w-3.5 h-3.5" />
+                              <div className="mt-2 flex flex-wrap items-center gap-2">
+                                <label className="h-9 inline-flex items-center gap-1.5 px-3 rounded-xl bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 text-indigo-700 text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer transition">
+                                  <Camera className="w-3.5 h-3.5 shrink-0" />
                                   <span>
                                     {empData.photoUrl ? "Change Image" : "Upload Photo"}
                                   </span>
@@ -1399,7 +1581,7 @@ function MyProfileBody() {
                                   <button
                                     type="button"
                                     onClick={() => setField("photoUrl", null)}
-                                    className="px-2.5 py-1.5 rounded-xl text-xs font-semibold text-rose-600 hover:bg-rose-50 cursor-pointer"
+                                    className="h-9 px-2.5 rounded-xl text-xs font-semibold text-rose-600 hover:bg-rose-50 inline-flex items-center whitespace-nowrap shrink-0 cursor-pointer transition"
                                   >
                                     Remove
                                   </button>
@@ -1485,14 +1667,14 @@ function MyProfileBody() {
                           <div className="sm:col-span-3 pt-1">
                             {isFieldWritable("basicIdentity", "isActive") &&
                             effectiveIsFullAccess ? (
-                              <label className="inline-flex items-center gap-2 text-xs font-semibold text-slate-700 cursor-pointer bg-emerald-50/60 border border-emerald-200 px-3.5 py-2 rounded-xl">
+                              <label className="inline-flex items-center gap-2 text-xs font-semibold text-slate-700 cursor-pointer bg-indigo-50/60 border border-indigo-200 hover:border-indigo-300 px-3.5 py-2 rounded-xl transition">
                                 <input
                                   type="checkbox"
                                   checked={empData.isActive !== false}
                                   onChange={(e) =>
                                     setField("isActive", e.target.checked)
                                   }
-                                  className="rounded border-emerald-300"
+                                  className="rounded border-indigo-300 accent-indigo-600 focus:ring-indigo-500"
                                 />
                                 <span>
                                   Active Employee (Include in Daily Sheet &amp; Payroll)
@@ -1721,7 +1903,7 @@ function MyProfileBody() {
                   )}
 
                   {sec.key === "employmentDetails" && (
-                    <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-5 gap-4">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-4">
                       {isFieldVisible("employmentDetails", "workType") && (
                         <ProfileFieldInput
                           label="Work Type"
@@ -1805,17 +1987,25 @@ function MyProfileBody() {
                                   rawComp.toLowerCase()))
                         );
                         const orgOptions = [
-                          ...effectiveOrganizations.map((org) => ({
-                            value: org.id || "default",
-                            label: `${org.brandName} — ${org.companyName}${
+                          ...effectiveOrganizations.map((org) => {
+                            const fullLabel = `${org.brandName} — ${org.companyName}${
                               org.isDefault ? " (Default)" : ""
-                            }`,
-                          })),
+                            }`;
+                            const shortLabel = `${
+                              org.brandName || org.companyName
+                            }${org.isDefault ? " (Default)" : ""}`;
+                            return {
+                              value: org.id || "default",
+                              label: shortLabel,
+                              title: fullLabel,
+                            };
+                          }),
                           ...(!hasKnownOrg && rawComp
                             ? [
                                 {
                                   value: "__CUSTOM__",
                                   label: `${rawComp} (Custom)`,
+                                  title: `${rawComp} (Custom)`,
                                 },
                               ]
                             : []),
@@ -2030,20 +2220,20 @@ function MyProfileBody() {
                         />
                       )}
                       {isFieldVisible("salaryContract", "tdsDeduction") && (
-                        <div>
+                        <div className="min-w-0">
                           <div className="flex items-center justify-between gap-1 mb-1">
-                            <label className="block text-[11px] font-semibold uppercase tracking-wider text-rose-700">
+                            <label className="block text-[11px] font-semibold uppercase tracking-wider text-slate-600 truncate">
                               TDS Deduction
                             </label>
                             {isFieldWritable("salaryContract", "tdsDeduction") && (
-                              <div className="inline-flex rounded-lg border border-rose-200 bg-white p-0.5 text-[10px] font-bold">
+                              <div className="inline-flex rounded-lg border border-indigo-200 bg-white p-0.5 text-[10px] font-bold shrink-0">
                                 <button
                                   type="button"
                                   onClick={() => setField("tdsMode", "AMOUNT")}
-                                  className={`px-1.5 py-0.5 rounded-md transition cursor-pointer ${
+                                  className={`px-1.5 py-0.5 rounded-md whitespace-nowrap shrink-0 transition cursor-pointer ${
                                     (empData.tdsMode || "AMOUNT") !== "PERCENT"
-                                      ? "bg-rose-600 text-white"
-                                      : "text-slate-600 hover:bg-rose-50"
+                                      ? "bg-indigo-600 text-white"
+                                      : "text-slate-600 hover:bg-indigo-50 hover:text-indigo-700"
                                   }`}
                                 >
                                   ₹ Amt
@@ -2051,10 +2241,10 @@ function MyProfileBody() {
                                 <button
                                   type="button"
                                   onClick={() => setField("tdsMode", "PERCENT")}
-                                  className={`px-1.5 py-0.5 rounded-md transition cursor-pointer ${
+                                  className={`px-1.5 py-0.5 rounded-md whitespace-nowrap shrink-0 transition cursor-pointer ${
                                     empData.tdsMode === "PERCENT"
-                                      ? "bg-rose-600 text-white"
-                                      : "text-slate-600 hover:bg-rose-50"
+                                      ? "bg-indigo-600 text-white"
+                                      : "text-slate-600 hover:bg-indigo-50 hover:text-indigo-700"
                                   }`}
                                 >
                                   %
@@ -2106,12 +2296,12 @@ function MyProfileBody() {
                         "salaryTaxDeduction",
                         "monthlySalary"
                       ) && (
-                        <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl bg-emerald-50/70 border border-emerald-200 text-xs">
-                          <span className="font-semibold text-emerald-900 flex items-center gap-1.5">
+                        <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl bg-indigo-50/60 border border-indigo-200 text-xs">
+                          <span className="font-semibold text-slate-800 flex items-center gap-1.5">
                             Monthly Gross Salary (from Breakdown):
                             <InfoTooltip content="For non-contract roles/employees, Salary (from the contract) is hidden and Monthly Gross Salary & TDS are computed strictly from Basic + HRA + Special Allowance." />
                           </span>
-                          <span className="font-bold text-emerald-800 text-sm">
+                          <span className="font-bold text-indigo-700 text-sm whitespace-nowrap">
                             ₹
                             {(
                               Number(empData.basicSalary || 0) +
@@ -2199,23 +2389,23 @@ function MyProfileBody() {
                           "salaryTaxDeduction",
                           "tdsDeduction"
                         ) && (
-                          <div>
+                          <div className="min-w-0">
                             <div className="flex items-center justify-between gap-1 mb-1">
-                              <label className="block text-[11px] font-semibold uppercase tracking-wider text-rose-700">
+                              <label className="block text-[11px] font-semibold uppercase tracking-wider text-slate-600 truncate">
                                 TDS ({empData.tdsMode === "PERCENT" ? "%" : "₹"})
                               </label>
                               {isFieldWritable(
                                 "salaryTaxDeduction",
                                 "tdsDeduction"
                               ) && (
-                                <div className="inline-flex rounded-lg border border-rose-200 bg-white p-0.5 text-[10px] font-bold">
+                                <div className="inline-flex rounded-lg border border-indigo-200 bg-white p-0.5 text-[10px] font-bold shrink-0">
                                   <button
                                     type="button"
                                     onClick={() => setField("tdsMode", "AMOUNT")}
-                                    className={`px-1.5 py-0.5 rounded-md transition cursor-pointer ${
+                                    className={`px-1.5 py-0.5 rounded-md whitespace-nowrap shrink-0 transition cursor-pointer ${
                                       (empData.tdsMode || "AMOUNT") !== "PERCENT"
-                                        ? "bg-rose-600 text-white"
-                                        : "text-slate-600 hover:bg-rose-50"
+                                        ? "bg-indigo-600 text-white"
+                                        : "text-slate-600 hover:bg-indigo-50 hover:text-indigo-700"
                                     }`}
                                   >
                                     ₹ Amt
@@ -2223,10 +2413,10 @@ function MyProfileBody() {
                                   <button
                                     type="button"
                                     onClick={() => setField("tdsMode", "PERCENT")}
-                                    className={`px-1.5 py-0.5 rounded-md transition cursor-pointer ${
+                                    className={`px-1.5 py-0.5 rounded-md whitespace-nowrap shrink-0 transition cursor-pointer ${
                                       empData.tdsMode === "PERCENT"
-                                        ? "bg-rose-600 text-white"
-                                        : "text-slate-600 hover:bg-rose-50"
+                                        ? "bg-indigo-600 text-white"
+                                        : "text-slate-600 hover:bg-indigo-50 hover:text-indigo-700"
                                     }`}
                                   >
                                     %
@@ -2276,17 +2466,17 @@ function MyProfileBody() {
                   {sec.key === "leavePolicy" && (
                     <div className="space-y-4">
                       {leaveUsage && (
-                        <div className="px-4 py-3 rounded-xl bg-teal-50/70 border border-teal-200 flex flex-wrap items-center justify-between gap-2 text-xs">
-                          <div className="font-semibold text-teal-950">
+                        <div className="px-4 py-3 rounded-xl bg-indigo-50/60 border border-indigo-200 flex flex-wrap items-center justify-between gap-2 text-xs">
+                          <div className="font-semibold text-slate-800">
                             Live Leave Balance:{" "}
-                            <b className="text-teal-700">
+                            <b className="text-indigo-700">
                               {leaveUsage.freeRemaining}d available
                             </b>{" "}
                             • Used: {leaveUsage.freeUsed}d • Carried Forward:{" "}
                             {leaveUsage.freeCarriedForward || 0}d
                           </div>
                           {leaveUsage.freeModeSummary && (
-                            <span className="px-2.5 py-0.5 rounded-full bg-white border border-teal-200 text-[11px] font-bold text-teal-800">
+                            <span className="px-2.5 py-0.5 rounded-full bg-white border border-indigo-200 text-[11px] font-bold text-indigo-700 whitespace-nowrap">
                               {leaveUsage.freeModeSummary}
                             </span>
                           )}
@@ -2294,13 +2484,13 @@ function MyProfileBody() {
                       )}
 
                       {isFieldVisible("leavePolicy", "freeLeaveCustomJson") && (
-                        <div className="p-3.5 rounded-xl bg-teal-50/40 border border-teal-200/80 space-y-3">
+                        <div className="p-3.5 rounded-xl bg-indigo-50/40 border border-indigo-200/80 space-y-3">
                           <div className="flex flex-wrap items-center justify-between gap-2">
                             {isFieldWritable(
                               "leavePolicy",
                               "freeLeaveCustomJson"
                             ) ? (
-                              <label className="flex items-center gap-2 text-xs font-bold text-teal-900 cursor-pointer">
+                              <label className="flex items-center gap-2 text-xs font-bold text-slate-800 cursor-pointer">
                                 <input
                                   type="checkbox"
                                   checked={freeLeaveOverride.useCustomRule}
@@ -2309,14 +2499,14 @@ function MyProfileBody() {
                                       useCustomRule: e.target.checked,
                                     })
                                   }
-                                  className="rounded border-teal-300"
+                                  className="rounded border-indigo-300 accent-indigo-600 focus:ring-indigo-500"
                                 />
                                 <span>
                                   Custom Free Leave Condition for This Employee
                                 </span>
                               </label>
                             ) : (
-                              <div className="text-xs font-bold text-teal-900">
+                              <div className="text-xs font-bold text-slate-800">
                                 Custom Free Leave Condition:{" "}
                                 {freeLeaveOverride.useCustomRule
                                   ? `${freeLeaveOverride.accrualMode} (${
@@ -2337,9 +2527,9 @@ function MyProfileBody() {
                               "leavePolicy",
                               "freeLeaveCustomJson"
                             ) && (
-                              <div className="p-3.5 rounded-xl bg-white border border-teal-200 grid grid-cols-1 sm:grid-cols-3 gap-3">
-                                <div>
-                                  <label className="block text-[11px] font-bold uppercase tracking-wider text-teal-900 mb-1">
+                              <div className="p-3.5 rounded-xl bg-white border border-indigo-200 grid grid-cols-1 sm:grid-cols-3 gap-3">
+                                <div className="min-w-0">
+                                  <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-600 mb-1">
                                     Custom Earning &amp; Carry-Forward Mode
                                   </label>
                                   <select
@@ -2347,33 +2537,52 @@ function MyProfileBody() {
                                       freeLeaveOverride.accrualMode ||
                                       "EARNED_MONTHLY_CARRY"
                                     }
+                                    title={
+                                      (freeLeaveOverride.accrualMode ||
+                                        "EARNED_MONTHLY_CARRY") ===
+                                      "EARNED_MONTHLY_CARRY"
+                                        ? "Earned Monthly + Carry Forward (1 → 2 → 3...)"
+                                        : freeLeaveOverride.accrualMode ===
+                                          "EARNED_MONTHLY_LAPSE"
+                                        ? "Earned Monthly — Monthly Reset (No Carry)"
+                                        : "Upfront Full Yearly Total Anytime"
+                                    }
                                     onChange={(e) =>
                                       updateFreeLeaveCustomRule({
                                         accrualMode: e.target
                                           .value as FreeLeaveAccrualMode,
                                       })
                                     }
-                                    className="w-full px-2.5 py-2 rounded-lg border border-slate-200 bg-white text-xs font-semibold"
+                                    className="h-10 w-full min-w-0 truncate whitespace-nowrap px-3 rounded-xl border border-indigo-200 hover:border-indigo-300 bg-white text-xs font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500 transition"
                                   >
-                                    <option value="EARNED_MONTHLY_CARRY">
-                                      Earned Monthly + Carry Forward (1 → 2 → 3...)
+                                    <option
+                                      value="EARNED_MONTHLY_CARRY"
+                                      title="Earned Monthly + Carry Forward (1 → 2 → 3...)"
+                                    >
+                                      Monthly + Carry Forward
                                     </option>
-                                    <option value="EARNED_MONTHLY_LAPSE">
-                                      Earned Monthly — Monthly Reset (No Carry)
+                                    <option
+                                      value="EARNED_MONTHLY_LAPSE"
+                                      title="Earned Monthly — Monthly Reset (No Carry)"
+                                    >
+                                      Monthly Reset (No Carry)
                                     </option>
-                                    <option value="ANYTIME">
-                                      Upfront Full Yearly Total Anytime
+                                    <option
+                                      value="ANYTIME"
+                                      title="Upfront Full Yearly Total Anytime"
+                                    >
+                                      Upfront Yearly Anytime
                                     </option>
                                   </select>
                                 </div>
 
                                 {(freeLeaveOverride.accrualMode ||
                                   "EARNED_MONTHLY_CARRY") !== "ANYTIME" && (
-                                  <div>
-                                    <label className="block text-[11px] font-bold uppercase tracking-wider text-teal-900 mb-1">
+                                  <div className="min-w-0">
+                                    <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-600 mb-1">
                                       Earned Per Month (Days)
                                     </label>
-                                    <div className="flex items-center gap-1.5">
+                                    <div className="flex items-center gap-1.5 min-w-0">
                                       <input
                                         type="number"
                                         min="0"
@@ -2388,7 +2597,7 @@ function MyProfileBody() {
                                             ),
                                           })
                                         }
-                                        className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white text-xs font-bold text-teal-800"
+                                        className="h-10 w-full min-w-0 px-3 rounded-xl border border-indigo-200 hover:border-indigo-300 bg-white text-xs font-bold text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500 transition"
                                       />
                                       {isFieldWritable(
                                         "leavePolicy",
@@ -2409,7 +2618,7 @@ function MyProfileBody() {
                                               ) / 100
                                             )
                                           }
-                                          className="px-2 py-1.5 rounded-lg border border-teal-200 bg-teal-50 text-[10px] font-semibold text-teal-800 shrink-0 cursor-pointer"
+                                          className="h-10 px-3 rounded-xl border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 text-xs font-semibold text-indigo-700 inline-flex items-center justify-center whitespace-nowrap shrink-0 cursor-pointer transition"
                                         >
                                           ×12
                                         </button>
@@ -2421,8 +2630,8 @@ function MyProfileBody() {
                                 {(freeLeaveOverride.accrualMode ||
                                   "EARNED_MONTHLY_CARRY") ===
                                   "EARNED_MONTHLY_CARRY" && (
-                                  <div>
-                                    <label className="block text-[11px] font-bold uppercase tracking-wider text-teal-900 mb-1">
+                                  <div className="min-w-0">
+                                    <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-600 mb-1">
                                       Max Accumulated Cap (0=Unlimited)
                                     </label>
                                     <input
@@ -2440,7 +2649,7 @@ function MyProfileBody() {
                                           ),
                                         })
                                       }
-                                      className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white text-xs font-semibold"
+                                      className="h-10 w-full min-w-0 px-3 rounded-xl border border-indigo-200 hover:border-indigo-300 bg-white text-xs font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500 transition"
                                     />
                                   </div>
                                 )}
@@ -2654,24 +2863,25 @@ function MyProfileBody() {
                       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                         {/* Assigned Role */}
                         {isFieldVisible("rolePortalAccess", "linkedRole") && (
-                          <div>
+                          <div className="min-w-0">
                             {effectiveIsFullAccess &&
                             isFieldWritable("rolePortalAccess", "linkedRole") &&
                             (rolePortalInfo?.hasLoginAccount ||
                               portalDraft.enablePortalLogin) ? (
-                              <div>
+                              <div className="min-w-0">
                                 <label className="block text-[11px] font-semibold uppercase tracking-wider text-slate-600 mb-1">
                                   Assigned Workspace Role
                                 </label>
                                 <select
                                   value={portalDraft.linkedRole}
+                                  title={portalDraft.linkedRole}
                                   onChange={(e) =>
                                     setPortalDraft((p) => ({
                                       ...p,
                                       linkedRole: e.target.value,
                                     }))
                                   }
-                                  className="w-full px-3 py-2 rounded-xl border border-emerald-300 bg-white text-sm font-semibold text-slate-900"
+                                  className="h-10 w-full min-w-0 truncate whitespace-nowrap px-3 rounded-xl border border-indigo-200 hover:border-indigo-300 bg-white text-sm font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500 transition"
                                 >
                                   {(availableRoleDefs.length > 0
                                     ? availableRoleDefs
@@ -2686,12 +2896,27 @@ function MyProfileBody() {
                                         user?.role === "ADMIN" ||
                                         r.roleName !== "ADMIN"
                                     )
-                                    .map((r) => (
-                                      <option key={r.roleName} value={r.roleName}>
-                                        {r.label} ({r.roleName})
-                                        {r.isContractBased ? " — Contract" : ""}
-                                      </option>
-                                    ))}
+                                    .map((r) => {
+                                      const sameName =
+                                        r.label.trim().toUpperCase() ===
+                                        r.roleName.trim().toUpperCase();
+                                      const optLabel = sameName
+                                        ? `${r.label}${
+                                            r.isContractBased ? " (Contract)" : ""
+                                          }`
+                                        : `${r.label} (${r.roleName})${
+                                            r.isContractBased ? " · Contract" : ""
+                                          }`;
+                                      return (
+                                        <option
+                                          key={r.roleName}
+                                          value={r.roleName}
+                                          title={optLabel}
+                                        >
+                                          {optLabel}
+                                        </option>
+                                      );
+                                    })}
                                 </select>
                               </div>
                             ) : (
@@ -2705,7 +2930,7 @@ function MyProfileBody() {
                                       rolePortalInfo?.linkedRole ||
                                       activeRole}
                                   </span>
-                                  <span className="px-2 py-0.5 rounded bg-indigo-100 text-indigo-800 text-[11px] font-bold">
+                                  <span className="px-2 py-0.5 rounded bg-indigo-100 text-indigo-800 text-[11px] font-bold whitespace-nowrap">
                                     {rolePortalInfo?.linkedRole || activeRole}
                                   </span>
                                 </div>
@@ -2716,7 +2941,7 @@ function MyProfileBody() {
 
                         {/* Portal Login Account & Status */}
                         {isFieldVisible("rolePortalAccess", "loginEmail") && (
-                          <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200/80 space-y-2">
+                          <div className="min-w-0 p-3.5 rounded-xl bg-slate-50 border border-slate-200/80 space-y-2">
                             <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
                               Portal Login Account &amp; Status
                             </div>
@@ -2727,7 +2952,7 @@ function MyProfileBody() {
                                     {rolePortalInfo.loginEmail}
                                   </span>
                                   <span
-                                    className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase ${
+                                    className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase whitespace-nowrap ${
                                       rolePortalInfo.loginStatus === "ACTIVE"
                                         ? "bg-emerald-100 text-emerald-800"
                                         : rolePortalInfo.loginStatus ===
@@ -2756,9 +2981,9 @@ function MyProfileBody() {
                                       onClick={() =>
                                         jumpToAccountSecurity("email")
                                       }
-                                      className="px-2.5 py-1 rounded-lg bg-white border border-indigo-200 hover:bg-indigo-50 text-indigo-700 text-[11px] font-semibold flex items-center gap-1 cursor-pointer"
+                                      className="h-8 px-2.5 rounded-lg bg-white border border-indigo-200 hover:bg-indigo-50 text-indigo-700 text-[11px] font-semibold inline-flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer transition"
                                     >
-                                      <Mail className="w-3 h-3" />
+                                      <Mail className="w-3 h-3 shrink-0" />
                                       <span>Change Login Email</span>
                                     </button>
                                     <button
@@ -2766,9 +2991,9 @@ function MyProfileBody() {
                                       onClick={() =>
                                         jumpToAccountSecurity("password")
                                       }
-                                      className="px-2.5 py-1 rounded-lg bg-white border border-emerald-200 hover:bg-emerald-50 text-emerald-700 text-[11px] font-semibold flex items-center gap-1 cursor-pointer"
+                                      className="h-8 px-2.5 rounded-lg bg-white border border-indigo-200 hover:bg-indigo-50 text-indigo-700 text-[11px] font-semibold inline-flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer transition"
                                     >
-                                      <KeyRound className="w-3 h-3" />
+                                      <KeyRound className="w-3 h-3 shrink-0" />
                                       <span>Change Password</span>
                                     </button>
                                   </div>
@@ -2787,7 +3012,7 @@ function MyProfileBody() {
                                         enablePortalLogin: e.target.checked,
                                       }))
                                     }
-                                    className="rounded border-indigo-300"
+                                    className="rounded border-indigo-300 accent-indigo-600 focus:ring-indigo-500"
                                   />
                                   <span>Enable Portal Login for This Employee</span>
                                 </label>
@@ -2803,10 +3028,15 @@ function MyProfileBody() {
                                           loginEmail: e.target.value,
                                         }))
                                       }
-                                      className="px-3 py-1.5 rounded-lg border border-emerald-300 bg-white text-xs"
+                                      className="h-9 w-full min-w-0 px-3 rounded-lg border border-indigo-200 hover:border-indigo-300 bg-white text-xs text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500 transition"
                                     />
                                     <select
                                       value={portalDraft.loginMode}
+                                      title={
+                                        portalDraft.loginMode === "PASSWORD"
+                                          ? "Set Initial Password"
+                                          : "Send Email Invite Link"
+                                      }
                                       onChange={(e) =>
                                         setPortalDraft((p) => ({
                                           ...p,
@@ -2816,10 +3046,10 @@ function MyProfileBody() {
                                               : "INVITE",
                                         }))
                                       }
-                                      className="px-3 py-1.5 rounded-lg border border-slate-200 bg-white text-xs font-semibold"
+                                      className="h-9 w-full min-w-0 truncate whitespace-nowrap px-3 rounded-lg border border-indigo-200 hover:border-indigo-300 bg-white text-xs font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500 transition"
                                     >
                                       <option value="INVITE">
-                                        Send Email Invite Link
+                                        Email Invite Link
                                       </option>
                                       <option value="PASSWORD">
                                         Set Initial Password
@@ -2836,7 +3066,7 @@ function MyProfileBody() {
                                             password: e.target.value,
                                           }))
                                         }
-                                        className="sm:col-span-2 px-3 py-1.5 rounded-lg border border-emerald-300 bg-white text-xs"
+                                        className="sm:col-span-2 h-9 w-full min-w-0 px-3 rounded-lg border border-indigo-200 hover:border-indigo-300 bg-white text-xs text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500 transition"
                                       />
                                     )}
                                   </div>
@@ -2877,7 +3107,7 @@ function MyProfileBody() {
                                         restrictOrgs: e.target.checked,
                                       }))
                                     }
-                                    className="rounded border-indigo-300"
+                                    className="rounded border-indigo-300 accent-indigo-600 focus:ring-indigo-500"
                                   />
                                   <span>
                                     {portalDraft.linkedRole === "ADMIN"
@@ -2902,6 +3132,7 @@ function MyProfileBody() {
                                     <button
                                       key={oid}
                                       type="button"
+                                      title={`${org.brandName} — ${org.companyName}`}
                                       onClick={() =>
                                         setPortalDraft((p) => ({
                                           ...p,
@@ -2912,19 +3143,19 @@ function MyProfileBody() {
                                             : [...p.allowedOrgIds, oid],
                                         }))
                                       }
-                                      className={`px-3 py-1.5 rounded-xl border text-xs font-semibold cursor-pointer transition ${
+                                      className={`h-9 px-3 rounded-xl border text-xs font-semibold inline-flex items-center whitespace-nowrap shrink-0 cursor-pointer transition ${
                                         checked
                                           ? "bg-indigo-600 text-white border-indigo-600"
-                                          : "bg-white text-slate-700 border-slate-200 hover:bg-slate-100"
+                                          : "bg-white text-slate-700 border-slate-200 hover:bg-indigo-50 hover:border-indigo-200 hover:text-indigo-700"
                                       }`}
                                     >
-                                      {org.brandName} — {org.companyName}
+                                      {org.brandName || org.companyName}
                                     </button>
                                   );
                                 })}
                               </div>
                             ) : (
-                              <div className="text-xs font-semibold text-emerald-700">
+                              <div className="text-xs font-semibold text-indigo-700">
                                 {portalDraft.linkedRole === "ADMIN"
                                   ? `Unrestricted — Administrator can access all active organizations (${effectiveOrganizations.length} total).`
                                   : "Single-org access — locked to primary assigned organization (switcher disabled)."}
@@ -3002,22 +3233,26 @@ function MyProfileBody() {
           })}
 
           {hasAnyWritableField && activeGroup !== "ACCOUNT_SECURITY" && (
-            <div className="sticky bottom-4 bg-white/95 backdrop-blur-xs rounded-2xl border border-slate-200 shadow-lg p-4 flex flex-wrap items-center justify-between gap-3">
+            <div className="sticky bottom-4 z-20 bg-white/95 backdrop-blur-xs rounded-2xl border border-indigo-200/80 shadow-lg p-4 flex flex-wrap items-center justify-between gap-3">
               <div className="text-xs text-slate-600">
-                Changes apply only to fields &amp; sections marked{" "}
-                <b className="text-emerald-700">Read &amp; Write</b> for role{" "}
-                <b>{activeRole}</b>
+                Saves editable{" "}
+                <b className="text-indigo-700">Read &amp; Write</b> profile
+                fields for role <b>{activeRole}</b>
                 {!effectiveIsFullAccess
                   ? " (requires Admin/Manager approval)"
                   : ""}
                 .
+                <div className="mt-1 text-[11px] text-slate-500">
+                  Saves profile details only. Password &amp; login email are saved
+                  in Login Security below.
+                </div>
               </div>
               <button
                 type="submit"
                 disabled={saving}
-                className="px-6 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white text-sm font-semibold flex items-center gap-2 cursor-pointer shadow-xs"
+                className="h-9 px-5 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 text-white text-sm font-semibold inline-flex items-center gap-2 whitespace-nowrap shrink-0 cursor-pointer shadow-xs transition"
               >
-                <Save className="w-4 h-4" />
+                <Save className="w-4 h-4 shrink-0" />
                 <span>{saving ? "Saving..." : "Save Profile Changes"}</span>
               </button>
             </div>
@@ -3032,6 +3267,20 @@ function MyProfileBody() {
           activeGroup === "ALL" ||
           activeGroup === "ROLE_ACCESS" ||
           activeGroup === "ACCOUNT_SECURITY") && (
+          <div className="space-y-2">
+            <div className="px-1">
+              <h2 className="text-sm font-bold text-slate-900 flex items-center gap-2">
+                <KeyRound className="w-4 h-4 text-indigo-600 shrink-0" />
+                <span>Login Security</span>
+                <span className="px-2 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700 text-[10px] font-bold whitespace-nowrap shrink-0">
+                  Editable
+                </span>
+              </h2>
+              <p className="text-[11px] text-slate-500">
+                Login &amp; Password — saved separately with its own buttons
+                (not part of Save Profile Changes).
+              </p>
+            </div>
           <ProfileAccountSecurityCard
             focusTarget={securityFocus}
             onFocusHandled={() => setSecurityFocus(null)}
@@ -3044,6 +3293,7 @@ function MyProfileBody() {
               );
             }}
           />
+          </div>
         )}
     </div>
   );

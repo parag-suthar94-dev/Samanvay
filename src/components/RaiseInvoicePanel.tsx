@@ -1,15 +1,20 @@
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import Link from "next/link";
 import {
   Bell,
+  Building2,
+  Check,
   CheckCircle2,
+  CopyPlus,
   Download,
   Eye,
   FileText,
   Image as ImageIcon,
   Mail,
   Plus,
+  Save,
   Search,
   Trash2,
   Upload,
@@ -23,7 +28,9 @@ import {
   isAllDataAccess,
 } from "@/lib/rbac";
 import InfoTooltip from "@/components/InfoTooltip";
+import ScrollableTableWrapper from "@/components/ScrollableTableWrapper";
 import InvoiceStyleCustomizer from "@/components/InvoiceStyleCustomizer";
+import InvoiceSignStampControls from "@/components/InvoiceSignStampControls";
 import InvoiceSheetPreview, {
   downloadWorkspaceInvoiceAsPdf,
 } from "@/components/InvoiceSheetPreview";
@@ -32,13 +39,14 @@ import {
   calculateInvoiceTotals,
   DEFAULT_INVOICE_STYLE,
   formatInvoiceMoney,
-  parseLineItems,
-  parseStyleConfig,
+  invoiceAmountInWords,
   type InvoiceBankDetails,
   type InvoiceLineItem,
   type InvoiceRecordData,
   type InvoiceStyleConfig,
 } from "@/lib/invoice-studio";
+import type { SavedAgencyRecord } from "@/lib/invoice-agencies";
+import { extractGstinFromTaxId } from "@/lib/gst-invoice-engine";
 
 interface OrgProfile {
   id?: string;
@@ -53,7 +61,49 @@ interface OrgProfile {
   companyWebsite?: string | null;
   cinNumber?: string | null;
   companyTaxId?: string | null;
+  companyGstin?: string | null;
+  companyTan?: string | null;
+  companyCin?: string | null;
+  companyContacts?: Array<{
+    id?: string;
+    role?: string;
+    name?: string;
+    phone?: string;
+    email?: string;
+  }>;
 }
+
+function resolveRecipientOrgFields(org?: OrgProfile | null) {
+  const firstContactEmail =
+    (org?.companyContacts || []).find((c) => c.email?.trim())?.email?.trim() ||
+    "";
+  const firstContactPhone =
+    (org?.companyContacts || []).find((c) => c.phone?.trim())?.phone?.trim() ||
+    "";
+  return {
+    recipientGstin:
+      org?.companyGstin?.trim().toUpperCase() ||
+      extractGstinFromTaxId(org?.companyTaxId) ||
+      "",
+    recipientCin: org?.companyCin?.trim() || org?.cinNumber?.trim() || "",
+    recipientEmail: org?.companyEmail?.trim() || firstContactEmail || "",
+    recipientPhone: org?.companyPhone?.trim() || firstContactPhone || "",
+    recipientAddress: org?.companyAddress?.trim() || "",
+  };
+}
+
+const FEE_UNITS = [
+  "Services",
+  "HRS",
+  "DAYS",
+  "MONTH",
+  "NOS",
+  "PCS",
+  "SET",
+  "LOT",
+] as const;
+
+const GST_RATES = [0, 5, 12, 18, 28] as const;
 
 const RAISED_BADGES: Record<string, string> = {
   SUBMITTED: "bg-indigo-50 text-indigo-700 border-indigo-200",
@@ -62,6 +112,131 @@ const RAISED_BADGES: Record<string, string> = {
   PAID: "bg-emerald-50 text-emerald-700 border-emerald-200",
   REJECTED: "bg-rose-50 text-rose-700 border-rose-200",
 };
+
+function getAgenciesStorageKey(userId?: string | null): string {
+  return `samanvay:raise-invoice-agencies:${userId || "default"}`;
+}
+
+function getLegacyAgencyProfileStorageKey(userId?: string | null): string {
+  return `samanvay:raise-invoice-profile:${userId || "default"}`;
+}
+
+function sortAgencies(list: SavedAgencyRecord[]): SavedAgencyRecord[] {
+  return [...list].sort((a, b) => {
+    if (a.isDefault !== b.isDefault) return a.isDefault ? -1 : 1;
+    return String(b.updatedAt || "").localeCompare(String(a.updatedAt || ""));
+  });
+}
+
+function readLocalAgencies(userId?: string | null): SavedAgencyRecord[] {
+  if (typeof window === "undefined") return [];
+  try {
+    const raw = window.localStorage.getItem(getAgenciesStorageKey(userId));
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) {
+        return sortAgencies(
+          parsed.filter((item): item is SavedAgencyRecord =>
+            Boolean(item && typeof item === "object" && typeof item.id === "string")
+          )
+        );
+      }
+    }
+    // Graceful migration fallback from legacy single-profile localStorage key
+    const legacyRaw = window.localStorage.getItem(
+      getLegacyAgencyProfileStorageKey(userId)
+    );
+    if (legacyRaw) {
+      const p = JSON.parse(legacyRaw);
+      if (p && typeof p === "object") {
+        const now = new Date().toISOString();
+        return [
+          {
+            id: "local-default",
+            ownerUserId: userId || "",
+            ownerName: p.billerName || "",
+            ownerEmail: p.billerEmail || "",
+            label: p.billerCompany || p.billerName || "My Agency",
+            isDefault: true,
+            billerName: p.billerName || "",
+            billerCompany: p.billerCompany || "",
+            billerEmail: p.billerEmail || "",
+            billerPhone: p.billerPhone || "",
+            billerGstin: p.billerGstin || "",
+            billerPan: p.billerPan || "",
+            billerAddress: p.billerAddress || "",
+            billerLogo: p.billerLogo || "",
+            bank: {
+              bankName: p.bank?.bankName || "",
+              accountName: p.bank?.accountName || "",
+              accountNo: p.bank?.accountNo || "",
+              ifsc: p.bank?.ifsc || "",
+              branch: p.bank?.branch || "",
+              upiId: p.bank?.upiId || "",
+            },
+            signatoryName: p.signatoryName || "",
+            signatoryDesignation: p.signatoryDesignation || "",
+            signatureUrl: p.signatureUrl || "",
+            stampUrl: p.stampUrl || "",
+            signatureStyleConfig:
+              p.signatureStyleConfig && typeof p.signatureStyleConfig === "object"
+                ? p.signatureStyleConfig
+                : {},
+            notes: p.notes || "",
+            terms: p.terms || "",
+            defaultTdsPercent: p.defaultTdsPercent || "10",
+            defaultTaxMode: p.defaultTaxMode || "CGST_SGST",
+            createdAt: p.updatedAt || now,
+            updatedAt: p.updatedAt || now,
+          },
+        ];
+      }
+    }
+    return [];
+  } catch {
+    return [];
+  }
+}
+
+function writeLocalAgencies(
+  userId: string | null | undefined,
+  agencies: SavedAgencyRecord[]
+) {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(
+      getAgenciesStorageKey(userId),
+      JSON.stringify(agencies)
+    );
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
+function extractSignatureStyleConfig(
+  style: InvoiceStyleConfig
+): Record<string, unknown> {
+  const out: Record<string, unknown> = {
+    showSignatory: style.showSignatory,
+    showForCompanyLine: style.showForCompanyLine,
+    showSignatoryName: style.showSignatoryName,
+    showSignatoryDesignation: style.showSignatoryDesignation,
+    showSignatureImage: style.showSignatureImage,
+    showStampImage: style.showStampImage,
+    activeSignatureId: style.activeSignatureId,
+    activeStampId: style.activeStampId,
+  };
+  for (const [k, v] of Object.entries(style as unknown as Record<string, unknown>)) {
+    if (k.startsWith("signature") || k.startsWith("stamp")) {
+      out[k] = v;
+    }
+  }
+  return out;
+}
+
+const DEFAULT_SIGNATURE_STYLE_CONFIG = extractSignatureStyleConfig(
+  DEFAULT_INVOICE_STYLE
+) as Partial<InvoiceStyleConfig>;
 
 function fileToDataUrl(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -119,11 +294,19 @@ export default function RaiseInvoicePanel() {
 
   // Modal State
   const [showModal, setShowModal] = useState(false);
+  const [mobilePane, setMobilePane] = useState<"EDIT" | "PREVIEW">("EDIT");
   const [sourceMode, setSourceMode] = useState<"BUILDER" | "UPLOAD">("BUILDER");
   const [builderTab, setBuilderTab] = useState<
     "DETAILS" | "ITEMS" | "BANK_SIGN" | "MEGA_DESIGN"
   >("DETAILS");
   const [saving, setSaving] = useState(false);
+  const [myAgencies, setMyAgencies] = useState<SavedAgencyRecord[]>([]);
+  const [selectedAgencyId, setSelectedAgencyId] = useState<string>("");
+  const [savingProfile, setSavingProfile] = useState(false);
+  const [profileSavedBadge, setProfileSavedBadge] = useState("");
+  const profileBadgeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(
+    null
+  );
 
   const [form, setForm] = useState({
     invoiceNumber: "",
@@ -209,16 +392,45 @@ export default function RaiseInvoicePanel() {
     }
   }, []);
 
+  const loadMyAgencies = useCallback(async (): Promise<SavedAgencyRecord[]> => {
+    if (!canCreate) return [];
+    try {
+      const res = await fetch("/api/invoices/agencies?scope=mine");
+      if (res.ok) {
+        const data = await res.json();
+        if (Array.isArray(data?.agencies)) {
+          const list = sortAgencies(data.agencies as SavedAgencyRecord[]);
+          setMyAgencies(list);
+          writeLocalAgencies(user?.id, list);
+          return list;
+        }
+      }
+    } catch {
+      // fall through to localStorage fallback
+    }
+    const local = readLocalAgencies(user?.id);
+    if (local.length > 0) {
+      setMyAgencies(local);
+      return local;
+    }
+    return [];
+  }, [canCreate, user?.id]);
+
   useEffect(() => {
     loadRaised();
+    loadMyAgencies();
     const onRefresh = () => {
       loadRaised();
+      loadMyAgencies();
     };
     window.addEventListener("opspulse:session-refresh", onRefresh);
     return () => {
       window.removeEventListener("opspulse:session-refresh", onRefresh);
+      if (profileBadgeTimerRef.current) {
+        clearTimeout(profileBadgeTimerRef.current);
+      }
     };
-  }, [loadRaised]);
+  }, [loadRaised, loadMyAgencies]);
 
   const builderTotals = useMemo(
     () =>
@@ -232,10 +444,74 @@ export default function RaiseInvoicePanel() {
     [lineItems, form.taxMode, form.shippingAmount, form.tdsPercent]
   );
 
+  function applyAgencyToForm(agency: SavedAgencyRecord | null) {
+    const savedBank = agency?.bank;
+    const savedSigStyle =
+      agency?.signatureStyleConfig &&
+      typeof agency.signatureStyleConfig === "object"
+        ? (agency.signatureStyleConfig as Partial<InvoiceStyleConfig>)
+        : {};
+
+    setForm((prev) => ({
+      ...prev,
+      billerName: agency?.billerName || user?.name || "",
+      billerCompany:
+        agency?.billerCompany ||
+        (!agency && user?.name ? `${user.name} Consultancy` : ""),
+      billerEmail: agency?.billerEmail || user?.email || "",
+      billerPhone: agency?.billerPhone || "",
+      billerAddress: agency?.billerAddress || "",
+      billerGstin: agency?.billerGstin || "",
+      billerPan: agency?.billerPan || "",
+      billerLogo: agency?.billerLogo || "",
+      taxMode: agency?.defaultTaxMode || "CGST_SGST",
+      tdsPercent: agency?.defaultTdsPercent || "10",
+      signatoryName:
+        agency?.signatoryName || user?.name || "Authorized Signatory",
+      signatoryDesignation:
+        agency?.signatoryDesignation || user?.role || "Service Provider",
+      signatureUrl: agency?.signatureUrl || "",
+      stampUrl: agency?.stampUrl || "",
+      terms:
+        agency?.terms ||
+        "Please remit payment within 15 days to the bank account listed above.",
+      notes: agency?.notes || "Thank you for the engagement.",
+    }));
+
+    setBankDetails({
+      bankName: savedBank?.bankName || "",
+      accountName:
+        savedBank?.accountName || agency?.billerName || user?.name || "",
+      accountNo: savedBank?.accountNo || "",
+      ifsc: savedBank?.ifsc || "",
+      branch: savedBank?.branch || "",
+      upiId: savedBank?.upiId || "",
+    });
+
+    setStyleConfig((prev) => ({
+      ...prev,
+      ...DEFAULT_SIGNATURE_STYLE_CONFIG,
+      ...savedSigStyle,
+    }));
+  }
+
+  function handleSelectAgency(nextAgencyId: string) {
+    setSelectedAgencyId(nextAgencyId);
+    setProfileSavedBadge("");
+    if (!nextAgencyId) {
+      applyAgencyToForm(null);
+      return;
+    }
+    const picked = myAgencies.find((a) => a.id === nextAgencyId) || null;
+    applyAgencyToForm(picked);
+  }
+
   function openRaiseModal(mode: "BUILDER" | "UPLOAD") {
     setSourceMode(mode);
     setBuilderTab("DETAILS");
+    setMobilePane("EDIT");
     setErrorMsg("");
+    setProfileSavedBadge("");
     const pickedOrg =
       effectiveOrgs.find(
         (o) => o.id === (orgProfile?.id || activeOrganizationId)
@@ -243,52 +519,80 @@ export default function RaiseInvoicePanel() {
       orgProfile ||
       effectiveOrgs[0];
     setSelectedOrgId(pickedOrg?.id || activeOrganizationId || "default");
+
+    const availableAgencies =
+      myAgencies.length > 0 ? myAgencies : readLocalAgencies(user?.id);
+    const defaultAgency =
+      availableAgencies.find((a) => a.isDefault) ||
+      availableAgencies[0] ||
+      null;
+    setSelectedAgencyId(defaultAgency?.id || "");
+
+    const savedBank = defaultAgency?.bank;
+    const savedSigStyle =
+      defaultAgency?.signatureStyleConfig &&
+      typeof defaultAgency.signatureStyleConfig === "object"
+        ? (defaultAgency.signatureStyleConfig as Partial<InvoiceStyleConfig>)
+        : {};
+
+    const pickedOrgFields = resolveRecipientOrgFields(pickedOrg);
+
     setForm({
       invoiceNumber: "",
       issueDate: new Date().toISOString().slice(0, 10),
       dueDate: new Date(Date.now() + 15 * 86400000).toISOString().slice(0, 10),
       currency: "INR",
-      billerName: user?.name || "",
-      billerCompany: user?.name ? `${user.name} Consultancy` : "",
-      billerEmail: user?.email || "",
-      billerPhone: "",
-      billerAddress: "",
-      billerGstin: "",
+      billerName: defaultAgency?.billerName || user?.name || "",
+      billerCompany:
+        defaultAgency?.billerCompany ||
+        (user?.name ? `${user.name} Consultancy` : ""),
+      billerEmail: defaultAgency?.billerEmail || user?.email || "",
+      billerPhone: defaultAgency?.billerPhone || "",
+      billerAddress: defaultAgency?.billerAddress || "",
+      billerGstin: defaultAgency?.billerGstin || "",
       billerCin: "",
-      billerPan: "",
-      billerLogo: "",
+      billerPan: defaultAgency?.billerPan || "",
+      billerLogo: defaultAgency?.billerLogo || "",
       recipientName: "Accounts Payable Department",
       recipientCompany:
         pickedOrg?.companyName || "Samanvay Unified Operations",
-      recipientEmail: pickedOrg?.companyEmail || "accounts@samanvay.in",
-      recipientPhone: pickedOrg?.companyPhone || "",
-      recipientAddress: pickedOrg?.companyAddress || "",
-      recipientGstin: "",
-      recipientCin: pickedOrg?.cinNumber || pickedOrg?.companyTaxId || "",
+      recipientEmail: pickedOrgFields.recipientEmail || "accounts@samanvay.in",
+      recipientPhone: pickedOrgFields.recipientPhone,
+      recipientAddress: pickedOrgFields.recipientAddress,
+      recipientGstin: pickedOrgFields.recipientGstin,
+      recipientCin: pickedOrgFields.recipientCin,
       placeOfSupply: "",
       poNumber: "",
       subject: "Retainer / Service Fee Charge to Organization",
-      taxMode: "CGST_SGST",
+      taxMode: defaultAgency?.defaultTaxMode || "CGST_SGST",
       shippingAmount: "0",
-      tdsPercent: "10",
+      tdsPercent: defaultAgency?.defaultTdsPercent || "10",
       uploadGrandTotal: "0",
-      signatoryName: user?.name || "Authorized Signatory",
-      signatoryDesignation: user?.role || "Service Provider",
-      signatureUrl: "",
-      stampUrl: "",
-      terms: "Please remit payment within 15 days to the bank account listed above.",
-      notes: "Thank you for the engagement.",
+      signatoryName:
+        defaultAgency?.signatoryName || user?.name || "Authorized Signatory",
+      signatoryDesignation:
+        defaultAgency?.signatoryDesignation || user?.role || "Service Provider",
+      signatureUrl: defaultAgency?.signatureUrl || "",
+      stampUrl: defaultAgency?.stampUrl || "",
+      terms:
+        defaultAgency?.terms ||
+        "Please remit payment within 15 days to the bank account listed above.",
+      notes: defaultAgency?.notes || "Thank you for the engagement.",
       uploadedFileName: "",
       uploadedMimeType: "",
       uploadedFileDataUrl: "",
     });
     setBankDetails({
-      bankName: "",
-      accountName: user?.name || "",
-      accountNo: "",
-      ifsc: "",
-      branch: "",
-      upiId: "",
+      bankName: savedBank?.bankName || "",
+      accountName:
+        savedBank?.accountName ||
+        defaultAgency?.billerName ||
+        user?.name ||
+        "",
+      accountNo: savedBank?.accountNo || "",
+      ifsc: savedBank?.ifsc || "",
+      branch: savedBank?.branch || "",
+      upiId: savedBank?.upiId || "",
     });
     setStyleConfig({
       ...DEFAULT_INVOICE_STYLE,
@@ -299,9 +603,139 @@ export default function RaiseInvoicePanel() {
       headerBgColor: "#ecfdf5",
       headerTextColor: "#064e3b",
       tableHeaderBg: "#0f172a",
+      ...DEFAULT_SIGNATURE_STYLE_CONFIG,
+      ...savedSigStyle,
     });
     setLineItems([emptyLineItem(1)]);
     setShowModal(true);
+  }
+
+  function showSavedAgencyBadge(text: string) {
+    setProfileSavedBadge(text);
+    if (profileBadgeTimerRef.current) {
+      clearTimeout(profileBadgeTimerRef.current);
+    }
+    profileBadgeTimerRef.current = setTimeout(() => {
+      setProfileSavedBadge("");
+    }, 3000);
+  }
+
+  async function handleSaveAgencyProfile(saveAsNew = false) {
+    if (!canCreate) return;
+    setSavingProfile(true);
+    setErrorMsg("");
+
+    const existingAgency = !saveAsNew
+      ? myAgencies.find((a) => a.id === selectedAgencyId) || null
+      : null;
+    const isPatch = Boolean(
+      !saveAsNew && selectedAgencyId && !selectedAgencyId.startsWith("local-")
+    );
+    const derivedLabel =
+      (isPatch && existingAgency?.label) ||
+      form.billerCompany.trim() ||
+      form.billerName.trim() ||
+      "My Agency";
+
+    const payload = {
+      label: derivedLabel,
+      billerName: form.billerName,
+      billerCompany: form.billerCompany,
+      billerEmail: form.billerEmail,
+      billerPhone: form.billerPhone,
+      billerGstin: form.billerGstin,
+      billerPan: form.billerPan,
+      billerAddress: form.billerAddress,
+      billerLogo: form.billerLogo,
+      bank: { ...bankDetails },
+      signatoryName: form.signatoryName,
+      signatoryDesignation: form.signatoryDesignation,
+      signatureUrl: form.signatureUrl,
+      stampUrl: form.stampUrl,
+      signatureStyleConfig: extractSignatureStyleConfig(styleConfig),
+      notes: form.notes,
+      terms: form.terms,
+      defaultTdsPercent: form.tdsPercent,
+      defaultTaxMode: form.taxMode,
+    };
+
+    const buildLocalFallbackRecord = (): SavedAgencyRecord => {
+      const now = new Date().toISOString();
+      return {
+        id:
+          !saveAsNew && selectedAgencyId
+            ? selectedAgencyId
+            : `local-${Date.now()}`,
+        ownerUserId: user?.id || "",
+        ownerName: user?.name || form.billerName || "",
+        ownerEmail: user?.email || form.billerEmail || "",
+        isDefault:
+          existingAgency?.isDefault ?? myAgencies.length === 0,
+        createdAt: existingAgency?.createdAt || now,
+        updatedAt: now,
+        ...payload,
+      };
+    };
+
+    const upsertIntoState = (saved: SavedAgencyRecord) => {
+      setMyAgencies((prev) => {
+        const exists = prev.some((a) => a.id === saved.id);
+        const mapped = exists
+          ? prev.map((a) =>
+              a.id === saved.id
+                ? saved
+                : saved.isDefault
+                ? { ...a, isDefault: false }
+                : a
+            )
+          : [
+              ...(saved.isDefault
+                ? prev.map((a) => ({ ...a, isDefault: false }))
+                : prev),
+              saved,
+            ];
+        const sorted = sortAgencies(mapped);
+        writeLocalAgencies(user?.id, sorted);
+        return sorted;
+      });
+      setSelectedAgencyId(saved.id);
+    };
+
+    try {
+      const endpoint = isPatch
+        ? `/api/invoices/agencies/${selectedAgencyId}`
+        : "/api/invoices/agencies";
+      const method = isPatch ? "PATCH" : "POST";
+
+      const res = await fetch(endpoint, {
+        method,
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+
+      if (res.ok) {
+        const data = await res.json();
+        const saved = (data?.agency || buildLocalFallbackRecord()) as SavedAgencyRecord;
+        upsertIntoState(saved);
+        showSavedAgencyBadge(isPatch ? "Updated" : "Saved");
+      } else {
+        const errData = await res.json().catch(() => null);
+        if (res.status === 403) {
+          setErrorMsg(
+            errData?.error || "You do not have permission to save agency details."
+          );
+          return;
+        }
+        // Fallback to localStorage if API returns an error
+        upsertIntoState(buildLocalFallbackRecord());
+        showSavedAgencyBadge(isPatch ? "Updated" : "Saved");
+      }
+    } catch {
+      upsertIntoState(buildLocalFallbackRecord());
+      showSavedAgencyBadge(isPatch ? "Updated" : "Saved");
+    } finally {
+      setSavingProfile(false);
+    }
   }
 
   async function handleUploadFileSelect(
@@ -534,18 +968,18 @@ export default function RaiseInvoicePanel() {
               type="button"
               data-ro-keep="true"
               onClick={() => openRaiseModal("UPLOAD")}
-              className="px-3.5 py-2 rounded-xl border border-teal-200 bg-teal-50 hover:bg-teal-100 text-teal-800 text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+              className="h-8 px-3.5 rounded-xl border border-teal-200 bg-teal-50 hover:bg-teal-100 text-teal-800 text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
             >
-              <Upload className="w-4 h-4" />
+              <Upload className="w-3.5 h-3.5 shrink-0" />
               <span>Upload PDF / JPG Invoice</span>
             </button>
             <button
               type="button"
               data-ro-keep="true"
               onClick={() => openRaiseModal("BUILDER")}
-              className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold flex items-center gap-1.5 shadow-xs cursor-pointer"
+              className="h-8 px-4 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 shadow-xs cursor-pointer"
             >
-              <Plus className="w-4 h-4" />
+              <Plus className="w-3.5 h-3.5 shrink-0" />
               <span>Raise Invoice (Mega Builder)</span>
             </button>
           </div>
@@ -566,21 +1000,21 @@ export default function RaiseInvoicePanel() {
       )}
 
       {/* Search & Filter */}
-      <div className="flex flex-col sm:flex-row gap-3">
+      <div className="flex flex-col sm:flex-row sm:items-center gap-3">
         <div className="relative flex-1">
-          <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+          <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
           <input
             type="text"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Search raised invoice #, submitter, company, subject..."
-            className="w-full pl-10 pr-4 py-2 rounded-xl border border-slate-200 bg-white text-sm"
+            className="w-full h-8 pl-9 pr-3.5 rounded-xl border border-slate-200 bg-white text-xs"
           />
         </div>
         <select
           value={statusFilter}
           onChange={(e) => setStatusFilter(e.target.value)}
-          className="px-3.5 py-2 rounded-xl border border-slate-200 bg-white text-xs font-bold text-slate-700"
+          className="h-8 py-0 px-3 min-w-0 max-w-full truncate whitespace-nowrap rounded-xl border border-slate-200 bg-white text-xs font-bold text-slate-700 shrink-0"
         >
           <option value="ALL">All Statuses</option>
           <option value="SUBMITTED">SUBMITTED</option>
@@ -607,11 +1041,13 @@ export default function RaiseInvoicePanel() {
             </p>
           </div>
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse">
+          <ScrollableTableWrapper>
+            <table className="w-full min-w-[860px] text-left border-collapse">
               <thead>
-                <tr className="bg-slate-50 border-b border-slate-200 text-[11px] font-bold uppercase text-slate-500">
-                  <th className="py-3 px-4">Invoice # &amp; Source</th>
+                <tr className="bg-slate-50 border-b border-slate-200 text-[11px] font-bold uppercase text-slate-500 whitespace-nowrap">
+                  <th className="py-3 px-4 sticky left-0 z-20 bg-slate-50 border-r border-slate-200/70 shadow-[2px_0_4px_-2px_rgba(15,23,42,0.08)]">
+                    Invoice # &amp; Source
+                  </th>
                   <th className="py-3 px-4">Raised By (Biller)</th>
                   <th className="py-3 px-4">Charged To (Org)</th>
                   <th className="py-3 px-4">Dates</th>
@@ -622,18 +1058,18 @@ export default function RaiseInvoicePanel() {
               </thead>
               <tbody className="divide-y divide-slate-100 text-xs">
                 {filtered.map((inv) => (
-                  <tr key={inv.id} className="hover:bg-slate-50/70">
-                    <td className="py-3 px-4">
-                      <div className="font-mono font-bold text-slate-900">
+                  <tr key={inv.id} className="group hover:bg-slate-50/70">
+                    <td className="py-3 px-4 sticky left-0 z-10 bg-white group-hover:bg-slate-50 border-r border-slate-100 shadow-[2px_0_4px_-2px_rgba(15,23,42,0.06)]">
+                      <div className="font-mono font-bold text-slate-900 whitespace-nowrap">
                         {inv.invoiceNumber}
                       </div>
-                      <span className="inline-block mt-0.5 px-1.5 py-0.5 rounded bg-slate-100 text-[10px] font-semibold text-slate-600">
+                      <span className="inline-block mt-0.5 px-1.5 py-0.5 rounded bg-slate-100 text-[10px] font-semibold text-slate-600 whitespace-nowrap">
                         {inv.sourceMode === "UPLOAD"
                           ? `Upload: ${inv.uploadedFileName || "File"}`
                           : "Custom Builder"}
                       </span>
                     </td>
-                    <td className="py-3 px-4">
+                    <td className="py-3 px-4 min-w-[150px]">
                       <div className="font-semibold text-slate-900">
                         {inv.billerCompany || inv.billerName}
                       </div>
@@ -642,7 +1078,7 @@ export default function RaiseInvoicePanel() {
                         {inv.createdByRole ? ` (${inv.createdByRole})` : ""}
                       </div>
                     </td>
-                    <td className="py-3 px-4">
+                    <td className="py-3 px-4 min-w-[150px]">
                       <div className="font-semibold text-slate-800">
                         {inv.recipientCompany || inv.recipientName}
                       </div>
@@ -650,7 +1086,7 @@ export default function RaiseInvoicePanel() {
                         {inv.subject || inv.recipientEmail || "—"}
                       </div>
                     </td>
-                    <td className="py-3 px-4 text-slate-600">
+                    <td className="py-3 px-4 text-slate-600 whitespace-nowrap">
                       <div>Date: {formatDate(inv.issueDate)}</div>
                       {inv.dueDate && (
                         <div className="text-[11px] text-slate-400">
@@ -658,7 +1094,7 @@ export default function RaiseInvoicePanel() {
                         </div>
                       )}
                     </td>
-                    <td className="py-3 px-4 text-right font-mono font-bold text-slate-900">
+                    <td className="py-3 px-4 text-right font-mono font-bold text-slate-900 whitespace-nowrap">
                       <div>
                         {formatInvoiceMoney(inv.grandTotal, inv.currency)}
                       </div>
@@ -668,10 +1104,10 @@ export default function RaiseInvoicePanel() {
                         </div>
                       )}
                     </td>
-                    <td className="py-3 px-4">
+                    <td className="py-3 px-4 whitespace-nowrap">
                       <div className="flex items-center gap-1">
                         <span
-                          className={`px-2 py-0.5 rounded-full border text-[10px] font-bold ${
+                          className={`px-2 py-0.5 rounded-full border text-[10px] font-bold whitespace-nowrap ${
                             RAISED_BADGES[inv.status] || RAISED_BADGES.SUBMITTED
                           }`}
                         >
@@ -683,7 +1119,7 @@ export default function RaiseInvoicePanel() {
                               type="button"
                               onClick={() => handleAdminStatus(inv, "APPROVED")}
                               title="Approve Invoice"
-                              className="p-1 rounded hover:bg-blue-50 text-blue-600 cursor-pointer"
+                              className="p-1 rounded hover:bg-blue-50 text-blue-600 cursor-pointer shrink-0"
                             >
                               <CheckCircle2 className="w-3.5 h-3.5" />
                             </button>
@@ -691,7 +1127,7 @@ export default function RaiseInvoicePanel() {
                               type="button"
                               onClick={() => handleAdminStatus(inv, "REJECTED")}
                               title="Reject Invoice"
-                              className="p-1 rounded hover:bg-rose-50 text-rose-600 cursor-pointer"
+                              className="p-1 rounded hover:bg-rose-50 text-rose-600 cursor-pointer shrink-0"
                             >
                               <XCircle className="w-3.5 h-3.5" />
                             </button>
@@ -704,21 +1140,21 @@ export default function RaiseInvoicePanel() {
                               type="button"
                               onClick={() => handleAdminStatus(inv, "PAID")}
                               title="Mark Paid"
-                              className="px-1.5 py-0.5 rounded bg-emerald-50 hover:bg-emerald-100 text-emerald-700 text-[10px] font-bold cursor-pointer"
+                              className="px-1.5 py-0.5 rounded bg-emerald-50 hover:bg-emerald-100 text-emerald-700 text-[10px] font-bold whitespace-nowrap shrink-0 cursor-pointer"
                             >
                               Mark Paid
                             </button>
                           )}
                       </div>
                     </td>
-                    <td className="py-3 px-4">
+                    <td className="py-3 px-4 whitespace-nowrap">
                       <div className="flex items-center justify-end gap-1">
                         <button
                           type="button"
                           data-ro-keep="true"
                           onClick={() => setPreviewInv(inv)}
                           title="Preview"
-                          className="p-1.5 rounded-lg border border-slate-200 hover:bg-slate-50 text-slate-700 cursor-pointer"
+                          className="h-7 w-7 inline-flex items-center justify-center rounded-lg border border-slate-200 hover:bg-slate-50 text-slate-700 shrink-0 cursor-pointer"
                         >
                           <Eye className="w-3.5 h-3.5" />
                         </button>
@@ -727,9 +1163,9 @@ export default function RaiseInvoicePanel() {
                           data-ro-keep="true"
                           onClick={() => downloadWorkspaceInvoiceAsPdf(inv)}
                           title="Download Strictly as PDF"
-                          className="px-2 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white font-bold flex items-center gap-1 cursor-pointer"
+                          className="h-7 px-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white font-bold inline-flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer"
                         >
-                          <Download className="w-3.5 h-3.5" />
+                          <Download className="w-3.5 h-3.5 shrink-0" />
                           <span>PDF</span>
                         </button>
                         <button
@@ -739,7 +1175,7 @@ export default function RaiseInvoicePanel() {
                             setMailTarget({ invoice: inv, mode: "SEND" })
                           }
                           title="Send on Mail"
-                          className="p-1.5 rounded-lg border border-blue-200 bg-blue-50/70 hover:bg-blue-100 text-blue-700 cursor-pointer"
+                          className="h-7 w-7 inline-flex items-center justify-center rounded-lg border border-blue-200 bg-blue-50/70 hover:bg-blue-100 text-blue-700 shrink-0 cursor-pointer"
                         >
                           <Mail className="w-3.5 h-3.5" />
                         </button>
@@ -750,7 +1186,7 @@ export default function RaiseInvoicePanel() {
                             setMailTarget({ invoice: inv, mode: "REMINDER" })
                           }
                           title="Remind Organization"
-                          className="p-1.5 rounded-lg border border-amber-200 bg-amber-50/70 hover:bg-amber-100 text-amber-700 cursor-pointer"
+                          className="h-7 w-7 inline-flex items-center justify-center rounded-lg border border-amber-200 bg-amber-50/70 hover:bg-amber-100 text-amber-700 shrink-0 cursor-pointer"
                         >
                           <Bell className="w-3.5 h-3.5" />
                         </button>
@@ -771,7 +1207,7 @@ export default function RaiseInvoicePanel() {
                 ))}
               </tbody>
             </table>
-          </div>
+          </ScrollableTableWrapper>
         )}
       </div>
 
@@ -793,7 +1229,7 @@ export default function RaiseInvoicePanel() {
                   <button
                     type="button"
                     onClick={() => setSourceMode("BUILDER")}
-                    className={`px-3 py-1 rounded-lg cursor-pointer ${
+                    className={`px-3 py-1 rounded-lg whitespace-nowrap cursor-pointer ${
                       sourceMode === "BUILDER"
                         ? "bg-white text-indigo-700 shadow-2xs"
                         : "text-slate-600"
@@ -804,9 +1240,9 @@ export default function RaiseInvoicePanel() {
                   <button
                     type="button"
                     onClick={() => setSourceMode("UPLOAD")}
-                    className={`px-3 py-1 rounded-lg cursor-pointer ${
+                    className={`px-3 py-1 rounded-lg whitespace-nowrap cursor-pointer ${
                       sourceMode === "UPLOAD"
-                        ? "bg-white text-teal-700 shadow-2xs"
+                        ? "bg-white text-indigo-700 shadow-2xs"
                         : "text-slate-600"
                     }`}
                   >
@@ -823,14 +1259,46 @@ export default function RaiseInvoicePanel() {
               </div>
             </div>
 
+            {/* Mobile / Tablet Pane Switcher */}
+            <div className="lg:hidden px-4 py-2 border-b border-slate-200 bg-white flex items-center justify-center shrink-0">
+              <div className="inline-flex w-full max-w-sm p-1 rounded-xl bg-slate-100 border border-slate-200/80">
+                <button
+                  type="button"
+                  onClick={() => setMobilePane("EDIT")}
+                  className={`flex-1 py-1.5 px-3 rounded-lg text-xs font-bold whitespace-nowrap transition cursor-pointer ${
+                    mobilePane === "EDIT"
+                      ? "bg-indigo-600 text-white shadow-2xs"
+                      : "text-slate-600 hover:text-slate-900"
+                  }`}
+                >
+                  Edit Form
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setMobilePane("PREVIEW")}
+                  className={`flex-1 py-1.5 px-3 rounded-lg text-xs font-bold whitespace-nowrap transition cursor-pointer ${
+                    mobilePane === "PREVIEW"
+                      ? "bg-indigo-600 text-white shadow-2xs"
+                      : "text-slate-600 hover:text-slate-900"
+                  }`}
+                >
+                  Live A4 Preview
+                </button>
+              </div>
+            </div>
+
             <form
               onSubmit={handleSubmitRaised}
-              className="flex-1 grid grid-cols-1 lg:grid-cols-12 overflow-hidden"
+              className="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-12 overflow-hidden"
             >
               {/* Left Inputs */}
-              <div className="lg:col-span-6 border-r border-slate-200 flex flex-col overflow-hidden bg-white">
+              <div
+                className={`${
+                  mobilePane === "EDIT" ? "flex" : "hidden"
+                } lg:flex lg:col-span-6 lg:border-r border-slate-200 flex-col overflow-hidden bg-white min-h-0`}
+              >
                 {sourceMode === "BUILDER" && (
-                  <div className="p-2.5 border-b border-slate-100 grid grid-cols-4 gap-1.5 bg-slate-50 shrink-0">
+                  <div className="p-2.5 border-b border-slate-100 grid grid-cols-2 sm:grid-cols-4 gap-1.5 bg-slate-50 shrink-0">
                     {[
                       { id: "DETAILS" as const, label: "1. Your Details" },
                       { id: "ITEMS" as const, label: "2. Fees & Tax" },
@@ -841,7 +1309,7 @@ export default function RaiseInvoicePanel() {
                         key={t.id}
                         type="button"
                         onClick={() => setBuilderTab(t.id)}
-                        className={`py-2 px-2 rounded-xl text-[11px] font-bold transition cursor-pointer ${
+                        className={`py-2 px-2 rounded-xl text-[11px] font-bold whitespace-nowrap transition cursor-pointer ${
                           builderTab === t.id
                             ? "bg-indigo-600 text-white"
                             : "bg-white border border-slate-200 text-slate-700"
@@ -958,7 +1426,7 @@ export default function RaiseInvoicePanel() {
                             onChange={(e) =>
                               setForm({ ...form, currency: e.target.value })
                             }
-                            className="w-full px-2.5 py-2 rounded-xl border border-slate-200 text-xs font-bold"
+                            className="w-full min-w-0 max-w-full truncate whitespace-nowrap px-2.5 py-2 rounded-xl border border-slate-200 text-xs font-bold"
                           >
                             <option value="INR">INR (₹)</option>
                             <option value="USD">USD ($)</option>
@@ -967,108 +1435,230 @@ export default function RaiseInvoicePanel() {
                         </div>
                       </div>
 
-                      <div className="p-3.5 rounded-xl border border-slate-200 space-y-2.5">
-                        <div className="text-[11px] font-bold uppercase text-slate-500">
-                          Raised By (Your / Agency Details)
+                      <div className="p-3.5 rounded-xl border border-slate-200 space-y-3">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="text-[11px] font-bold uppercase text-slate-500">
+                            Raised By (Your / Agency Details)
+                          </div>
+                          {canCreate && profileSavedBadge && (
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700 text-[10px] font-bold whitespace-nowrap">
+                              <Check className="w-3 h-3 shrink-0" />
+                              <span>{profileSavedBadge}</span>
+                            </span>
+                          )}
                         </div>
+                        {canCreate && (
+                          <div className="p-2.5 rounded-xl bg-indigo-50/60 border border-indigo-100 space-y-2">
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="inline-flex items-center gap-1.5 text-[11px] font-bold text-indigo-900 whitespace-nowrap">
+                                <Building2 className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
+                                <span>Saved Agency Profile</span>
+                              </span>
+                              <Link
+                                href="/invoices?tab=agencies"
+                                onClick={() => setShowModal(false)}
+                                className="text-[11px] font-semibold text-indigo-600 hover:text-indigo-800 hover:underline whitespace-nowrap shrink-0"
+                              >
+                                Manage Agencies →
+                              </Link>
+                            </div>
+                            <div className="flex flex-col sm:flex-row sm:items-center gap-2">
+                              <select
+                                data-ro-keep="true"
+                                aria-label="Saved Agency Profile"
+                                value={selectedAgencyId}
+                                onChange={(e) =>
+                                  handleSelectAgency(e.target.value)
+                                }
+                                className="h-9 py-0 w-full min-w-0 max-w-full flex-1 px-2.5 rounded-lg border border-indigo-200 bg-white text-xs font-semibold text-slate-800 truncate whitespace-nowrap"
+                              >
+                                {myAgencies.map((a) => (
+                                  <option key={a.id} value={a.id}>
+                                    {a.label || a.billerCompany || a.billerName}
+                                    {a.isDefault ? " (Default)" : ""}
+                                  </option>
+                                ))}
+                                <option value="">+ New / Unsaved Agency</option>
+                              </select>
+                              <div className="flex items-center gap-1.5 shrink-0">
+                                <button
+                                  type="button"
+                                  data-ro-keep="true"
+                                  disabled={savingProfile}
+                                  onClick={() => handleSaveAgencyProfile(false)}
+                                  className="h-9 px-3 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] font-bold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50"
+                                >
+                                  <Save className="w-3.5 h-3.5 shrink-0" />
+                                  <span>
+                                    {savingProfile
+                                      ? "Saving..."
+                                      : "Save Agency Details"}
+                                  </span>
+                                </button>
+                                {selectedAgencyId && (
+                                  <button
+                                    type="button"
+                                    data-ro-keep="true"
+                                    disabled={savingProfile}
+                                    onClick={() =>
+                                      handleSaveAgencyProfile(true)
+                                    }
+                                    className="h-9 px-2.5 rounded-lg bg-white hover:bg-indigo-50 border border-indigo-200 text-indigo-700 text-[11px] font-bold inline-flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50"
+                                  >
+                                    <CopyPlus className="w-3.5 h-3.5 shrink-0" />
+                                    <span>Save as New</span>
+                                  </button>
+                                )}
+                              </div>
+                            </div>
+                          </div>
+                        )}
                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                          <input
-                            required
-                            type="text"
-                            placeholder="Your Name *"
-                            value={form.billerName}
+                          <div>
+                            <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                              Your Name *
+                            </label>
+                            <input
+                              required
+                              type="text"
+                              placeholder="Your full name"
+                              value={form.billerName}
+                              onChange={(e) =>
+                                setForm({ ...form, billerName: e.target.value })
+                              }
+                              className="w-full px-3 py-1.5 rounded-lg border border-slate-200 text-xs font-semibold"
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                              Agency / Firm Name
+                            </label>
+                            <input
+                              type="text"
+                              placeholder="Firm / Practice / Agency Name"
+                              value={form.billerCompany}
+                              onChange={(e) =>
+                                setForm({
+                                  ...form,
+                                  billerCompany: e.target.value,
+                                })
+                              }
+                              className="w-full px-3 py-1.5 rounded-lg border border-slate-200 text-xs"
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                              Email Address
+                            </label>
+                            <input
+                              type="email"
+                              placeholder="name@agency.com"
+                              value={form.billerEmail}
+                              onChange={(e) =>
+                                setForm({ ...form, billerEmail: e.target.value })
+                              }
+                              className="w-full px-3 py-1.5 rounded-lg border border-slate-200 text-xs"
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                              Phone Number
+                            </label>
+                            <input
+                              type="text"
+                              placeholder="+91 98765 43210"
+                              value={form.billerPhone}
+                              onChange={(e) =>
+                                setForm({ ...form, billerPhone: e.target.value })
+                              }
+                              className="w-full px-3 py-1.5 rounded-lg border border-slate-200 text-xs"
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                              GSTIN
+                            </label>
+                            <input
+                              type="text"
+                              placeholder="15-character GSTIN (optional)"
+                              value={form.billerGstin}
+                              onChange={(e) =>
+                                setForm({
+                                  ...form,
+                                  billerGstin: e.target.value.toUpperCase(),
+                                })
+                              }
+                              className="w-full px-3 py-1.5 rounded-lg border border-slate-200 text-xs font-mono"
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                              PAN
+                            </label>
+                            <input
+                              type="text"
+                              placeholder="10-character PAN (optional)"
+                              value={form.billerPan}
+                              onChange={(e) =>
+                                setForm({
+                                  ...form,
+                                  billerPan: e.target.value.toUpperCase(),
+                                })
+                              }
+                              className="w-full px-3 py-1.5 rounded-lg border border-slate-200 text-xs font-mono"
+                            />
+                          </div>
+                        </div>
+                        <div>
+                          <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                            Agency Address
+                          </label>
+                          <textarea
+                            rows={2}
+                            placeholder="Complete billing address with city, state & PIN"
+                            value={form.billerAddress}
                             onChange={(e) =>
-                              setForm({ ...form, billerName: e.target.value })
+                              setForm({ ...form, billerAddress: e.target.value })
                             }
-                            className="px-3 py-1.5 rounded-lg border border-slate-200 text-xs font-semibold"
-                          />
-                          <input
-                            type="text"
-                            placeholder="Firm / Practice Name"
-                            value={form.billerCompany}
-                            onChange={(e) =>
-                              setForm({
-                                ...form,
-                                billerCompany: e.target.value,
-                              })
-                            }
-                            className="px-3 py-1.5 rounded-lg border border-slate-200 text-xs"
-                          />
-                          <input
-                            type="email"
-                            placeholder="Your Email"
-                            value={form.billerEmail}
-                            onChange={(e) =>
-                              setForm({ ...form, billerEmail: e.target.value })
-                            }
-                            className="px-3 py-1.5 rounded-lg border border-slate-200 text-xs"
-                          />
-                          <input
-                            type="text"
-                            placeholder="Your Phone"
-                            value={form.billerPhone}
-                            onChange={(e) =>
-                              setForm({ ...form, billerPhone: e.target.value })
-                            }
-                            className="px-3 py-1.5 rounded-lg border border-slate-200 text-xs"
-                          />
-                          <input
-                            type="text"
-                            placeholder="Your GSTIN"
-                            value={form.billerGstin}
-                            onChange={(e) =>
-                              setForm({
-                                ...form,
-                                billerGstin: e.target.value.toUpperCase(),
-                              })
-                            }
-                            className="px-3 py-1.5 rounded-lg border border-slate-200 text-xs font-mono"
-                          />
-                          <input
-                            type="text"
-                            placeholder="Your PAN"
-                            value={form.billerPan}
-                            onChange={(e) =>
-                              setForm({
-                                ...form,
-                                billerPan: e.target.value.toUpperCase(),
-                              })
-                            }
-                            className="px-3 py-1.5 rounded-lg border border-slate-200 text-xs font-mono"
+                            className="w-full px-3 py-1.5 rounded-lg border border-slate-200 text-xs"
                           />
                         </div>
-                        <textarea
-                          rows={2}
-                          placeholder="Your Address"
-                          value={form.billerAddress}
-                          onChange={(e) =>
-                            setForm({ ...form, billerAddress: e.target.value })
-                          }
-                          className="w-full px-3 py-1.5 rounded-lg border border-slate-200 text-xs"
-                        />
-                        <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-dashed border-slate-300 bg-slate-50 text-xs font-semibold text-slate-700 cursor-pointer">
-                          <ImageIcon className="w-3.5 h-3.5 text-indigo-600" />
-                          <span>
-                            {form.billerLogo
-                              ? "Change Your Logo"
-                              : "Upload Your Own Logo (Optional)"}
-                          </span>
-                          <input
-                            type="file"
-                            accept="image/*"
-                            onChange={async (e) => {
-                              const f = e.target.files?.[0];
-                              e.target.value = "";
-                              if (!f) return;
-                              const u = await fileToDataUrl(f);
-                              setForm((prev) => ({ ...prev, billerLogo: u }));
-                            }}
-                            className="hidden"
-                          />
-                        </label>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-dashed border-slate-300 bg-slate-50 hover:bg-slate-100 text-xs font-semibold text-slate-700 whitespace-nowrap cursor-pointer">
+                            <ImageIcon className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
+                            <span>
+                              {form.billerLogo
+                                ? "Change Agency Logo"
+                                : "Upload Agency Logo (Optional)"}
+                            </span>
+                            <input
+                              type="file"
+                              accept="image/*"
+                              onChange={async (e) => {
+                                const f = e.target.files?.[0];
+                                e.target.value = "";
+                                if (!f) return;
+                                const u = await fileToDataUrl(f);
+                                setForm((prev) => ({ ...prev, billerLogo: u }));
+                              }}
+                              className="hidden"
+                            />
+                          </label>
+                          {form.billerLogo && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setForm((prev) => ({ ...prev, billerLogo: "" }))
+                              }
+                              className="px-2.5 py-1.5 rounded-lg border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 text-[11px] font-semibold whitespace-nowrap cursor-pointer"
+                            >
+                              Remove Logo
+                            </button>
+                          )}
+                        </div>
                       </div>
 
-                      <div className="p-3.5 rounded-xl border border-slate-200 bg-slate-50/70 space-y-2.5">
+                      <div className="p-3.5 rounded-xl border border-slate-200 bg-slate-50/70 space-y-3">
                         <div className="text-[11px] font-bold uppercase text-slate-500">
                           Charged To (Organization)
                         </div>
@@ -1087,23 +1677,23 @@ export default function RaiseInvoicePanel() {
                                   (o) => o.id === nextId
                                 );
                                 if (picked) {
+                                  const orgFields =
+                                    resolveRecipientOrgFields(picked);
                                   setForm((prev) => ({
                                     ...prev,
                                     recipientCompany:
                                       picked.companyName ||
                                       prev.recipientCompany,
-                                    recipientEmail: picked.companyEmail || "",
-                                    recipientPhone: picked.companyPhone || "",
+                                    recipientEmail: orgFields.recipientEmail,
+                                    recipientPhone: orgFields.recipientPhone,
                                     recipientAddress:
-                                      picked.companyAddress || "",
-                                    recipientCin:
-                                      picked.cinNumber ||
-                                      picked.companyTaxId ||
-                                      "",
+                                      orgFields.recipientAddress,
+                                    recipientGstin: orgFields.recipientGstin,
+                                    recipientCin: orgFields.recipientCin,
                                   }));
                                 }
                               }}
-                              className="w-full px-3 py-1.5 rounded-lg border border-slate-200 bg-white text-xs font-semibold text-slate-800"
+                              className="w-full min-w-0 max-w-full truncate whitespace-nowrap px-3 py-1.5 rounded-lg border border-slate-200 bg-white text-xs font-semibold text-slate-800"
                             >
                               {effectiveOrgs.map((org) => {
                                 const orgId = org.id || "default";
@@ -1119,48 +1709,63 @@ export default function RaiseInvoicePanel() {
                           </div>
                         )}
                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                          <div>
+                            <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                              Organization Name *
+                            </label>
+                            <input
+                              required
+                              type="text"
+                              placeholder="Organization Name"
+                              value={form.recipientCompany}
+                              onChange={(e) =>
+                                setForm({
+                                  ...form,
+                                  recipientCompany: e.target.value,
+                                })
+                              }
+                              className="w-full px-3 py-1.5 rounded-lg border border-slate-200 bg-white text-xs font-semibold"
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                              Billing Email
+                            </label>
+                            <input
+                              type="email"
+                              placeholder="accounts@organization.com"
+                              value={form.recipientEmail}
+                              onChange={(e) =>
+                                setForm({
+                                  ...form,
+                                  recipientEmail: e.target.value,
+                                })
+                              }
+                              className="w-full px-3 py-1.5 rounded-lg border border-slate-200 bg-white text-xs"
+                            />
+                          </div>
+                        </div>
+                        <div>
+                          <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                            Invoice Subject
+                          </label>
                           <input
-                            required
                             type="text"
-                            placeholder="Organization Name *"
-                            value={form.recipientCompany}
+                            placeholder="e.g. Retainer / Service Fee Charge to Organization"
+                            value={form.subject}
                             onChange={(e) =>
-                              setForm({
-                                ...form,
-                                recipientCompany: e.target.value,
-                              })
+                              setForm({ ...form, subject: e.target.value })
                             }
-                            className="px-3 py-1.5 rounded-lg border border-slate-200 bg-white text-xs font-semibold"
-                          />
-                          <input
-                            type="email"
-                            placeholder="Organization Accounts Email"
-                            value={form.recipientEmail}
-                            onChange={(e) =>
-                              setForm({
-                                ...form,
-                                recipientEmail: e.target.value,
-                              })
-                            }
-                            className="px-3 py-1.5 rounded-lg border border-slate-200 bg-white text-xs"
+                            className="w-full px-3 py-1.5 rounded-lg border border-slate-200 bg-white text-xs"
                           />
                         </div>
-                        <input
-                          type="text"
-                          placeholder="Invoice Subject / Fee Purpose"
-                          value={form.subject}
-                          onChange={(e) =>
-                            setForm({ ...form, subject: e.target.value })
-                          }
-                          className="w-full px-3 py-1.5 rounded-lg border border-slate-200 bg-white text-xs"
-                        />
                       </div>
                     </>
                   )}
 
                   {sourceMode === "BUILDER" && builderTab === "ITEMS" && (
                     <>
-                      <div className="grid grid-cols-3 gap-3">
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                         <div>
                           <label className="block text-[11px] font-semibold text-slate-600 mb-1">
                             Tax Mode
@@ -1170,7 +1775,7 @@ export default function RaiseInvoicePanel() {
                             onChange={(e) =>
                               setForm({ ...form, taxMode: e.target.value })
                             }
-                            className="w-full px-2.5 py-2 rounded-xl border border-slate-200 text-xs font-bold"
+                            className="w-full min-w-0 max-w-full truncate whitespace-nowrap px-2.5 py-2 rounded-xl border border-slate-200 text-xs font-bold"
                           >
                             <option value="CGST_SGST">CGST + SGST</option>
                             <option value="IGST">IGST</option>
@@ -1196,7 +1801,8 @@ export default function RaiseInvoicePanel() {
                         </div>
                         <div>
                           <label className="block text-[11px] font-semibold text-slate-600 mb-1">
-                            Other Charges
+                            Other Charges (
+                            {form.currency === "INR" ? "₹" : form.currency})
                           </label>
                           <input
                             type="number"
@@ -1215,9 +1821,9 @@ export default function RaiseInvoicePanel() {
                       </div>
 
                       <div className="space-y-2.5">
-                        <div className="flex items-center justify-between">
+                        <div className="flex items-center justify-between gap-2">
                           <span className="text-xs font-bold text-slate-800 uppercase">
-                            Fee / Charge Line Items
+                            Fee / Charge Line Items ({lineItems.length})
                           </span>
                           <button
                             type="button"
@@ -1227,217 +1833,622 @@ export default function RaiseInvoicePanel() {
                                 emptyLineItem(prev.length + 1),
                               ])
                             }
-                            className="px-3 py-1 rounded-lg bg-indigo-50 text-indigo-700 text-xs font-bold cursor-pointer"
+                            className="px-3 py-1 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-xs font-bold inline-flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer"
                           >
-                            + Add Fee Row
+                            <Plus className="w-3.5 h-3.5 shrink-0" />
+                            <span>Add Fee Row</span>
                           </button>
                         </div>
 
-                        {lineItems.map((li, idx) => (
-                          <div
-                            key={li.id}
-                            className="p-3 rounded-xl border border-slate-200 bg-slate-50/60 space-y-2"
-                          >
-                            <div className="flex gap-2">
-                              <input
-                                type="text"
-                                placeholder="Fee Description (e.g. Monthly Accounting Retainer)"
-                                value={li.description}
-                                onChange={(e) =>
-                                  setLineItems((prev) =>
-                                    prev.map((x, i) =>
-                                      i === idx
-                                        ? { ...x, description: e.target.value }
-                                        : x
-                                    )
-                                  )
-                                }
-                                className="flex-1 px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white text-xs font-semibold"
-                              />
-                              {lineItems.length > 1 && (
-                                <button
-                                  type="button"
-                                  onClick={() =>
+                        {lineItems.map((li, idx) => {
+                          const calcRow = builderTotals.rows[idx];
+                          const unitChoices = FEE_UNITS.includes(
+                            li.unit as (typeof FEE_UNITS)[number]
+                          )
+                            ? [...FEE_UNITS]
+                            : [li.unit || "Services", ...FEE_UNITS];
+                          const rateChoices = GST_RATES.includes(
+                            li.taxPercent as (typeof GST_RATES)[number]
+                          )
+                            ? [...GST_RATES]
+                            : [li.taxPercent, ...GST_RATES];
+
+                          return (
+                            <div
+                              key={li.id}
+                              className="p-3 rounded-xl border border-slate-200 bg-slate-50/60 space-y-2.5"
+                            >
+                              <div>
+                                <div className="flex items-center justify-between mb-1">
+                                  <label className="block text-[11px] font-semibold text-slate-600">
+                                    Fee #{idx + 1} Description *
+                                  </label>
+                                  {lineItems.length > 1 && (
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        setLineItems((prev) =>
+                                          prev.filter((_, i) => i !== idx)
+                                        )
+                                      }
+                                      title="Remove fee row"
+                                      className="p-1 text-slate-400 hover:text-rose-600 cursor-pointer"
+                                    >
+                                      <Trash2 className="w-3.5 h-3.5" />
+                                    </button>
+                                  )}
+                                </div>
+                                <input
+                                  type="text"
+                                  placeholder="e.g. Monthly Accounting / Consulting Retainer"
+                                  value={li.description}
+                                  onChange={(e) =>
                                     setLineItems((prev) =>
-                                      prev.filter((_, i) => i !== idx)
+                                      prev.map((x, i) =>
+                                        i === idx
+                                          ? { ...x, description: e.target.value }
+                                          : x
+                                      )
                                     )
                                   }
-                                  className="text-rose-500 p-1 cursor-pointer"
-                                >
-                                  <Trash2 className="w-3.5 h-3.5" />
-                                </button>
+                                  className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white text-xs font-semibold"
+                                />
+                              </div>
+
+                              <div className="grid grid-cols-2 sm:grid-cols-6 gap-2">
+                                <div>
+                                  <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                                    HSN / SAC
+                                  </label>
+                                  <input
+                                    type="text"
+                                    placeholder="998314"
+                                    value={li.hsnSac}
+                                    onChange={(e) =>
+                                      setLineItems((prev) =>
+                                        prev.map((x, i) =>
+                                          i === idx
+                                            ? { ...x, hsnSac: e.target.value }
+                                            : x
+                                        )
+                                      )
+                                    }
+                                    className="w-full px-2 py-1.5 rounded-lg border border-slate-200 bg-white text-xs font-mono"
+                                  />
+                                </div>
+                                <div>
+                                  <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                                    Qty
+                                  </label>
+                                  <input
+                                    type="number"
+                                    min="0"
+                                    step="any"
+                                    value={li.quantity}
+                                    onChange={(e) =>
+                                      setLineItems((prev) =>
+                                        prev.map((x, i) =>
+                                          i === idx
+                                            ? {
+                                                ...x,
+                                                quantity: Number(e.target.value),
+                                              }
+                                            : x
+                                        )
+                                      )
+                                    }
+                                    className="w-full px-2 py-1.5 rounded-lg border border-slate-200 bg-white text-xs"
+                                  />
+                                </div>
+                                <div>
+                                  <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                                    Unit
+                                  </label>
+                                  <select
+                                    value={li.unit}
+                                    onChange={(e) =>
+                                      setLineItems((prev) =>
+                                        prev.map((x, i) =>
+                                          i === idx
+                                            ? { ...x, unit: e.target.value }
+                                            : x
+                                        )
+                                      )
+                                    }
+                                    className="w-full min-w-0 max-w-full truncate whitespace-nowrap px-2 py-1.5 rounded-lg border border-slate-200 bg-white text-xs font-semibold"
+                                  >
+                                    {unitChoices.map((u) => (
+                                      <option key={u} value={u}>
+                                        {u}
+                                      </option>
+                                    ))}
+                                  </select>
+                                </div>
+                                <div>
+                                  <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                                    Rate (
+                                    {form.currency === "INR"
+                                      ? "₹"
+                                      : form.currency}
+                                    )
+                                  </label>
+                                  <input
+                                    type="number"
+                                    min="0"
+                                    step="any"
+                                    placeholder="0.00"
+                                    value={li.rate}
+                                    onChange={(e) =>
+                                      setLineItems((prev) =>
+                                        prev.map((x, i) =>
+                                          i === idx
+                                            ? {
+                                                ...x,
+                                                rate: Number(e.target.value),
+                                              }
+                                            : x
+                                        )
+                                      )
+                                    }
+                                    className="w-full px-2 py-1.5 rounded-lg border border-slate-200 bg-white text-xs font-mono"
+                                  />
+                                </div>
+                                <div>
+                                  <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                                    Discount (%)
+                                  </label>
+                                  <input
+                                    type="number"
+                                    min="0"
+                                    max="100"
+                                    step="any"
+                                    value={li.discountPercent}
+                                    onChange={(e) =>
+                                      setLineItems((prev) =>
+                                        prev.map((x, i) =>
+                                          i === idx
+                                            ? {
+                                                ...x,
+                                                discountPercent: Number(
+                                                  e.target.value
+                                                ),
+                                              }
+                                            : x
+                                        )
+                                      )
+                                    }
+                                    className="w-full px-2 py-1.5 rounded-lg border border-slate-200 bg-white text-xs font-mono"
+                                  />
+                                </div>
+                                <div>
+                                  <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                                    GST %
+                                  </label>
+                                  <select
+                                    value={li.taxPercent}
+                                    disabled={form.taxMode === "NONE"}
+                                    onChange={(e) =>
+                                      setLineItems((prev) =>
+                                        prev.map((x, i) =>
+                                          i === idx
+                                            ? {
+                                                ...x,
+                                                taxPercent: Number(
+                                                  e.target.value
+                                                ),
+                                              }
+                                            : x
+                                        )
+                                      )
+                                    }
+                                    className="w-full min-w-0 max-w-full truncate whitespace-nowrap px-2 py-1.5 rounded-lg border border-slate-200 bg-white text-xs font-bold disabled:opacity-50"
+                                  >
+                                    {rateChoices.map((r) => (
+                                      <option key={r} value={r}>
+                                        {r}%
+                                      </option>
+                                    ))}
+                                  </select>
+                                </div>
+                              </div>
+
+                              {calcRow && (
+                                <div className="flex flex-wrap items-center justify-between gap-2 pt-1.5 border-t border-slate-200/70 text-[10.5px] text-slate-600">
+                                  <div className="flex flex-wrap items-center gap-3">
+                                    <span>
+                                      Taxable:{" "}
+                                      <strong className="font-mono text-slate-800">
+                                        {formatInvoiceMoney(
+                                          calcRow.taxableAmount,
+                                          form.currency
+                                        )}
+                                      </strong>
+                                    </span>
+                                    <span>
+                                      Tax:{" "}
+                                      <strong className="font-mono text-slate-800">
+                                        {formatInvoiceMoney(
+                                          calcRow.taxAmount,
+                                          form.currency
+                                        )}
+                                      </strong>
+                                      {form.taxMode === "CGST_SGST" &&
+                                        calcRow.taxAmount > 0 && (
+                                          <span className="text-slate-500">
+                                            {" "}
+                                            ({li.taxPercent / 2}% +{" "}
+                                            {li.taxPercent / 2}%)
+                                          </span>
+                                        )}
+                                      {form.taxMode === "IGST" &&
+                                        calcRow.taxAmount > 0 && (
+                                          <span className="text-slate-500">
+                                            {" "}
+                                            (IGST {li.taxPercent}%)
+                                          </span>
+                                        )}
+                                    </span>
+                                  </div>
+                                  <div className="font-bold text-slate-900 font-mono">
+                                    Line Total:{" "}
+                                    {formatInvoiceMoney(
+                                      calcRow.lineTotal,
+                                      form.currency
+                                    )}
+                                  </div>
+                                </div>
                               )}
                             </div>
-                            <div className="grid grid-cols-5 gap-2">
-                              <input
-                                type="text"
-                                placeholder="SAC"
-                                value={li.hsnSac}
-                                onChange={(e) =>
-                                  setLineItems((prev) =>
-                                    prev.map((x, i) =>
-                                      i === idx
-                                        ? { ...x, hsnSac: e.target.value }
-                                        : x
-                                    )
-                                  )
-                                }
-                                className="px-2 py-1 rounded-lg border border-slate-200 bg-white text-xs font-mono"
-                              />
-                              <input
-                                type="number"
-                                min="0"
-                                step="any"
-                                value={li.quantity}
-                                onChange={(e) =>
-                                  setLineItems((prev) =>
-                                    prev.map((x, i) =>
-                                      i === idx
-                                        ? {
-                                            ...x,
-                                            quantity: Number(e.target.value),
-                                          }
-                                        : x
-                                    )
-                                  )
-                                }
-                                className="px-2 py-1 rounded-lg border border-slate-200 bg-white text-xs"
-                              />
-                              <input
-                                type="number"
-                                min="0"
-                                step="any"
-                                placeholder="Rate"
-                                value={li.rate}
-                                onChange={(e) =>
-                                  setLineItems((prev) =>
-                                    prev.map((x, i) =>
-                                      i === idx
-                                        ? { ...x, rate: Number(e.target.value) }
-                                        : x
-                                    )
-                                  )
-                                }
-                                className="px-2 py-1 rounded-lg border border-slate-200 bg-white text-xs font-mono"
-                              />
-                              <input
-                                type="number"
-                                min="0"
-                                max="100"
-                                value={li.discountPercent}
-                                onChange={(e) =>
-                                  setLineItems((prev) =>
-                                    prev.map((x, i) =>
-                                      i === idx
-                                        ? {
-                                            ...x,
-                                            discountPercent: Number(
-                                              e.target.value
-                                            ),
-                                          }
-                                        : x
-                                    )
-                                  )
-                                }
-                                className="px-2 py-1 rounded-lg border border-slate-200 bg-white text-xs"
-                              />
-                              <input
-                                type="number"
-                                min="0"
-                                max="100"
-                                value={li.taxPercent}
-                                onChange={(e) =>
-                                  setLineItems((prev) =>
-                                    prev.map((x, i) =>
-                                      i === idx
-                                        ? {
-                                            ...x,
-                                            taxPercent: Number(e.target.value),
-                                          }
-                                        : x
-                                    )
-                                  )
-                                }
-                                className="px-2 py-1 rounded-lg border border-slate-200 bg-white text-xs"
-                              />
-                            </div>
+                          );
+                        })}
+                      </div>
+
+                      {/* Live Totals Summary Card */}
+                      <div className="p-3.5 rounded-xl border border-slate-200 bg-slate-50/80 space-y-1.5 text-xs">
+                        <div className="flex justify-between">
+                          <span className="text-slate-600">Subtotal</span>
+                          <span className="font-mono font-semibold">
+                            {formatInvoiceMoney(
+                              builderTotals.subtotal,
+                              form.currency
+                            )}
+                          </span>
+                        </div>
+                        {builderTotals.discountTotal > 0 && (
+                          <div className="flex justify-between text-emerald-700">
+                            <span>Total Discount</span>
+                            <span className="font-mono font-semibold">
+                              -
+                              {formatInvoiceMoney(
+                                builderTotals.discountTotal,
+                                form.currency
+                              )}
+                            </span>
                           </div>
-                        ))}
+                        )}
+                        <div className="flex justify-between font-semibold">
+                          <span className="text-slate-700">Taxable Value</span>
+                          <span className="font-mono">
+                            {formatInvoiceMoney(
+                              builderTotals.taxableBase,
+                              form.currency
+                            )}
+                          </span>
+                        </div>
+                        {form.taxMode === "CGST_SGST" && (
+                          <>
+                            <div className="flex justify-between">
+                              <span className="text-slate-600">CGST</span>
+                              <span className="font-mono">
+                                {formatInvoiceMoney(
+                                  builderTotals.cgst,
+                                  form.currency
+                                )}
+                              </span>
+                            </div>
+                            <div className="flex justify-between">
+                              <span className="text-slate-600">SGST</span>
+                              <span className="font-mono">
+                                {formatInvoiceMoney(
+                                  builderTotals.sgst,
+                                  form.currency
+                                )}
+                              </span>
+                            </div>
+                          </>
+                        )}
+                        {form.taxMode === "IGST" && (
+                          <div className="flex justify-between">
+                            <span className="text-slate-600">IGST</span>
+                            <span className="font-mono">
+                              {formatInvoiceMoney(
+                                builderTotals.igst,
+                                form.currency
+                              )}
+                            </span>
+                          </div>
+                        )}
+                        {form.taxMode === "FLAT" &&
+                          builderTotals.taxTotal > 0 && (
+                            <div className="flex justify-between">
+                              <span className="text-slate-600">Tax</span>
+                              <span className="font-mono">
+                                {formatInvoiceMoney(
+                                  builderTotals.taxTotal,
+                                  form.currency
+                                )}
+                              </span>
+                            </div>
+                          )}
+                        {builderTotals.shippingAmount > 0 && (
+                          <div className="flex justify-between text-slate-600">
+                            <span>Other Charges</span>
+                            <span className="font-mono">
+                              +
+                              {formatInvoiceMoney(
+                                builderTotals.shippingAmount,
+                                form.currency
+                              )}
+                            </span>
+                          </div>
+                        )}
+                        {builderTotals.tdsAmount > 0 && (
+                          <div className="flex justify-between text-amber-700">
+                            <span>TDS Deductible ({form.tdsPercent}%)</span>
+                            <span className="font-mono">
+                              -
+                              {formatInvoiceMoney(
+                                builderTotals.tdsAmount,
+                                form.currency
+                              )}
+                            </span>
+                          </div>
+                        )}
+                        <div className="flex justify-between pt-1.5 border-t border-slate-200 font-extrabold text-sm text-slate-900">
+                          <span>Grand Total</span>
+                          <span className="font-mono text-indigo-700">
+                            {formatInvoiceMoney(
+                              builderTotals.grandTotal,
+                              form.currency
+                            )}
+                          </span>
+                        </div>
+                        <div className="pt-1 text-[11px] font-semibold text-slate-700">
+                          In Words:{" "}
+                          <span className="text-slate-900">
+                            {invoiceAmountInWords(
+                              builderTotals.grandTotal,
+                              form.currency
+                            )}
+                          </span>
+                        </div>
                       </div>
                     </>
                   )}
 
                   {sourceMode === "BUILDER" && builderTab === "BANK_SIGN" && (
-                    <>
-                      <div className="grid grid-cols-2 gap-3">
-                        <input
-                          type="text"
-                          placeholder="Your Bank Name"
-                          value={bankDetails.bankName}
-                          onChange={(e) =>
-                            setBankDetails({
-                              ...bankDetails,
-                              bankName: e.target.value,
-                            })
+                    <div className="space-y-4">
+                      {/* Section 1: Bank & Payment Details */}
+                      <div className="p-3.5 rounded-xl border border-slate-200 space-y-3">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="block text-[11px] font-bold uppercase text-slate-500">
+                            Bank &amp; Payment Details
+                          </span>
+                          {canCreate && (
+                            <div className="flex items-center gap-1.5">
+                              {profileSavedBadge && (
+                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700 text-[10px] font-bold whitespace-nowrap">
+                                  <Check className="w-3 h-3 shrink-0" />
+                                  <span>{profileSavedBadge}</span>
+                                </span>
+                              )}
+                              <button
+                                type="button"
+                                data-ro-keep="true"
+                                disabled={savingProfile}
+                                onClick={() => handleSaveAgencyProfile(false)}
+                                className="h-7 px-2.5 rounded-lg bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 text-indigo-700 text-[11px] font-bold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50"
+                              >
+                                <Save className="w-3 h-3 shrink-0" />
+                                <span>
+                                  {savingProfile
+                                    ? "Saving..."
+                                    : "Save Agency Details"}
+                                </span>
+                              </button>
+                              {selectedAgencyId && (
+                                <button
+                                  type="button"
+                                  data-ro-keep="true"
+                                  disabled={savingProfile}
+                                  onClick={() => handleSaveAgencyProfile(true)}
+                                  className="h-7 px-2.5 rounded-lg bg-white hover:bg-indigo-50 border border-indigo-200 text-indigo-700 text-[11px] font-bold inline-flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50"
+                                >
+                                  <CopyPlus className="w-3 h-3 shrink-0" />
+                                  <span>Save as New</span>
+                                </button>
+                              )}
+                            </div>
+                          )}
+                        </div>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                          <div>
+                            <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                              Bank Name
+                            </label>
+                            <input
+                              type="text"
+                              placeholder="e.g. HDFC Bank"
+                              value={bankDetails.bankName}
+                              onChange={(e) =>
+                                setBankDetails({
+                                  ...bankDetails,
+                                  bankName: e.target.value,
+                                })
+                              }
+                              className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs"
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                              Account Holder Name
+                            </label>
+                            <input
+                              type="text"
+                              placeholder="Beneficiary / Agency Name"
+                              value={bankDetails.accountName}
+                              onChange={(e) =>
+                                setBankDetails({
+                                  ...bankDetails,
+                                  accountName: e.target.value,
+                                })
+                              }
+                              className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs"
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                              Account Number
+                            </label>
+                            <input
+                              type="text"
+                              placeholder="e.g. 50200012345678"
+                              value={bankDetails.accountNo}
+                              onChange={(e) =>
+                                setBankDetails({
+                                  ...bankDetails,
+                                  accountNo: e.target.value,
+                                })
+                              }
+                              className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-mono"
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                              IFSC Code
+                            </label>
+                            <input
+                              type="text"
+                              placeholder="e.g. HDFC0000123"
+                              value={bankDetails.ifsc}
+                              onChange={(e) =>
+                                setBankDetails({
+                                  ...bankDetails,
+                                  ifsc: e.target.value.toUpperCase(),
+                                })
+                              }
+                              className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-mono"
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                              Bank Branch
+                            </label>
+                            <input
+                              type="text"
+                              placeholder="e.g. Nariman Point, Mumbai"
+                              value={bankDetails.branch}
+                              onChange={(e) =>
+                                setBankDetails({
+                                  ...bankDetails,
+                                  branch: e.target.value,
+                                })
+                              }
+                              className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs"
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                              UPI ID
+                            </label>
+                            <input
+                              type="text"
+                              placeholder="e.g. agency@hdfcbank"
+                              value={bankDetails.upiId}
+                              onChange={(e) =>
+                                setBankDetails({
+                                  ...bankDetails,
+                                  upiId: e.target.value,
+                                })
+                              }
+                              className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-mono"
+                            />
+                          </div>
+                        </div>
+                      </div>
+
+                      {/* Section 2: Authorized Signatory & Digital Stamp */}
+                      <div className="p-3.5 rounded-xl border border-slate-200 space-y-3">
+                        <span className="block text-[11px] font-bold uppercase text-slate-500">
+                          Authorized Signatory &amp; Digital Stamp
+                        </span>
+                        <InvoiceSignStampControls
+                          signatoryName={form.signatoryName}
+                          signatoryDesignation={form.signatoryDesignation}
+                          signatureUrl={form.signatureUrl || null}
+                          stampUrl={form.stampUrl || null}
+                          style={styleConfig}
+                          onSignatoryNameChange={(val) =>
+                            setForm((prev) => ({ ...prev, signatoryName: val }))
                           }
-                          className="px-3 py-2 rounded-xl border border-slate-200 text-xs"
-                        />
-                        <input
-                          type="text"
-                          placeholder="Your Account Number"
-                          value={bankDetails.accountNo}
-                          onChange={(e) =>
-                            setBankDetails({
-                              ...bankDetails,
-                              accountNo: e.target.value,
-                            })
+                          onSignatoryDesignationChange={(val) =>
+                            setForm((prev) => ({
+                              ...prev,
+                              signatoryDesignation: val,
+                            }))
                           }
-                          className="px-3 py-2 rounded-xl border border-slate-200 text-xs font-mono"
-                        />
-                        <input
-                          type="text"
-                          placeholder="IFSC Code"
-                          value={bankDetails.ifsc}
-                          onChange={(e) =>
-                            setBankDetails({
-                              ...bankDetails,
-                              ifsc: e.target.value.toUpperCase(),
-                            })
+                          onSignatureUrlChange={(url) =>
+                            setForm((prev) => ({
+                              ...prev,
+                              signatureUrl: url || "",
+                            }))
                           }
-                          className="px-3 py-2 rounded-xl border border-slate-200 text-xs font-mono"
-                        />
-                        <input
-                          type="text"
-                          placeholder="UPI ID"
-                          value={bankDetails.upiId}
-                          onChange={(e) =>
-                            setBankDetails({
-                              ...bankDetails,
-                              upiId: e.target.value,
-                            })
+                          onStampUrlChange={(url) =>
+                            setForm((prev) => ({
+                              ...prev,
+                              stampUrl: url || "",
+                            }))
                           }
-                          className="px-3 py-2 rounded-xl border border-slate-200 text-xs font-mono"
+                          onStyleChange={setStyleConfig}
+                          onError={setErrorMsg}
                         />
                       </div>
-                      <textarea
-                        rows={2}
-                        placeholder="Notes"
-                        value={form.notes}
-                        onChange={(e) =>
-                          setForm({ ...form, notes: e.target.value })
-                        }
-                        className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs"
-                      />
-                      <textarea
-                        rows={3}
-                        placeholder="Terms"
-                        value={form.terms}
-                        onChange={(e) =>
-                          setForm({ ...form, terms: e.target.value })
-                        }
-                        className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs"
-                      />
-                    </>
+
+                      {/* Section 3: Notes & Payment Terms */}
+                      <div className="p-3.5 rounded-xl border border-slate-200 space-y-3">
+                        <span className="block text-[11px] font-bold uppercase text-slate-500">
+                          Notes &amp; Payment Terms
+                        </span>
+                        <div>
+                          <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                            Customer Notes / Footer Message
+                          </label>
+                          <textarea
+                            rows={2}
+                            placeholder="Thank you for the engagement."
+                            value={form.notes}
+                            onChange={(e) =>
+                              setForm({ ...form, notes: e.target.value })
+                            }
+                            className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                            Payment Terms &amp; Conditions
+                          </label>
+                          <textarea
+                            rows={3}
+                            placeholder="Please remit payment within 15 days to the bank account listed above."
+                            value={form.terms}
+                            onChange={(e) =>
+                              setForm({ ...form, terms: e.target.value })
+                            }
+                            className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs"
+                          />
+                        </div>
+                      </div>
+                    </div>
                   )}
 
                   {sourceMode === "BUILDER" && builderTab === "MEGA_DESIGN" && (
@@ -1457,7 +2468,7 @@ export default function RaiseInvoicePanel() {
                 <div className="p-4 border-t border-slate-200 bg-slate-50 flex items-center justify-between gap-2 shrink-0">
                   <div className="text-xs font-bold text-slate-900">
                     Total Charge:{" "}
-                    <span className="text-teal-700 font-mono">
+                    <span className="text-indigo-700 font-mono">
                       {formatInvoiceMoney(
                         sourceMode === "UPLOAD"
                           ? Number(form.uploadGrandTotal || 0)
@@ -1470,7 +2481,7 @@ export default function RaiseInvoicePanel() {
                     <button
                       type="button"
                       onClick={() => setShowModal(false)}
-                      className="px-4 py-2 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-600 cursor-pointer"
+                      className="px-4 py-2 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-600 whitespace-nowrap cursor-pointer"
                     >
                       Cancel
                     </button>
@@ -1478,7 +2489,7 @@ export default function RaiseInvoicePanel() {
                       type="submit"
                       data-ro-keep="true"
                       disabled={saving}
-                      className="px-5 py-2 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-xs font-bold cursor-pointer disabled:opacity-50"
+                      className="px-5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold whitespace-nowrap cursor-pointer disabled:opacity-50"
                     >
                       {saving
                         ? "Submitting..."
@@ -1489,7 +2500,11 @@ export default function RaiseInvoicePanel() {
               </div>
 
               {/* Right Live Preview */}
-              <div className="lg:col-span-6 bg-slate-200/80 overflow-auto p-5 flex justify-center items-start">
+              <div
+                className={`${
+                  mobilePane === "PREVIEW" ? "flex" : "hidden"
+                } lg:flex lg:col-span-6 bg-slate-200/80 overflow-auto p-4 sm:p-5 justify-center items-start min-h-0`}
+              >
                 {sourceMode === "UPLOAD" ? (
                   form.uploadedFileDataUrl ? (
                     form.uploadedMimeType.includes("pdf") ? (
@@ -1548,7 +2563,7 @@ export default function RaiseInvoicePanel() {
                         : null
                     )
                   }
-                  className="px-3.5 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                  className="px-3.5 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
                 >
                   <Download className="w-3.5 h-3.5" />
                   <span>Download PDF</span>

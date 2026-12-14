@@ -3,6 +3,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { useWorkspaceSession } from "@/components/AppShell";
 import DateTimeFormatSettingsCard from "@/components/DateTimeFormatSettingsCard";
+import ResponsiveModal from "@/components/ResponsiveModal";
 import {
   HolidayIconBadge,
   HolidayIconPicker,
@@ -122,6 +123,7 @@ export default function HolidaySettingsPanel({
 
   const [savingPolicy, setSavingPolicy] = useState(false);
   const [policySavedMsg, setPolicySavedMsg] = useState("");
+  const [policyError, setPolicyError] = useState("");
 
   // New / Edit Holiday Form
   const [hDate, setHDate] = useState("");
@@ -134,6 +136,9 @@ export default function HolidaySettingsPanel({
   const [showIconPicker, setShowIconPicker] = useState(false);
   const [savingHoliday, setSavingHoliday] = useState(false);
   const [holidayError, setHolidayError] = useState("");
+  const [deleteTargetHoliday, setDeleteTargetHoliday] =
+    useState<Holiday | null>(null);
+  const [deletingHoliday, setDeletingHoliday] = useState(false);
 
   const hasLoadedOnceRef = React.useRef(false);
   const holidayFormRef = React.useRef<HTMLFormElement | null>(null);
@@ -250,6 +255,7 @@ export default function HolidaySettingsPanel({
   async function handleSavePolicy() {
     setSavingPolicy(true);
     setPolicySavedMsg("");
+    setPolicyError("");
     try {
       const res = await fetch("/api/attendance/settings", {
         method: "PUT",
@@ -287,24 +293,30 @@ export default function HolidaySettingsPanel({
         }),
       });
       const data = await res.json().catch(() => ({}));
-      if (res.ok) {
-        setApplyFreeLeaveToAll(false);
-        setApplyWeeklyHoursToEmployees(false);
-        if (res.status === 202 || data.pendingApproval) {
-          setPolicySavedMsg(
-            data.message ||
-              "Policy update submitted for Admin/Manager approval. Showing last approved policy until approved."
-          );
-          await loadSettings(year);
-          window.dispatchEvent(new Event("opspulse:session-refresh"));
-        } else {
-          setPolicySavedMsg(
-            "Company working days, Free Leave conditions & Sandwich Leave policy saved!"
-          );
-          setTimeout(() => setPolicySavedMsg(""), 3500);
-        }
-        onPolicyChanged?.();
+      if (!res.ok) {
+        setPolicyError(
+          data.error || "Failed to save policy settings. Please try again."
+        );
+        return;
       }
+      setApplyFreeLeaveToAll(false);
+      setApplyWeeklyHoursToEmployees(false);
+      if (res.status === 202 || data.pendingApproval) {
+        setPolicySavedMsg(
+          data.message ||
+            "Policy update submitted for Admin/Manager approval. Showing last approved policy until approved."
+        );
+        await loadSettings(year);
+        window.dispatchEvent(new Event("opspulse:session-refresh"));
+      } else {
+        setPolicySavedMsg(
+          "Company working days, Free Leave conditions & Sandwich Leave policy saved!"
+        );
+        setTimeout(() => setPolicySavedMsg(""), 3500);
+      }
+      onPolicyChanged?.();
+    } catch {
+      setPolicyError("Network error while saving policy settings.");
     } finally {
       setSavingPolicy(false);
     }
@@ -399,24 +411,37 @@ export default function HolidaySettingsPanel({
   }
 
   async function handleDeleteHoliday(id: string) {
-    if (!confirm("Remove this holiday from the calendar?")) return;
-    const res = await fetch(`/api/attendance/holidays?id=${id}`, {
-      method: "DELETE",
-    });
-    const data = await res.json().catch(() => ({}));
-    if (res.status === 202 || data.pendingApproval) {
-      setPolicySavedMsg(
-        data.message ||
-          "Holiday removal submitted for Admin/Manager approval. Showing last approved holidays until approved."
+    setDeletingHoliday(true);
+    setHolidayError("");
+    try {
+      const res = await fetch(
+        `/api/attendance/holidays?id=${encodeURIComponent(id)}`,
+        {
+          method: "DELETE",
+        }
       );
-      window.dispatchEvent(new Event("opspulse:session-refresh"));
-    }
-    if (res.ok) {
+      const data = await res.json().catch(() => ({}));
+      if (res.status === 202 || data.pendingApproval) {
+        setPolicySavedMsg(
+          data.message ||
+            "Holiday removal submitted for Admin/Manager approval. Showing last approved holidays until approved."
+        );
+        window.dispatchEvent(new Event("opspulse:session-refresh"));
+      }
+      if (!res.ok) {
+        setHolidayError(data.error || "Failed to remove holiday.");
+        return;
+      }
       if (editingHolidayId === id) {
         resetHolidayForm();
       }
+      setDeleteTargetHoliday(null);
       await loadSettings(year);
       onPolicyChanged?.();
+    } catch {
+      setHolidayError("Network error while removing holiday.");
+    } finally {
+      setDeletingHoliday(false);
     }
   }
 
@@ -468,6 +493,17 @@ export default function HolidaySettingsPanel({
       {/* 0. Organization Date & Time Format */}
       <DateTimeFormatSettingsCard />
 
+      {isReadOnly && (
+        <div className="px-4 py-3 rounded-2xl bg-slate-50 border border-slate-200/90 text-slate-700 text-xs font-medium flex items-center gap-2">
+          <ShieldAlert className="w-4 h-4 text-slate-500 shrink-0" />
+          <span>
+            <strong>Read-Only View:</strong> You can review leave deduction,
+            free leave, and working-day policies below, but editing requires
+            full write access.
+          </span>
+        </div>
+      )}
+
       {/* 1. Sandwich Leave vs Just Taken Leave Policy */}
       <div className="bg-white rounded-2xl border border-slate-200/80 shadow-2xs p-6 space-y-5">
         <div className="flex items-start gap-3 border-b border-slate-100 pb-4">
@@ -489,8 +525,9 @@ export default function HolidaySettingsPanel({
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           <button
             type="button"
+            disabled={isReadOnly}
             onClick={() => setLeaveDeductMode("JUST_TAKEN")}
-            className={`text-left p-4 rounded-2xl border-2 transition cursor-pointer ${
+            className={`text-left p-4 rounded-2xl border-2 transition cursor-pointer disabled:opacity-70 disabled:cursor-not-allowed ${
               leaveDeductMode === "JUST_TAKEN"
                 ? "border-indigo-600 bg-indigo-50/40"
                 : "border-slate-200 hover:border-slate-300"
@@ -521,8 +558,9 @@ export default function HolidaySettingsPanel({
 
           <button
             type="button"
+            disabled={isReadOnly}
             onClick={() => setLeaveDeductMode("SANDWICH")}
-            className={`text-left p-4 rounded-2xl border-2 transition cursor-pointer ${
+            className={`text-left p-4 rounded-2xl border-2 transition cursor-pointer disabled:opacity-70 disabled:cursor-not-allowed ${
               leaveDeductMode === "SANDWICH"
                 ? "border-rose-600 bg-rose-50/40"
                 : "border-slate-200 hover:border-slate-300"
@@ -559,9 +597,10 @@ export default function HolidaySettingsPanel({
                 Apply Sandwich Deduction To
               </label>
               <select
+                disabled={isReadOnly}
                 value={sandwichScope}
                 onChange={(e) => setSandwichScope(e.target.value)}
-                className="w-full px-3 py-2 rounded-xl border border-rose-200 bg-white text-sm"
+                className="w-full px-3 py-2 rounded-xl border border-rose-200 bg-white text-sm disabled:opacity-60 disabled:cursor-not-allowed"
               >
                 <option value="ALL_LEAVES">
                   All Leaves & Absences (Quota, Free & Unpaid)
@@ -575,9 +614,10 @@ export default function HolidaySettingsPanel({
               <label className="flex items-start gap-2.5 text-xs text-rose-900 cursor-pointer pt-3">
                 <input
                   type="checkbox"
+                  disabled={isReadOnly}
                   checked={sandwichBridgeSeparate}
                   onChange={(e) => setSandwichBridgeSeparate(e.target.checked)}
-                  className="mt-0.5 rounded border-rose-300"
+                  className="mt-0.5 rounded border-rose-300 disabled:opacity-60"
                 />
                 <span>
                   <b>Bridge Separate Entries in Payroll:</b> Also deduct
@@ -617,6 +657,7 @@ export default function HolidaySettingsPanel({
           <div className="flex flex-wrap gap-2">
             <button
               type="button"
+              disabled={isReadOnly}
               onClick={() => {
                 setFreeLeaveAccrualMode("EARNED_MONTHLY_CARRY");
                 setDefaultYearlyFreeLeave("12");
@@ -636,7 +677,7 @@ export default function HolidaySettingsPanel({
                   probationCondition: "NONE",
                 }));
               }}
-              className={`px-3 py-1.5 rounded-xl text-xs font-semibold border transition cursor-pointer ${
+              className={`px-3 py-1.5 rounded-xl text-xs font-semibold border transition cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed ${
                 freeLeaveAccrualMode === "EARNED_MONTHLY_CARRY" &&
                 freeCustom.deriveMonthlyFromYearlyQuota &&
                 !freeCustom.includeCasualAndSickInFreePool
@@ -649,6 +690,7 @@ export default function HolidaySettingsPanel({
 
             <button
               type="button"
+              disabled={isReadOnly}
               onClick={() => {
                 setFreeLeaveAccrualMode("EARNED_MONTHLY_CARRY");
                 setDefaultYearlyFreeLeave("12");
@@ -668,7 +710,7 @@ export default function HolidaySettingsPanel({
                   probationCondition: "NONE",
                 }));
               }}
-              className={`px-3 py-1.5 rounded-xl text-xs font-semibold border transition cursor-pointer ${
+              className={`px-3 py-1.5 rounded-xl text-xs font-semibold border transition cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed ${
                 freeLeaveAccrualMode === "EARNED_MONTHLY_CARRY" &&
                 freeCustom.includeCasualAndSickInFreePool
                   ? "bg-indigo-600 border-indigo-600 text-white shadow-2xs"
@@ -680,6 +722,7 @@ export default function HolidaySettingsPanel({
 
             <button
               type="button"
+              disabled={isReadOnly}
               onClick={() => {
                 setFreeLeaveAccrualMode("EARNED_MONTHLY_CARRY");
                 setDefaultYearlyFreeLeave("12");
@@ -695,7 +738,7 @@ export default function HolidaySettingsPanel({
                   maxAccumulatedBalance: 0,
                 }));
               }}
-              className={`px-3 py-1.5 rounded-xl text-xs font-semibold border transition cursor-pointer ${
+              className={`px-3 py-1.5 rounded-xl text-xs font-semibold border transition cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed ${
                 freeLeaveAccrualMode === "EARNED_MONTHLY_CARRY" &&
                 !freeCustom.deriveMonthlyFromYearlyQuota &&
                 !freeCustom.includeCasualAndSickInFreePool &&
@@ -709,6 +752,7 @@ export default function HolidaySettingsPanel({
 
             <button
               type="button"
+              disabled={isReadOnly}
               onClick={() => {
                 setFreeLeaveAccrualMode("EARNED_MONTHLY_LAPSE");
                 setDefaultYearlyFreeLeave("12");
@@ -721,7 +765,7 @@ export default function HolidaySettingsPanel({
                   carryForwardMonthly: false,
                 }));
               }}
-              className={`px-3 py-1.5 rounded-xl text-xs font-semibold border transition cursor-pointer ${
+              className={`px-3 py-1.5 rounded-xl text-xs font-semibold border transition cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed ${
                 freeLeaveAccrualMode === "EARNED_MONTHLY_LAPSE" &&
                 freeCustom.earnedPerMonth === 1
                   ? "bg-teal-600 border-teal-600 text-white shadow-2xs"
@@ -733,6 +777,7 @@ export default function HolidaySettingsPanel({
 
             <button
               type="button"
+              disabled={isReadOnly}
               onClick={() => {
                 setFreeLeaveAccrualMode("EARNED_MONTHLY_CARRY");
                 setDefaultYearlyFreeLeave("18");
@@ -746,7 +791,7 @@ export default function HolidaySettingsPanel({
                   maxAccumulatedBalance: 0,
                 }));
               }}
-              className={`px-3 py-1.5 rounded-xl text-xs font-semibold border transition cursor-pointer ${
+              className={`px-3 py-1.5 rounded-xl text-xs font-semibold border transition cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed ${
                 freeLeaveAccrualMode === "EARNED_MONTHLY_CARRY" &&
                 freeCustom.earnedPerMonth === 1.5
                   ? "bg-teal-600 border-teal-600 text-white shadow-2xs"
@@ -758,6 +803,7 @@ export default function HolidaySettingsPanel({
 
             <button
               type="button"
+              disabled={isReadOnly}
               onClick={() => {
                 setFreeLeaveAccrualMode("EARNED_BY_WORKDAYS");
                 setDefaultYearlyFreeLeave("15");
@@ -770,7 +816,7 @@ export default function HolidaySettingsPanel({
                   carryForwardMonthly: true,
                 }));
               }}
-              className={`px-3 py-1.5 rounded-xl text-xs font-semibold border transition cursor-pointer ${
+              className={`px-3 py-1.5 rounded-xl text-xs font-semibold border transition cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed ${
                 freeLeaveAccrualMode === "EARNED_BY_WORKDAYS"
                   ? "bg-teal-600 border-teal-600 text-white shadow-2xs"
                   : "bg-white border-teal-200 text-teal-900 hover:bg-teal-100/60"
@@ -781,6 +827,7 @@ export default function HolidaySettingsPanel({
 
             <button
               type="button"
+              disabled={isReadOnly}
               onClick={() => {
                 setFreeLeaveAccrualMode("ANYTIME");
                 setDefaultYearlyFreeLeave("12");
@@ -790,7 +837,7 @@ export default function HolidaySettingsPanel({
                   accrualMode: "ANYTIME",
                 }));
               }}
-              className={`px-3 py-1.5 rounded-xl text-xs font-semibold border transition cursor-pointer ${
+              className={`px-3 py-1.5 rounded-xl text-xs font-semibold border transition cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed ${
                 freeLeaveAccrualMode === "ANYTIME"
                   ? "bg-teal-600 border-teal-600 text-white shadow-2xs"
                   : "bg-white border-teal-200 text-teal-900 hover:bg-teal-100/60"
@@ -808,6 +855,7 @@ export default function HolidaySettingsPanel({
               Free Leave Earning & Carry-Forward Condition Mode
             </label>
             <select
+              disabled={isReadOnly}
               value={freeLeaveAccrualMode}
               onChange={(e) => {
                 const nextMode = e.target.value as FreeLeaveAccrualMode;
@@ -831,7 +879,7 @@ export default function HolidaySettingsPanel({
                   setMaxFreeLeavePerMonth("0");
                 }
               }}
-              className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-white text-sm font-semibold text-slate-900"
+              className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-white text-sm font-semibold text-slate-900 disabled:opacity-60 disabled:cursor-not-allowed"
             >
               <option value="EARNED_MONTHLY_CARRY">
                 Earned Monthly + Carry Forward Unused to Next Month (e.g. 1/mo → if unused becomes 2 next month, then 3...)
@@ -865,6 +913,7 @@ export default function HolidaySettingsPanel({
               <label className="flex items-start gap-2.5 cursor-pointer">
                 <input
                   type="checkbox"
+                  disabled={isReadOnly}
                   checked={
                     freeCustom.deriveMonthlyFromYearlyQuota &&
                     (freeLeaveAccrualMode === "EARNED_MONTHLY_CARRY" ||
@@ -924,11 +973,12 @@ export default function HolidaySettingsPanel({
                     </span>
                     <button
                       type="button"
+                      disabled={isReadOnly}
                       onClick={() => {
                         setMaxFreeLeavePerMonth("0");
                         setMaxConsecutiveFreeLeave("0");
                       }}
-                      className="px-2 py-1 rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-semibold shrink-0 cursor-pointer"
+                      className="px-2 py-1 rounded-lg bg-amber-600 hover:bg-amber-700 disabled:opacity-60 disabled:cursor-not-allowed text-white font-semibold shrink-0 cursor-pointer"
                     >
                       Set Caps to 0
                     </button>
@@ -946,6 +996,7 @@ export default function HolidaySettingsPanel({
               <label className="flex items-start gap-2.5 cursor-pointer">
                 <input
                   type="checkbox"
+                  disabled={isReadOnly}
                   checked={freeCustom.includeCasualAndSickInFreePool}
                   onChange={(e) =>
                     setFreeCustom((prev) => ({
@@ -984,7 +1035,7 @@ export default function HolidaySettingsPanel({
                     type="number"
                     min="0"
                     step="0.25"
-                    disabled={freeCustom.deriveMonthlyFromYearlyQuota}
+                    disabled={isReadOnly || freeCustom.deriveMonthlyFromYearlyQuota}
                     value={
                       freeCustom.deriveMonthlyFromYearlyQuota
                         ? Math.round(
@@ -999,11 +1050,12 @@ export default function HolidaySettingsPanel({
                         earnedPerMonth: val,
                       }));
                     }}
-                    className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-sm font-bold text-teal-800 disabled:bg-teal-50/60"
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-sm font-bold text-teal-800 disabled:bg-teal-50/60 disabled:opacity-60"
                   />
                   {!freeCustom.deriveMonthlyFromYearlyQuota && (
                     <button
                       type="button"
+                      disabled={isReadOnly}
                       title="Set Yearly Total = Earned Per Month × 12"
                       onClick={() =>
                         setDefaultYearlyFreeLeave(
@@ -1013,7 +1065,7 @@ export default function HolidaySettingsPanel({
                           )
                         )
                       }
-                      className="px-2.5 py-2 rounded-xl border border-teal-200 bg-teal-50 hover:bg-teal-100 text-[11px] font-semibold text-teal-800 shrink-0 cursor-pointer"
+                      className="px-2.5 py-2 rounded-xl border border-teal-200 bg-teal-50 hover:bg-teal-100 disabled:opacity-60 disabled:cursor-not-allowed text-[11px] font-semibold text-teal-800 shrink-0 cursor-pointer"
                     >
                       ×12={Math.round(freeCustom.earnedPerMonth * 12 * 100) / 100}
                     </button>
@@ -1037,6 +1089,7 @@ export default function HolidaySettingsPanel({
                   Monthly Credit Timing
                 </label>
                 <select
+                  disabled={isReadOnly}
                   value={freeCustom.creditTiming}
                   onChange={(e) =>
                     setFreeCustom((prev) => ({
@@ -1044,7 +1097,7 @@ export default function HolidaySettingsPanel({
                       creditTiming: e.target.value as FreeLeaveCreditTiming,
                     }))
                   }
-                  className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs font-semibold"
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs font-semibold disabled:opacity-60"
                 >
                   <option value="START_OF_MONTH">
                     1st of Every Month (Month 1 = {freeCustom.earnedPerMonth}d, Month 2 = {freeCustom.earnedPerMonth * 2}d...)
@@ -1063,6 +1116,7 @@ export default function HolidaySettingsPanel({
                   Unused Monthly Carry-Forward
                 </label>
                 <select
+                  disabled={isReadOnly}
                   value={
                     freeLeaveAccrualMode === "EARNED_MONTHLY_CARRY"
                       ? "CARRY"
@@ -1080,7 +1134,7 @@ export default function HolidaySettingsPanel({
                       carryForwardMonthly: carry,
                     }));
                   }}
-                  className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs font-semibold"
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs font-semibold disabled:opacity-60"
                 >
                   <option value="CARRY">
                     Carry Forward to Next Month (Accumulate)
@@ -1104,7 +1158,9 @@ export default function HolidaySettingsPanel({
                   type="number"
                   min="0"
                   step="0.5"
-                  disabled={freeLeaveAccrualMode === "EARNED_MONTHLY_LAPSE"}
+                  disabled={
+                    isReadOnly || freeLeaveAccrualMode === "EARNED_MONTHLY_LAPSE"
+                  }
                   value={freeCustom.maxAccumulatedBalance}
                   onChange={(e) =>
                     setFreeCustom((prev) => ({
@@ -1132,6 +1188,7 @@ export default function HolidaySettingsPanel({
                   type="number"
                   min="0.5"
                   step="0.5"
+                  disabled={isReadOnly}
                   value={freeCustom.earnedPerPeriod}
                   onChange={(e) =>
                     setFreeCustom((prev) => ({
@@ -1139,7 +1196,7 @@ export default function HolidaySettingsPanel({
                       earnedPerPeriod: Math.max(0, Number(e.target.value)),
                     }))
                   }
-                  className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-sm font-bold text-teal-800"
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-sm font-bold text-teal-800 disabled:opacity-60"
                 />
               </div>
               <div>
@@ -1147,6 +1204,7 @@ export default function HolidaySettingsPanel({
                   Every N Months
                 </label>
                 <select
+                  disabled={isReadOnly}
                   value={freeCustom.accrualIntervalMonths}
                   onChange={(e) =>
                     setFreeCustom((prev) => ({
@@ -1154,7 +1212,7 @@ export default function HolidaySettingsPanel({
                       accrualIntervalMonths: Number(e.target.value),
                     }))
                   }
-                  className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs font-semibold"
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs font-semibold disabled:opacity-60"
                 >
                   <option value={2}>Every 2 Months (Bi-Monthly)</option>
                   <option value={3}>Every 3 Months (Quarterly)</option>
@@ -1167,6 +1225,7 @@ export default function HolidaySettingsPanel({
                   Carry Forward Unused
                 </label>
                 <select
+                  disabled={isReadOnly}
                   value={freeCustom.carryForwardMonthly ? "YES" : "NO"}
                   onChange={(e) =>
                     setFreeCustom((prev) => ({
@@ -1174,7 +1233,7 @@ export default function HolidaySettingsPanel({
                       carryForwardMonthly: e.target.value === "YES",
                     }))
                   }
-                  className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs font-semibold"
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs font-semibold disabled:opacity-60"
                 >
                   <option value="YES">Carry Forward Across Periods</option>
                   <option value="NO">Expire Unused at Period End</option>
@@ -1188,6 +1247,7 @@ export default function HolidaySettingsPanel({
                   type="number"
                   min="0"
                   step="0.5"
+                  disabled={isReadOnly}
                   value={freeCustom.maxAccumulatedBalance}
                   onChange={(e) =>
                     setFreeCustom((prev) => ({
@@ -1195,7 +1255,7 @@ export default function HolidaySettingsPanel({
                       maxAccumulatedBalance: Math.max(0, Number(e.target.value)),
                     }))
                   }
-                  className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-sm font-semibold"
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-sm font-semibold disabled:opacity-60"
                 />
               </div>
             </div>
@@ -1212,6 +1272,7 @@ export default function HolidaySettingsPanel({
                   type="number"
                   min="0.5"
                   step="0.5"
+                  disabled={isReadOnly}
                   value={freeCustom.earnedPerWorkdayMilestone}
                   onChange={(e) =>
                     setFreeCustom((prev) => ({
@@ -1222,7 +1283,7 @@ export default function HolidaySettingsPanel({
                       ),
                     }))
                   }
-                  className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-sm font-bold text-teal-800"
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-sm font-bold text-teal-800 disabled:opacity-60"
                 />
               </div>
               <div>
@@ -1233,6 +1294,7 @@ export default function HolidaySettingsPanel({
                   type="number"
                   min="1"
                   step="1"
+                  disabled={isReadOnly}
                   value={freeCustom.workdaysPerEarnedLeave}
                   onChange={(e) =>
                     setFreeCustom((prev) => ({
@@ -1243,7 +1305,7 @@ export default function HolidaySettingsPanel({
                       ),
                     }))
                   }
-                  className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-sm font-bold"
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-sm font-bold disabled:opacity-60"
                 />
                 <div className="text-[11px] text-slate-500 mt-1">
                   Unused earned days carry forward month-to-month
@@ -1257,6 +1319,7 @@ export default function HolidaySettingsPanel({
                   type="number"
                   min="0"
                   step="0.5"
+                  disabled={isReadOnly}
                   value={freeCustom.maxAccumulatedBalance}
                   onChange={(e) =>
                     setFreeCustom((prev) => ({
@@ -1264,7 +1327,7 @@ export default function HolidaySettingsPanel({
                       maxAccumulatedBalance: Math.max(0, Number(e.target.value)),
                     }))
                   }
-                  className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-sm font-semibold"
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-sm font-semibold disabled:opacity-60"
                 />
                 <div className="text-[11px] text-slate-500 mt-1">
                   0 = Up to Yearly Total
@@ -1388,6 +1451,7 @@ export default function HolidaySettingsPanel({
               type="number"
               min="0"
               step="0.5"
+              disabled={isReadOnly}
               value={defaultYearlyFreeLeave}
               onChange={(e) => {
                 const val = e.target.value;
@@ -1402,14 +1466,15 @@ export default function HolidaySettingsPanel({
                   }));
                 }
               }}
-              className="w-full px-3.5 py-2 rounded-xl border border-slate-200 text-sm font-semibold"
+              className="w-full px-3.5 py-2 rounded-xl border border-slate-200 text-sm font-semibold disabled:opacity-60"
             />
             <label className="flex items-center gap-2 text-xs text-teal-700 font-medium mt-2 cursor-pointer">
               <input
                 type="checkbox"
+                disabled={isReadOnly}
                 checked={applyFreeLeaveToAll}
                 onChange={(e) => setApplyFreeLeaveToAll(e.target.checked)}
-                className="rounded border-slate-300"
+                className="rounded border-slate-300 disabled:opacity-60"
               />
               <span>Apply this yearly total to all existing employees</span>
             </label>
@@ -1423,9 +1488,10 @@ export default function HolidaySettingsPanel({
               type="number"
               min="0"
               step="0.5"
+              disabled={isReadOnly}
               value={maxFreeLeavePerMonth}
               onChange={(e) => setMaxFreeLeavePerMonth(e.target.value)}
-              className="w-full px-3.5 py-2 rounded-xl border border-slate-200 text-sm font-semibold"
+              className="w-full px-3.5 py-2 rounded-xl border border-slate-200 text-sm font-semibold disabled:opacity-60"
             />
             <div className="text-[11px] text-slate-500 mt-1">
               {Number(maxFreeLeavePerMonth) === 0
@@ -1442,9 +1508,10 @@ export default function HolidaySettingsPanel({
               type="number"
               min="0"
               step="0.5"
+              disabled={isReadOnly}
               value={maxConsecutiveFreeLeave}
               onChange={(e) => setMaxConsecutiveFreeLeave(e.target.value)}
-              className="w-full px-3.5 py-2 rounded-xl border border-slate-200 text-sm font-semibold"
+              className="w-full px-3.5 py-2 rounded-xl border border-slate-200 text-sm font-semibold disabled:opacity-60"
             />
             <div className="text-[11px] text-slate-500 mt-1">
               Max days allowed in a single stretch (0 = unlimited)
@@ -1456,6 +1523,7 @@ export default function HolidaySettingsPanel({
               Mid-Year Joiner Earning Rule
             </label>
             <select
+              disabled={isReadOnly}
               value={freeCustom.midYearJoinRule}
               onChange={(e) =>
                 setFreeCustom((prev) => ({
@@ -1463,7 +1531,7 @@ export default function HolidaySettingsPanel({
                   midYearJoinRule: e.target.value as FreeLeaveMidYearJoinRule,
                 }))
               }
-              className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs font-semibold"
+              className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs font-semibold disabled:opacity-60"
             >
               <option value="FROM_JOIN_MONTH">
                 Earn Starting from Join Month (Full Join Month)
@@ -1485,6 +1553,7 @@ export default function HolidaySettingsPanel({
               Probation Eligibility Condition
             </label>
             <select
+              disabled={isReadOnly}
               value={freeCustom.probationCondition}
               onChange={(e) =>
                 setFreeCustom((prev) => ({
@@ -1493,7 +1562,7 @@ export default function HolidaySettingsPanel({
                     e.target.value as FreeLeaveProbationCondition,
                 }))
               }
-              className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs font-semibold"
+              className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs font-semibold disabled:opacity-60"
             >
               <option value="NONE">No Probation Lock (Eligible Immediately)</option>
               <option value="LOCK_USAGE_ACCRUE">
@@ -1513,9 +1582,10 @@ export default function HolidaySettingsPanel({
               <input
                 type="number"
                 min="0"
+                disabled={isReadOnly}
                 value={probationDays}
                 onChange={(e) => setProbationDays(e.target.value)}
-                className="w-full px-3.5 py-2 rounded-xl border border-slate-200 text-sm font-semibold"
+                className="w-full px-3.5 py-2 rounded-xl border border-slate-200 text-sm font-semibold disabled:opacity-60"
               />
             </div>
           )}
@@ -1526,6 +1596,7 @@ export default function HolidaySettingsPanel({
             </label>
             <div className="flex items-center gap-2">
               <select
+                disabled={isReadOnly}
                 value={freeCustom.carryForwardYearEnd ? "CARRY_YEAR" : "RESET_JAN"}
                 onChange={(e) =>
                   setFreeCustom((prev) => ({
@@ -1533,7 +1604,7 @@ export default function HolidaySettingsPanel({
                     carryForwardYearEnd: e.target.value === "CARRY_YEAR",
                   }))
                 }
-                className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs font-semibold"
+                className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs font-semibold disabled:opacity-60"
               >
                 <option value="RESET_JAN">Reset Unused Balance on Jan 1</option>
                 <option value="CARRY_YEAR">
@@ -1545,6 +1616,7 @@ export default function HolidaySettingsPanel({
                   type="number"
                   min="0"
                   step="0.5"
+                  disabled={isReadOnly}
                   title="Max Year-End Rollover Days (0 = Carry All Unused)"
                   placeholder="Max (0=All)"
                   value={freeCustom.maxYearEndCarryForward}
@@ -1557,7 +1629,7 @@ export default function HolidaySettingsPanel({
                       ),
                     }))
                   }
-                  className="w-24 px-2.5 py-2 rounded-xl border border-slate-200 bg-white text-xs font-bold shrink-0"
+                  className="w-24 px-2.5 py-2 rounded-xl border border-slate-200 bg-white text-xs font-bold shrink-0 disabled:opacity-60"
                 />
               )}
             </div>
@@ -1578,6 +1650,7 @@ export default function HolidaySettingsPanel({
               type="number"
               min="0"
               step="1"
+              disabled={isReadOnly}
               value={freeCustom.minAdvanceNoticeDays}
               onChange={(e) =>
                 setFreeCustom((prev) => ({
@@ -1588,7 +1661,7 @@ export default function HolidaySettingsPanel({
                   ),
                 }))
               }
-              className="w-full px-3.5 py-2 rounded-xl border border-slate-200 text-sm font-semibold"
+              className="w-full px-3.5 py-2 rounded-xl border border-slate-200 text-sm font-semibold disabled:opacity-60"
             />
             <div className="text-[11px] text-slate-500 mt-1">
               0 = Same-day / emergency Free Leave allowed
@@ -1600,9 +1673,10 @@ export default function HolidaySettingsPanel({
               When Free Leave Balance / Condition Exceeded
             </label>
             <select
+              disabled={isReadOnly}
               value={excessFreeLeaveAction}
               onChange={(e) => setExcessFreeLeaveAction(e.target.value)}
-              className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs font-semibold"
+              className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs font-semibold disabled:opacity-60"
             >
               <option value="AUTO_UNPAID">
                 Auto-Convert Excess Days to Unpaid Leave (Deduct Salary)
@@ -1617,9 +1691,10 @@ export default function HolidaySettingsPanel({
             <label className="flex items-center gap-2 text-sm text-slate-700 font-medium cursor-pointer">
               <input
                 type="checkbox"
+                disabled={isReadOnly}
                 checked={allowHalfDayFreeLeave}
                 onChange={(e) => setAllowHalfDayFreeLeave(e.target.checked)}
-                className="rounded border-slate-300"
+                className="rounded border-slate-300 disabled:opacity-60"
               />
               <span>Allow Half-Day (0.5d) Free Leave</span>
             </label>
@@ -1654,7 +1729,7 @@ export default function HolidaySettingsPanel({
                   setWorkingDays([1, 2, 3, 4, 5]);
                   setWeeklyWorkingHours("40");
                 }}
-                className="px-3 py-1.5 rounded-lg border border-slate-200 hover:bg-slate-50 text-xs font-semibold text-slate-700 cursor-pointer"
+                className="h-8 px-3 rounded-lg border border-slate-200 hover:bg-slate-50 text-xs font-semibold text-slate-700 inline-flex items-center whitespace-nowrap shrink-0 cursor-pointer"
               >
                 Mon–Fri (5d • 40h/wk)
               </button>
@@ -1664,7 +1739,7 @@ export default function HolidaySettingsPanel({
                   setWorkingDays([1, 2, 3, 4, 5]);
                   setWeeklyWorkingHours("45");
                 }}
-                className="px-3 py-1.5 rounded-lg border border-slate-200 hover:bg-slate-50 text-xs font-semibold text-slate-700 cursor-pointer"
+                className="h-8 px-3 rounded-lg border border-slate-200 hover:bg-slate-50 text-xs font-semibold text-slate-700 inline-flex items-center whitespace-nowrap shrink-0 cursor-pointer"
               >
                 Mon–Fri (5d • 45h/wk)
               </button>
@@ -1674,7 +1749,7 @@ export default function HolidaySettingsPanel({
                   setWorkingDays([1, 2, 3, 4, 5, 6]);
                   setWeeklyWorkingHours("48");
                 }}
-                className="px-3 py-1.5 rounded-lg border border-slate-200 hover:bg-slate-50 text-xs font-semibold text-slate-700 cursor-pointer"
+                className="h-8 px-3 rounded-lg border border-slate-200 hover:bg-slate-50 text-xs font-semibold text-slate-700 inline-flex items-center whitespace-nowrap shrink-0 cursor-pointer"
               >
                 Mon–Sat (6d • 48h/wk)
               </button>
@@ -1926,9 +2001,10 @@ export default function HolidaySettingsPanel({
             </label>
             <input
               type="text"
+              disabled={isReadOnly}
               value={companyName}
               onChange={(e) => setCompanyName(e.target.value)}
-              className="w-full px-3.5 py-2 rounded-xl border border-slate-200 text-sm"
+              className="w-full px-3.5 py-2 rounded-xl border border-slate-200 text-sm disabled:opacity-60"
             />
           </div>
 
@@ -1938,9 +2014,10 @@ export default function HolidaySettingsPanel({
             </label>
             <input
               type="text"
+              disabled={isReadOnly}
               value={companyAddress}
               onChange={(e) => setCompanyAddress(e.target.value)}
-              className="w-full px-3.5 py-2 rounded-xl border border-slate-200 text-sm"
+              className="w-full px-3.5 py-2 rounded-xl border border-slate-200 text-sm disabled:opacity-60"
             />
           </div>
         </div>
@@ -1960,6 +2037,13 @@ export default function HolidaySettingsPanel({
                   : "Save All Leave, Sandwich & Working Day Settings"}
               </span>
             </button>
+          </div>
+        )}
+
+        {policyError && (
+          <div className="px-4 py-2.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-semibold flex items-center gap-2">
+            <ShieldAlert className="w-4 h-4 text-rose-600 shrink-0" />
+            <span>{policyError}</span>
           </div>
         )}
 
@@ -1998,7 +2082,7 @@ export default function HolidaySettingsPanel({
                 onClick={() =>
                   handleToggleAutoRolloverSettings(!autoSyncYearlyHolidays)
                 }
-                className={`px-3 py-1.5 rounded-xl border text-xs font-semibold inline-flex items-center gap-2 transition cursor-pointer ${
+                className={`h-8 px-3 rounded-xl border text-xs font-semibold inline-flex items-center gap-2 whitespace-nowrap shrink-0 transition cursor-pointer ${
                   autoSyncYearlyHolidays
                     ? "bg-emerald-50 border-emerald-200 text-emerald-800"
                     : "bg-slate-50 border-slate-200 text-slate-600"
@@ -2025,7 +2109,7 @@ export default function HolidaySettingsPanel({
               <select
                 value={year}
                 onChange={(e) => setYear(e.target.value)}
-                className="px-3 py-1.5 rounded-xl border border-slate-200 bg-white text-sm font-semibold text-slate-800"
+                className="h-8 px-3 rounded-xl border border-slate-200 bg-white text-xs sm:text-sm font-semibold text-slate-800"
               >
                 {[
                   Number(new Date().getFullYear()) - 1,
@@ -2285,7 +2369,10 @@ export default function HolidaySettingsPanel({
                             </button>
                             <button
                               type="button"
-                              onClick={() => handleDeleteHoliday(h.id)}
+                              onClick={() => {
+                                setHolidayError("");
+                                setDeleteTargetHoliday(h);
+                              }}
                               title="Remove Holiday"
                               className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 cursor-pointer"
                             >
@@ -2302,6 +2389,65 @@ export default function HolidaySettingsPanel({
           </table>
         </div>
       </div>
+
+      {/* Modal: Confirm Remove Holiday */}
+      <ResponsiveModal
+        open={Boolean(deleteTargetHoliday)}
+        onClose={() => {
+          if (!deletingHoliday) {
+            setHolidayError("");
+            setDeleteTargetHoliday(null);
+          }
+        }}
+        title="Remove Holiday"
+        subtitle="This removes the holiday from the yearly company calendar."
+        size="sm"
+        footer={
+          <>
+            <button
+              type="button"
+              disabled={deletingHoliday}
+              onClick={() => {
+                setHolidayError("");
+                setDeleteTargetHoliday(null);
+              }}
+              className="px-4 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs sm:text-sm font-semibold text-slate-700 disabled:opacity-50 cursor-pointer"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              disabled={deletingHoliday || !deleteTargetHoliday}
+              onClick={() => {
+                if (deleteTargetHoliday) {
+                  void handleDeleteHoliday(deleteTargetHoliday.id);
+                }
+              }}
+              className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs sm:text-sm font-semibold inline-flex items-center gap-1.5 disabled:opacity-50 cursor-pointer"
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+              <span>{deletingHoliday ? "Removing..." : "Remove Holiday"}</span>
+            </button>
+          </>
+        }
+      >
+        {deleteTargetHoliday && (
+          <div className="space-y-3">
+            <p className="text-sm text-slate-600 leading-relaxed">
+              Are you sure you want to remove{" "}
+              <span className="font-bold text-slate-900">
+                {deleteTargetHoliday.name}
+              </span>{" "}
+              ({formatDate(deleteTargetHoliday.date)}) from the {year} calendar?
+            </p>
+            {holidayError && (
+              <div className="p-2.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-semibold">
+                {holidayError}
+              </div>
+            )}
+          </div>
+        )}
+      </ResponsiveModal>
     </div>
   );
 }

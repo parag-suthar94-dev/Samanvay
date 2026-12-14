@@ -103,3 +103,4 @@ DATABASE_URL="<cloud-postgres-url>" npx tsx scripts/db-snapshot.ts restore --for
 - `JWT_SECRET` — Strong random string (32+ chars) for signing auth & GitHub Owner cookies
 - `DEMO_OWNER_GITHUB_LOGIN` *(optional, defaults to `parag-suthar94-dev`)* — Comma-separated GitHub username(s) permitted to unlock `/demo-control`
 - `GITHUB_OAUTH_CLIENT_ID` & `GITHUB_OAUTH_CLIENT_SECRET` *(optional)* — Enables 1-click GitHub OAuth sign-in on `/demo-control` (callback: `https://<your-domain>/api/demo-control/github/callback`)
+- `GOOGLE_CLIENT_ID` & `GOOGLE_CLIENT_SECRET` *(optional)* — Enables "Continue with Google" login (redirect URI: `https://<your-domain>/api/auth/google/callback`, plus `http://localhost:3000/api/auth/google/callback` locally). Unknown emails get a 404 (no auto-signup). Without them, local dev uses a Gmail simulator.

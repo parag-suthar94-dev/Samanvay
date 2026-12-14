@@ -6,6 +6,10 @@ import { useRouter, useSearchParams } from "next/navigation";
 import AppShell, { useWorkspaceSession } from "@/components/AppShell";
 import SectionSubTabs from "@/components/SectionSubTabs";
 import { WorkspacePanelSkeleton } from "@/components/WorkspaceRouteSkeleton";
+import ScrollableTableWrapper from "@/components/ScrollableTableWrapper";
+import MobileFilterBar from "@/components/MobileFilterBar";
+import ResponsiveModal from "@/components/ResponsiveModal";
+import { useUrlQueryState } from "@/hooks/useUrlQueryState";
 
 const DocumentStudioPanel = dynamic(
   () => import("@/components/DocumentStudioPanel"),
@@ -16,6 +20,7 @@ const DocumentStudioConfigPanel = dynamic(
   { loading: () => <WorkspacePanelSkeleton /> }
 );
 const ESignModal = dynamic(() => import("@/components/ESignModal"));
+import LifecycleDocumentsPanel from "@/components/LifecycleDocumentsPanel";
 import { downloadVaultDocumentAsPdf } from "@/lib/pdf-export";
 import {
   DEFAULT_DOCUMENT_TEMPLATES,
@@ -39,6 +44,9 @@ import {
 } from "@/lib/rbac";
 import {
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
+  ClipboardCheck,
   Download,
   Eye,
   FileBadge,
@@ -51,6 +59,7 @@ import {
   PenTool,
   RefreshCw,
   Search,
+  Settings2,
   ShieldCheck,
   Trash2,
   Unlock,
@@ -126,6 +135,8 @@ function DocumentsContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const rawTab = searchParams.get("tab") || "my-docs";
+  const initialStudioTemplateId = searchParams.get("templateId") || "";
+  const initialStudioEmployeeId = searchParams.get("employeeId") || "";
   const {
     user: sessionUser,
     isFullAccess: sessionFullAccess,
@@ -154,10 +165,20 @@ function DocumentsContent() {
   } | null>(null);
 
   // Filters
-  const [searchQuery, setSearchQuery] = useState("");
-  const [selectedCategory, setSelectedCategory] = useState<string>("ALL");
+  const [searchQuery, setSearchQuery] = useUrlQueryState("search", "");
+  const [selectedCategory, setSelectedCategory] = useUrlQueryState(
+    "category",
+    "ALL"
+  );
   const [selectedFy, setSelectedFy] = useState<string>("ALL");
   const [selectedEmpFilter, setSelectedEmpFilter] = useState<string>("ALL");
+
+  // Employee Lifecycle Document Checklist (Onboarding / Offboarding)
+  const [checklistOpen, setChecklistOpen] = useState(true);
+  const [checklistPhase, setChecklistPhase] = useState<
+    "ONBOARDING" | "OFFBOARDING"
+  >("ONBOARDING");
+  const [hasActiveOffboarding, setHasActiveOffboarding] = useState(false);
 
   // Upload Modal State
   const [uploadOpen, setUploadOpen] = useState(false);
@@ -242,14 +263,51 @@ function DocumentsContent() {
   const [studioRoles, setStudioRoles] = useState<
     Array<{ roleName: string; label: string }>
   >([]);
+  const [configModalOpen, setConfigModalOpen] = useState(false);
+
+  useEffect(() => {
+    if (!configModalOpen) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setConfigModalOpen(false);
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [configModalOpen]);
+
+  const handleStudioConfigUpdated = useCallback(
+    (next: {
+      letterheadConfig?: LetterheadConfig;
+      letterheadTemplates?: LetterheadTemplateItem[];
+      defaultLetterheadId?: string;
+      templates?: DocumentTemplate[];
+      hasDeletedBuiltIns?: boolean;
+    }) => {
+      if (next.letterheadConfig) {
+        setLetterheadConfig(next.letterheadConfig);
+      }
+      if (next.letterheadTemplates) {
+        setLetterheadTemplates(next.letterheadTemplates);
+      }
+      if (next.defaultLetterheadId !== undefined) {
+        setDefaultLetterheadId(next.defaultLetterheadId);
+      }
+      if (next.templates) {
+        setStudioTemplates(next.templates);
+      }
+      if (next.hasDeletedBuiltIns !== undefined) {
+        setHasDeletedBuiltIns(next.hasDeletedBuiltIns);
+      }
+    },
+    []
+  );
 
   const effectiveFull = isFullAccess || sessionFullAccess;
   const canViewVaultTab =
     effectiveFull ||
     canSeeAllDocs ||
-    canSeeAllOnModule(moduleAccess, "documents", "vault", sessionUser?.role) ||
-    getSubItemAccess(moduleAccess, "documents", "vault", sessionUser?.role) !==
-      "NONE";
+    canSeeAllOnModule(moduleAccess, "documents", "vault", sessionUser?.role);
   const canManageVault =
     effectiveFull ||
     canWriteAllDocs ||
@@ -260,6 +318,22 @@ function DocumentsContent() {
       : !canViewVaultTab && rawTab === "vault"
       ? "my-docs"
       : rawTab;
+
+  const [noteDismissed, setNoteDismissed] = useState(true);
+  useEffect(() => {
+    try {
+      setNoteDismissed(
+        window.localStorage.getItem("samanvay_docs_myonly_note") === "1"
+      );
+    } catch {
+      setNoteDismissed(false);
+    }
+  }, []);
+  const redirectVaultToMine =
+    Boolean(sessionUser) && !canViewVaultTab && rawTab === "vault";
+  useEffect(() => {
+    if (redirectVaultToMine) router.replace("/documents?tab=my-docs");
+  }, [redirectVaultToMine, router]);
 
   const fetchDocuments = useCallback(
     async (silent = false) => {
@@ -707,7 +781,7 @@ function DocumentsContent() {
     (effectiveFull || Boolean(documentAccess?.canUploadOwn && selfEmployeeId));
 
   return (
-    <div className="space-y-6">
+    <div className="p-4 sm:p-6 lg:p-8 max-w-7xl mx-auto space-y-6">
       {/* Header */}
       <div className="no-print flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 bg-white rounded-2xl border border-slate-200/80 p-5 shadow-2xs">
         <div className="flex items-start gap-3.5">
@@ -726,24 +800,24 @@ function DocumentsContent() {
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap sm:flex-nowrap items-center gap-2 shrink-0">
           <button
             type="button"
             onClick={() => void fetchDocuments()}
-            className="px-3 py-2 rounded-xl border border-slate-200 text-slate-600 hover:bg-slate-50 text-xs font-medium flex items-center gap-1.5"
+            className="h-8 px-3 rounded-xl border border-slate-200 text-slate-600 hover:bg-slate-50 text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
           >
             <RefreshCw className="w-3.5 h-3.5" />
-            Refresh
+            <span>Refresh</span>
           </button>
 
           {canManageVault && !isReadOnly && (
             <button
               type="button"
               onClick={() => openUploadModal(true)}
-              className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold flex items-center gap-1.5 shadow-2xs"
+              className="h-8 px-3.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 shadow-2xs cursor-pointer"
             >
               <FileSpreadsheet className="w-3.5 h-3.5" />
-              Issue TDS Certificate
+              <span>Issue TDS Certificate</span>
             </button>
           )}
 
@@ -751,10 +825,10 @@ function DocumentsContent() {
             <button
               type="button"
               onClick={() => openUploadModal(false)}
-              className="px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold flex items-center gap-1.5 shadow-2xs"
+              className="h-8 px-3.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 shadow-2xs cursor-pointer"
             >
               <Upload className="w-3.5 h-3.5" />
-              Upload Document / NDA
+              <span>Upload Document / NDA</span>
             </button>
           )}
         </div>
@@ -810,11 +884,14 @@ function DocumentsContent() {
             defaultLetterheadId={defaultLetterheadId}
             initialSelectedLetterheadId={studioOneTimeLhId}
             onConsumedInitialLetterheadId={() => setStudioOneTimeLhId("")}
+            initialTemplateId={initialStudioTemplateId}
+            initialEmployeeId={initialStudioEmployeeId}
             templates={studioTemplates}
             recipients={studioRecipients}
             roles={studioRoles}
             onSavedToVault={fetchDocuments}
             onRefreshProfiles={fetchStudioBundle}
+            onOpenConfigModal={() => setConfigModalOpen(true)}
           />
         )
       ) : activeTab === "configuration" ? (
@@ -836,23 +913,7 @@ function DocumentsContent() {
               setStudioOneTimeLhId(lhId);
               router.push("/documents?tab=document-studio");
             }}
-            onUpdated={(next) => {
-              if (next.letterheadConfig) {
-                setLetterheadConfig(next.letterheadConfig);
-              }
-              if (next.letterheadTemplates) {
-                setLetterheadTemplates(next.letterheadTemplates);
-              }
-              if (next.defaultLetterheadId !== undefined) {
-                setDefaultLetterheadId(next.defaultLetterheadId);
-              }
-              if (next.templates) {
-                setStudioTemplates(next.templates);
-              }
-              if (next.hasDeletedBuiltIns !== undefined) {
-                setHasDeletedBuiltIns(next.hasDeletedBuiltIns);
-              }
-            }}
+            onUpdated={handleStudioConfigUpdated}
           />
         )
       ) : activeTab === "access" && effectiveFull ? (
@@ -878,7 +939,7 @@ function DocumentsContent() {
               <select
                 value={selectedRoleName}
                 onChange={(e) => handleRoleSelect(e.target.value)}
-                className="rounded-xl border border-slate-300 px-3 py-2 text-xs font-semibold text-slate-900 bg-white"
+                className="min-w-0 max-w-full rounded-xl border border-slate-300 px-3 py-2 text-xs font-semibold text-slate-900 bg-white"
               >
                 {roles
                   .filter((r) => !isFullAccessRole(r.roleName))
@@ -1059,59 +1120,66 @@ function DocumentsContent() {
            TAB 2: TDS CERTIFICATES (FORM 16 / FORM 16A)
            ===================================================================== */
         <div className="space-y-4">
-          <div className="bg-white rounded-2xl border border-slate-200/80 p-4 flex flex-wrap items-center justify-between gap-3">
-            <div className="flex flex-wrap items-center gap-2">
-              <div className="relative">
+          <MobileFilterBar
+            className="bg-white rounded-2xl border border-slate-200/80 p-4"
+            activeFilterCount={
+              (selectedFy !== "ALL" ? 1 : 0) +
+              (effectiveFull && selectedEmpFilter !== "ALL" ? 1 : 0)
+            }
+            searchSlot={
+              <div className="relative flex-1 min-w-0 sm:max-w-xs">
                 <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
                 <input
                   type="text"
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
                   placeholder="Search Form 16 / TDS..."
-                  className="pl-8 pr-3 py-1.5 rounded-xl border border-slate-200 text-xs w-52"
+                  className="w-full pl-8 pr-3 py-1.5 rounded-xl border border-slate-200 text-xs"
                 />
               </div>
+            }
+            primaryActionSlot={
+              canManageVault && !isReadOnly ? (
+                <button
+                  type="button"
+                  onClick={() => openUploadModal(true)}
+                  className="px-3.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+                >
+                  <Plus className="w-3.5 h-3.5 shrink-0" />
+                  <span className="hidden sm:inline">Upload Employee TDS Certificate</span>
+                  <span className="sm:hidden">Upload TDS</span>
+                </button>
+              ) : undefined
+            }
+          >
+            <select
+              value={selectedFy}
+              onChange={(e) => setSelectedFy(e.target.value)}
+              className="min-w-0 max-w-full rounded-xl border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-700 bg-white"
+            >
+              <option value="ALL">All Financial Years</option>
+              {FINANCIAL_YEARS.map((fy) => (
+                <option key={fy} value={fy}>
+                  {fy}
+                </option>
+              ))}
+            </select>
 
+            {effectiveFull && (
               <select
-                value={selectedFy}
-                onChange={(e) => setSelectedFy(e.target.value)}
-                className="rounded-xl border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-700 bg-white"
+                value={selectedEmpFilter}
+                onChange={(e) => setSelectedEmpFilter(e.target.value)}
+                className="min-w-0 max-w-full rounded-xl border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-700 bg-white"
               >
-                <option value="ALL">All Financial Years</option>
-                {FINANCIAL_YEARS.map((fy) => (
-                  <option key={fy} value={fy}>
-                    {fy}
+                <option value="ALL">All Employees</option>
+                {employees.map((emp) => (
+                  <option key={emp.id} value={emp.id}>
+                    {emp.empCode} — {emp.name}
                   </option>
                 ))}
               </select>
-
-              {effectiveFull && (
-                <select
-                  value={selectedEmpFilter}
-                  onChange={(e) => setSelectedEmpFilter(e.target.value)}
-                  className="rounded-xl border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-700 bg-white"
-                >
-                  <option value="ALL">All Employees</option>
-                  {employees.map((emp) => (
-                    <option key={emp.id} value={emp.id}>
-                      {emp.empCode} — {emp.name}
-                    </option>
-                  ))}
-                </select>
-              )}
-            </div>
-
-            {canManageVault && !isReadOnly && (
-              <button
-                type="button"
-                onClick={() => openUploadModal(true)}
-                className="px-3.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold flex items-center gap-1.5"
-              >
-                <Plus className="w-3.5 h-3.5" />
-                Upload Employee TDS Certificate
-              </button>
             )}
-          </div>
+          </MobileFilterBar>
 
           {tdsDocsList.length === 0 ? (
             <div className="bg-white rounded-2xl border border-slate-200 p-10 text-center space-y-2">
@@ -1170,15 +1238,15 @@ function DocumentsContent() {
                     </div>
                   </div>
 
-                  <div className="flex items-center justify-between gap-2 pt-3 border-t border-slate-100">
-                    <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-slate-100">
+                    <div className="flex flex-wrap items-center gap-2">
                       <button
                         type="button"
                         data-ro-keep="true"
                         onClick={() => handleViewDocument(doc.id)}
-                        className="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-semibold flex items-center gap-1.5"
+                        className="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
                       >
-                        <Eye className="w-3.5 h-3.5" />
+                        <Eye className="w-3.5 h-3.5 shrink-0" />
                         View
                       </button>
 
@@ -1188,14 +1256,14 @@ function DocumentsContent() {
                           data-ro-keep="true"
                           disabled={downloadingDocId === doc.id}
                           onClick={() => handleDownloadDocument(doc)}
-                          className="px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
+                          className="px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
                         >
-                          <Download className="w-3.5 h-3.5" />
+                          <Download className="w-3.5 h-3.5 shrink-0" />
                           {downloadingDocId === doc.id ? "PDF..." : "Download PDF"}
                         </button>
                       ) : (
-                        <span className="px-2.5 py-1.5 rounded-xl bg-slate-100 text-slate-400 text-[11px] font-semibold flex items-center gap-1">
-                          <Lock className="w-3 h-3" />
+                        <span className="px-2.5 py-1.5 rounded-xl bg-slate-100 text-slate-400 text-[11px] font-semibold flex items-center gap-1 whitespace-nowrap">
+                          <Lock className="w-3 h-3 shrink-0" />
                           Download Locked
                         </span>
                       )}
@@ -1217,62 +1285,76 @@ function DocumentsContent() {
             </div>
           )}
         </div>
-      ) : activeTab === "vault" && effectiveFull ? (
+      ) : activeTab === "vault" && canViewVaultTab ? (
         /* =====================================================================
            TAB 3: EMPLOYEE VAULT (ADMIN & MANAGER ALL-EMPLOYEE VIEW)
            ===================================================================== */
         <div className="space-y-4">
-          <div className="bg-white rounded-2xl border border-slate-200/80 p-4 flex flex-wrap items-center justify-between gap-3">
-            <div className="flex flex-wrap items-center gap-2">
-              <div className="relative">
+          <div className="rounded-2xl border border-indigo-100 bg-indigo-50/60 px-4 py-3">
+            <div className="text-sm font-bold text-indigo-900">Company Document Vault</div>
+            <p className="text-xs text-indigo-800/80">
+              Company-wide repository of every employee&apos;s documents. Filter by employee, category, or search. Your own documents and e-sign inbox are under My Documents &amp; NDA.
+            </p>
+          </div>
+          <MobileFilterBar
+            className="bg-white rounded-2xl border border-slate-200/80 p-4"
+            activeFilterCount={
+              (selectedEmpFilter !== "ALL" ? 1 : 0) +
+              (selectedCategory !== "ALL" ? 1 : 0)
+            }
+            searchSlot={
+              <div className="relative flex-1 min-w-0 sm:max-w-xs">
                 <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
                 <input
                   type="text"
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
                   placeholder="Search employee or document..."
-                  className="pl-8 pr-3 py-1.5 rounded-xl border border-slate-200 text-xs w-56"
+                  className="w-full pl-8 pr-3 py-1.5 rounded-xl border border-slate-200 text-xs"
                 />
               </div>
+            }
+            primaryActionSlot={
+              <div className="text-xs text-slate-500 font-medium whitespace-nowrap">
+                {vaultDocsList.length} doc{vaultDocsList.length === 1 ? "" : "s"}
+              </div>
+            }
+          >
+            <select
+              value={selectedEmpFilter}
+              onChange={(e) => setSelectedEmpFilter(e.target.value)}
+              className="min-w-0 max-w-full rounded-xl border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-700 bg-white"
+            >
+              <option value="ALL">All Employees</option>
+              {employees.map((emp) => (
+                <option key={emp.id} value={emp.id}>
+                  {emp.empCode} — {emp.name}
+                </option>
+              ))}
+            </select>
 
-              <select
-                value={selectedEmpFilter}
-                onChange={(e) => setSelectedEmpFilter(e.target.value)}
-                className="rounded-xl border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-700 bg-white"
-              >
-                <option value="ALL">All Employees</option>
-                {employees.map((emp) => (
-                  <option key={emp.id} value={emp.id}>
-                    {emp.empCode} — {emp.name}
-                  </option>
-                ))}
-              </select>
-
-              <select
-                value={selectedCategory}
-                onChange={(e) => setSelectedCategory(e.target.value)}
-                className="rounded-xl border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-700 bg-white"
-              >
-                <option value="ALL">All Categories</option>
-                {DOCUMENT_CATEGORIES.map((c) => (
-                  <option key={c.key} value={c.key}>
-                    {c.label}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div className="text-xs text-slate-500 font-medium">
-              Showing {vaultDocsList.length} document(s)
-            </div>
-          </div>
+            <select
+              value={selectedCategory}
+              onChange={(e) => setSelectedCategory(e.target.value)}
+              className="min-w-0 max-w-full rounded-xl border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-700 bg-white"
+            >
+              <option value="ALL">All Categories</option>
+              {DOCUMENT_CATEGORIES.map((c) => (
+                <option key={c.key} value={c.key}>
+                  {c.label}
+                </option>
+              ))}
+            </select>
+          </MobileFilterBar>
 
           <div className="bg-white rounded-2xl border border-slate-200/80 overflow-hidden shadow-2xs">
-            <div className="overflow-x-auto">
+            <ScrollableTableWrapper>
               <table className="w-full text-left border-collapse">
                 <thead>
                   <tr className="bg-slate-50 border-b border-slate-200 text-[11px] uppercase tracking-wider text-slate-500">
-                    <th className="py-3 px-4 font-semibold">Employee</th>
+                    <th className="py-3 px-4 font-semibold sticky left-0 z-20 bg-slate-50 border-r border-slate-200/60">
+                      Employee
+                    </th>
                     <th className="py-3 px-4 font-semibold">Document</th>
                     <th className="py-3 px-4 font-semibold">Category</th>
                     <th className="py-3 px-4 font-semibold">
@@ -1290,13 +1372,13 @@ function DocumentsContent() {
                         colSpan={5}
                         className="py-10 text-center text-slate-400"
                       >
-                        No documents match the selected filters.
+                        No company documents match the selected employee, category, or search filters.
                       </td>
                     </tr>
                   ) : (
                     vaultDocsList.map((doc) => (
                       <tr key={doc.id} className="hover:bg-slate-50/70">
-                        <td className="py-3 px-4">
+                        <td className="py-3 px-4 sticky left-0 z-10 bg-white border-r border-slate-100">
                           <div className="font-semibold text-slate-900">
                             {doc.employee?.name || "Employee"}
                           </div>
@@ -1309,14 +1391,14 @@ function DocumentsContent() {
                           <div className="font-semibold text-slate-900 flex flex-wrap items-center gap-1.5">
                             <span>{doc.title}</span>
                             {doc.eSignStatus === "SIGNED" ? (
-                              <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                              <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 whitespace-nowrap">
                                 ✓ E-Signed
                                 {doc.eSignedByName
                                   ? ` by ${doc.eSignedByName}`
                                   : ""}
                               </span>
                             ) : doc.requiresESign ? (
-                              <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-50 text-amber-800 border border-amber-200">
+                              <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-50 text-amber-800 border border-amber-200 whitespace-nowrap">
                                 Awaiting Recipient E-Sign
                               </span>
                             ) : null}
@@ -1363,7 +1445,7 @@ function DocumentsContent() {
                               type="button"
                               data-ro-keep="true"
                               onClick={() => handleViewDocument(doc.id)}
-                              className="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold"
+                              className="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold whitespace-nowrap cursor-pointer"
                             >
                               View
                             </button>
@@ -1372,7 +1454,7 @@ function DocumentsContent() {
                               data-ro-keep="true"
                               disabled={downloadingDocId === doc.id}
                               onClick={() => handleDownloadDocument(doc)}
-                              className="px-2.5 py-1 rounded-lg bg-indigo-50 hover:bg-indigo-100 disabled:opacity-50 text-indigo-700 font-semibold cursor-pointer"
+                              className="px-2.5 py-1 rounded-lg bg-indigo-50 hover:bg-indigo-100 disabled:opacity-50 text-indigo-700 font-semibold whitespace-nowrap cursor-pointer"
                             >
                               {downloadingDocId === doc.id ? "PDF..." : "Download PDF"}
                             </button>
@@ -1394,7 +1476,7 @@ function DocumentsContent() {
                   )}
                 </tbody>
               </table>
-            </div>
+            </ScrollableTableWrapper>
           </div>
         </div>
       ) : (
@@ -1402,7 +1484,128 @@ function DocumentsContent() {
            TAB 1 (DEFAULT): MY DOCUMENTS & NDA
            ===================================================================== */
         <div className="space-y-4">
-          <div className="bg-white rounded-2xl border border-slate-200/80 p-4 flex flex-wrap items-center justify-between gap-3">
+          {!effectiveFull && !noteDismissed && (
+            <div className="rounded-2xl border border-sky-200 bg-sky-50 px-4 py-2.5 flex items-start justify-between gap-3 text-xs text-sky-900">
+              <span>Your documents live here — the company-wide vault is for HR/Admin.</span>
+              <button
+                type="button"
+                data-ro-keep="true"
+                onClick={() => {
+                  setNoteDismissed(true);
+                  try {
+                    window.localStorage.setItem("samanvay_docs_myonly_note", "1");
+                  } catch {}
+                }}
+                className="font-semibold text-sky-700 hover:underline cursor-pointer"
+              >
+                Dismiss
+              </button>
+            </div>
+          )}
+          {effectiveFull && (
+            <p className="text-xs text-slate-500">
+              Your own documents and e-signature inbox. Company-wide records are in the Company Document Vault tab.
+            </p>
+          )}
+          {/* Onboarding & Offboarding Document Checklist Card */}
+          {(selfEmployeeId || !effectiveFull) && (
+            <div className="bg-white rounded-2xl border border-indigo-200/80 shadow-2xs overflow-hidden">
+              <div className="px-4 py-3 bg-indigo-50/50 border-b border-indigo-100 flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2 min-w-0">
+                  <ClipboardCheck className="w-4 h-4 text-indigo-600 shrink-0" />
+                  <span className="text-xs sm:text-sm font-bold text-slate-900">
+                    Onboarding &amp; Offboarding Document Checklist
+                  </span>
+                  {hasActiveOffboarding && (
+                    <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800 border border-amber-200 whitespace-nowrap">
+                      Offboarding Active
+                    </span>
+                  )}
+                </div>
+
+                <div className="flex items-center gap-2 shrink-0">
+                  {hasActiveOffboarding && checklistOpen && (
+                    <div className="inline-flex rounded-xl bg-white border border-slate-200 p-0.5">
+                      <button
+                        type="button"
+                        data-ro-keep="true"
+                        onClick={() => setChecklistPhase("ONBOARDING")}
+                        className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold whitespace-nowrap cursor-pointer transition ${
+                          checklistPhase === "ONBOARDING"
+                            ? "bg-indigo-600 text-white"
+                            : "text-slate-600 hover:text-slate-900"
+                        }`}
+                      >
+                        Onboarding Documents
+                      </button>
+                      <button
+                        type="button"
+                        data-ro-keep="true"
+                        onClick={() => setChecklistPhase("OFFBOARDING")}
+                        className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold whitespace-nowrap cursor-pointer transition ${
+                          checklistPhase === "OFFBOARDING"
+                            ? "bg-indigo-600 text-white"
+                            : "text-slate-600 hover:text-slate-900"
+                        }`}
+                      >
+                        Offboarding Clearance Documents
+                      </button>
+                    </div>
+                  )}
+
+                  <button
+                    type="button"
+                    data-ro-keep="true"
+                    onClick={() => setChecklistOpen((v) => !v)}
+                    className="h-7 px-2.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-[11px] font-semibold text-slate-700 inline-flex items-center gap-1 whitespace-nowrap cursor-pointer"
+                  >
+                    {checklistOpen ? (
+                      <>
+                        <ChevronUp className="w-3.5 h-3.5" />
+                        <span>Collapse</span>
+                      </>
+                    ) : (
+                      <>
+                        <ChevronDown className="w-3.5 h-3.5" />
+                        <span>Expand</span>
+                      </>
+                    )}
+                  </button>
+                </div>
+              </div>
+
+              {checklistOpen && (
+                <div className="p-4">
+                  <LifecycleDocumentsPanel
+                    phase={
+                      hasActiveOffboarding ? checklistPhase : "ONBOARDING"
+                    }
+                    fixedEmployeeId={selfEmployeeId}
+                    hideTemplateManager
+                    compact
+                    onHasActiveOffboarding={setHasActiveOffboarding}
+                  />
+                </div>
+              )}
+            </div>
+          )}
+
+          <MobileFilterBar
+            className="bg-white rounded-2xl border border-slate-200/80 p-4"
+            activeFilterCount={selectedCategory !== "ALL" ? 1 : 0}
+            searchSlot={
+              <div className="relative flex-1 min-w-0 sm:max-w-xs">
+                <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder="Search my documents..."
+                  className="w-full pl-8 pr-3 py-1.5 rounded-xl border border-slate-200 text-xs"
+                />
+              </div>
+            }
+          >
             <div className="flex flex-wrap items-center gap-1.5">
               <button
                 type="button"
@@ -1437,18 +1640,7 @@ function DocumentsContent() {
                 </button>
               ))}
             </div>
-
-            <div className="relative">
-              <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-              <input
-                type="text"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Search my documents..."
-                className="pl-8 pr-3 py-1.5 rounded-xl border border-slate-200 text-xs w-52"
-              />
-            </div>
-          </div>
+          </MobileFilterBar>
 
           {myDocsList.length === 0 ? (
             <div className="bg-white rounded-2xl border border-slate-200 p-10 text-center space-y-2">
@@ -1463,33 +1655,31 @@ function DocumentsContent() {
               </p>
             </div>
           ) : (
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-              {myDocsList.map((doc) => (
+            (() => {
+              const renderCard = (doc: DocumentRecord) => (
                 <div
                   key={doc.id}
                   className="bg-white rounded-2xl border border-slate-200/80 p-4 shadow-2xs flex flex-col justify-between gap-4"
                 >
                   <div className="space-y-2">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-indigo-50 text-indigo-700">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-indigo-50 text-indigo-700 whitespace-nowrap">
                         {getCategoryMeta(doc.category).label}
                       </span>
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        {doc.eSignStatus === "SIGNED" ? (
-                          <span className="text-[10px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-full">
-                            ✓ E-Signed
-                          </span>
-                        ) : doc.requiresESign ? (
-                          <span className="text-[10px] font-bold text-amber-800 bg-amber-50 border border-amber-200 px-2 py-0.5 rounded-full">
-                            Action Required: E-Sign
-                          </span>
-                        ) : null}
-                        {doc.financialYear && (
-                          <span className="text-[10px] font-semibold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-full">
-                            {doc.financialYear}
-                          </span>
-                        )}
-                      </div>
+                      {doc.eSignStatus === "SIGNED" ? (
+                        <span className="text-[10px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-full whitespace-nowrap">
+                          ✓ E-Signed
+                        </span>
+                      ) : doc.requiresESign ? (
+                        <span className="text-[10px] font-bold text-amber-800 bg-amber-50 border border-amber-200 px-2 py-0.5 rounded-full whitespace-nowrap">
+                          Action Required: E-Sign
+                        </span>
+                      ) : null}
+                      {doc.financialYear && (
+                        <span className="text-[10px] font-semibold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-full whitespace-nowrap">
+                          {doc.financialYear}
+                        </span>
+                      )}
                     </div>
 
                     <h3 className="text-sm font-bold text-slate-900">
@@ -1523,9 +1713,9 @@ function DocumentsContent() {
                         type="button"
                         data-ro-keep="true"
                         onClick={() => handleViewDocument(doc.id)}
-                        className="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
+                        className="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
                       >
-                        <Eye className="w-3.5 h-3.5" />
+                        <Eye className="w-3.5 h-3.5 shrink-0" />
                         View
                       </button>
 
@@ -1540,9 +1730,9 @@ function DocumentsContent() {
                               label: doc.eSignLabel,
                             })
                           }
-                          className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold flex items-center gap-1.5 shadow-2xs cursor-pointer"
+                          className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold flex items-center gap-1.5 shadow-2xs whitespace-nowrap cursor-pointer"
                         >
-                          <PenTool className="w-3.5 h-3.5" />
+                          <PenTool className="w-3.5 h-3.5 shrink-0" />
                           E-Sign Now
                         </button>
                       )}
@@ -1554,21 +1744,49 @@ function DocumentsContent() {
                         data-ro-keep="true"
                         disabled={downloadingDocId === doc.id}
                         onClick={() => handleDownloadDocument(doc)}
-                        className="px-3 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 disabled:opacity-50 text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
+                        className="px-3 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 disabled:opacity-50 text-white text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
                       >
-                        <Download className="w-3.5 h-3.5" />
+                        <Download className="w-3.5 h-3.5 shrink-0" />
                         {downloadingDocId === doc.id ? "PDF..." : "Download PDF"}
                       </button>
                     ) : (
-                      <span className="px-2.5 py-1.5 rounded-xl bg-amber-50 text-amber-700 text-[11px] font-semibold flex items-center gap-1">
-                        <Lock className="w-3 h-3" />
+                      <span className="px-2.5 py-1.5 rounded-xl bg-amber-50 text-amber-700 text-[11px] font-semibold flex items-center gap-1 whitespace-nowrap">
+                        <Lock className="w-3 h-3 shrink-0" />
                         Download Locked
                       </span>
                     )}
                   </div>
                 </div>
-              ))}
-            </div>
+              );
+              const pendingDocs = myDocsList.filter((d) => d.canESign);
+              const restDocs = myDocsList.filter((d) => !d.canESign);
+              const grouped = DOCUMENT_CATEGORIES.map((c) => ({ c, items: restDocs.filter((d) => d.category === c.key) })).filter((g) => g.items.length > 0);
+              const known = new Set(DOCUMENT_CATEGORIES.map((c) => c.key as string));
+              const orphan = restDocs.filter((d) => !known.has(d.category));
+              const gridCls = "grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4";
+              return (
+                <div className="space-y-5">
+                  {pendingDocs.length > 0 && (
+                    <section className="rounded-2xl border border-amber-200 bg-amber-50/60 p-4 space-y-3">
+                      <h2 className="text-sm font-bold text-amber-900 flex items-center gap-2"><PenTool className="w-4 h-4" /> Awaiting your e-signature ({pendingDocs.length})</h2>
+                      <div className={gridCls}>{pendingDocs.map(renderCard)}</div>
+                    </section>
+                  )}
+                  {grouped.map((g) => (
+                    <section key={g.c.key} className="space-y-2">
+                      <h2 className="text-xs font-bold uppercase tracking-wider text-slate-500">{g.c.label} ({g.items.length})</h2>
+                      <div className={gridCls}>{g.items.map(renderCard)}</div>
+                    </section>
+                  ))}
+                  {orphan.length > 0 && (
+                    <section className="space-y-2">
+                      <h2 className="text-xs font-bold uppercase tracking-wider text-slate-500">Other ({orphan.length})</h2>
+                      <div className={gridCls}>{orphan.map(renderCard)}</div>
+                    </section>
+                  )}
+                </div>
+              );
+            })()
           )}
         </div>
       )}
@@ -1576,188 +1794,176 @@ function DocumentsContent() {
       {/* =======================================================================
          UPLOAD DOCUMENT / NDA / TDS MODAL
          ======================================================================= */}
-      {uploadOpen && (
-        <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl border border-slate-200 max-w-lg w-full p-6 shadow-xl space-y-4">
-            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-              <div>
-                <h3 className="text-base font-bold text-slate-900">
-                  {uploadModeTds
-                    ? "Issue Employee TDS Certificate (Form 16 / 16A)"
-                    : "Upload Document / Signed NDA"}
-                </h3>
-                <p className="text-xs text-slate-500">
-                  {effectiveFull
-                    ? "Publishes immediately to the selected employee's vault."
-                    : "Submits an approval request — visible once approved by Admin or Manager."}
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setUploadOpen(false)}
-                className="p-1 rounded-lg text-slate-400 hover:text-slate-700"
+      <ResponsiveModal
+        open={uploadOpen}
+        onClose={() => setUploadOpen(false)}
+        title={
+          uploadModeTds
+            ? "Issue Employee TDS Certificate (Form 16 / 16A)"
+            : "Upload Document / Signed NDA"
+        }
+        subtitle={
+          effectiveFull
+            ? "Publishes immediately to the selected employee's vault."
+            : "Submits an approval request — visible once approved by Admin or Manager."
+        }
+        size="lg"
+      >
+        <form onSubmit={handleUploadSubmit} className="space-y-3.5">
+          {effectiveFull && (
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">
+                Target Employee
+              </label>
+              <select
+                required
+                value={upEmployeeId}
+                onChange={(e) => setUpEmployeeId(e.target.value)}
+                className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs"
               >
-                <X className="w-4 h-4" />
-              </button>
+                <option value="">Select Employee...</option>
+                {employees.map((emp) => (
+                  <option key={emp.id} value={emp.id}>
+                    {emp.empCode} — {emp.name} ({emp.department})
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">
+                Document Category
+              </label>
+              <select
+                value={upCategory}
+                disabled={uploadModeTds}
+                onChange={(e) =>
+                  setUpCategory(e.target.value as DocumentCategoryKey)
+                }
+                className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs bg-white disabled:bg-slate-100"
+              >
+                {allowedUploadCategories.map((cat) => (
+                  <option key={cat.key} value={cat.key}>
+                    {cat.label}
+                  </option>
+                ))}
+              </select>
             </div>
 
-            <form onSubmit={handleUploadSubmit} className="space-y-3.5">
-              {effectiveFull && (
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    Target Employee
-                  </label>
-                  <select
-                    required
-                    value={upEmployeeId}
-                    onChange={(e) => setUpEmployeeId(e.target.value)}
-                    className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs"
-                  >
-                    <option value="">Select Employee...</option>
-                    {employees.map((emp) => (
-                      <option key={emp.id} value={emp.id}>
-                        {emp.empCode} — {emp.name} ({emp.department})
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              )}
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    Document Category
-                  </label>
-                  <select
-                    value={upCategory}
-                    disabled={uploadModeTds}
-                    onChange={(e) =>
-                      setUpCategory(e.target.value as DocumentCategoryKey)
-                    }
-                    className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs bg-white disabled:bg-slate-100"
-                  >
-                    {allowedUploadCategories.map((cat) => (
-                      <option key={cat.key} value={cat.key}>
-                        {cat.label}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                {(upCategory === "TDS_CERTIFICATE" ||
-                  upCategory === "TAX_DECLARATION") && (
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-700 mb-1">
-                      Financial Year
-                    </label>
-                    <select
-                      value={upFy}
-                      onChange={(e) => setUpFy(e.target.value)}
-                      className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs bg-white"
-                    >
-                      {FINANCIAL_YEARS.map((fy) => (
-                        <option key={fy} value={fy}>
-                          {fy}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                )}
-              </div>
-
+            {(upCategory === "TDS_CERTIFICATE" ||
+              upCategory === "TAX_DECLARATION") && (
               <div>
                 <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  Document Title
+                  Financial Year
                 </label>
-                <input
-                  type="text"
-                  required
-                  value={upTitle}
-                  onChange={(e) => setUpTitle(e.target.value)}
-                  placeholder="e.g., Signed Employee NDA Agreement / Form 16 Part A & B"
-                  className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  Notes / Description (Optional)
-                </label>
-                <textarea
-                  rows={2}
-                  value={upDescription}
-                  onChange={(e) => setUpDescription(e.target.value)}
-                  placeholder="Optional reference details..."
-                  className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs"
-                />
-              </div>
-
-              {effectiveFull && (
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    Download Permission Override
-                  </label>
-                  <select
-                    value={upAllowDownload}
-                    onChange={(e) =>
-                      setUpAllowDownload(
-                        e.target.value as "DEFAULT" | "ALLOW" | "LOCK"
-                      )
-                    }
-                    className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs bg-white"
-                  >
-                    <option value="DEFAULT">
-                      Follow Role Category Access Policy (Recommended)
-                    </option>
-                    <option value="LOCK">
-                      View-Only Lock (Disable Download for Non-Admin/Manager)
-                    </option>
-                  </select>
-                </div>
-              )}
-
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  Select PDF or Image File (Max 8 MB)
-                </label>
-                <input
-                  type="file"
-                  accept=".pdf,image/*"
-                  onChange={handleFilePick}
-                  className="w-full text-xs text-slate-600 file:mr-3 file:py-1.5 file:px-3 file:rounded-xl file:border-0 file:bg-indigo-50 file:text-indigo-700 file:font-semibold"
-                />
-                {upFile && (
-                  <div className="mt-1.5 text-[11px] text-emerald-700 font-medium flex items-center gap-1.5">
-                    <FileText className="w-3.5 h-3.5" />
-                    Attached: {upFile.name} ({formatBytes(upFile.size)})
-                  </div>
-                )}
-              </div>
-
-              <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
-                <button
-                  type="button"
-                  onClick={() => setUploadOpen(false)}
-                  className="px-4 py-2 rounded-xl border border-slate-200 text-xs font-semibold text-slate-600"
+                <select
+                  value={upFy}
+                  onChange={(e) => setUpFy(e.target.value)}
+                  className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs bg-white"
                 >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={submittingUpload}
-                  className="px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 disabled:opacity-50 text-white text-xs font-semibold"
-                >
-                  {submittingUpload
-                    ? "Uploading..."
-                    : effectiveFull
-                    ? "Upload & Publish"
-                    : "Submit for Approval"}
-                </button>
+                  {FINANCIAL_YEARS.map((fy) => (
+                    <option key={fy} value={fy}>
+                      {fy}
+                    </option>
+                  ))}
+                </select>
               </div>
-            </form>
+            )}
           </div>
-        </div>
-      )}
+
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 mb-1">
+              Document Title
+            </label>
+            <input
+              type="text"
+              required
+              value={upTitle}
+              onChange={(e) => setUpTitle(e.target.value)}
+              placeholder="e.g., Signed Employee NDA Agreement / Form 16 Part A & B"
+              className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs"
+            />
+          </div>
+
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 mb-1">
+              Notes / Description (Optional)
+            </label>
+            <textarea
+              rows={2}
+              value={upDescription}
+              onChange={(e) => setUpDescription(e.target.value)}
+              placeholder="Optional reference details..."
+              className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs"
+            />
+          </div>
+
+          {effectiveFull && (
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">
+                Download Permission Override
+              </label>
+              <select
+                value={upAllowDownload}
+                onChange={(e) =>
+                  setUpAllowDownload(
+                    e.target.value as "DEFAULT" | "ALLOW" | "LOCK"
+                  )
+                }
+                className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs bg-white"
+              >
+                <option value="DEFAULT">
+                  Follow Role Category Access Policy (Recommended)
+                </option>
+                <option value="LOCK">
+                  View-Only Lock (Disable Download for Non-Admin/Manager)
+                </option>
+              </select>
+            </div>
+          )}
+
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 mb-1">
+              Select PDF or Image File (Max 8 MB)
+            </label>
+            <input
+              type="file"
+              accept=".pdf,image/*"
+              onChange={handleFilePick}
+              className="w-full text-xs text-slate-600 file:mr-3 file:py-1.5 file:px-3 file:rounded-xl file:border-0 file:bg-indigo-50 file:text-indigo-700 file:font-semibold"
+            />
+            {upFile && (
+              <div className="mt-1.5 text-[11px] text-emerald-700 font-medium flex items-center gap-1.5">
+                <FileText className="w-3.5 h-3.5" />
+                Attached: {upFile.name} ({formatBytes(upFile.size)})
+              </div>
+            )}
+          </div>
+
+          <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
+            <button
+              type="button"
+              onClick={() => setUploadOpen(false)}
+              className="px-4 py-2 rounded-xl border border-slate-200 text-xs font-semibold text-slate-600"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={submittingUpload}
+              className="px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 disabled:opacity-50 text-white text-xs font-semibold"
+            >
+              {submittingUpload
+                ? "Uploading..."
+                : effectiveFull
+                ? "Upload & Publish"
+                : "Submit for Approval"}
+            </button>
+          </div>
+        </form>
+      </ResponsiveModal>
 
       {/* =======================================================================
          INLINE DOCUMENT VIEWER MODAL (RESPECTS DOWNLOAD LOCK)
@@ -1884,6 +2090,72 @@ function DocumentsContent() {
                   className="w-full h-full rounded-lg bg-white border border-slate-200"
                 />
               ) : null}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* =======================================================================
+         LETTERHEAD & DOCUMENT TEMPLATES CONFIG POPUP MODAL
+         ======================================================================= */}
+      {configModalOpen && (
+        <div
+          data-studio-config-modal="true"
+          className="no-print fixed inset-0 z-[60] bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-2 sm:p-4"
+        >
+          <div className="w-full max-w-[1440px] h-[94vh] rounded-2xl bg-white shadow-2xl border border-slate-200 flex flex-col overflow-hidden">
+            <div className="shrink-0 px-5 py-3.5 border-b border-slate-200 bg-white flex items-center justify-between gap-3">
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="w-9 h-9 rounded-xl bg-indigo-50 text-indigo-600 border border-indigo-100 flex items-center justify-center shrink-0">
+                  <Settings2 className="w-4 h-4" />
+                </div>
+                <div className="min-w-0">
+                  <h3 className="text-sm sm:text-base font-bold text-slate-900 truncate">
+                    Letterhead &amp; Document Templates Config
+                  </h3>
+                  <p className="text-xs text-slate-500 truncate">
+                    Changes sync live with Document Studio behind this window
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  data-ro-keep="true"
+                  onClick={() => setConfigModalOpen(false)}
+                  className="h-9 px-3.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap transition cursor-pointer shadow-2xs"
+                >
+                  <span>Done / Close</span>
+                </button>
+                <button
+                  type="button"
+                  data-ro-keep="true"
+                  aria-label="Close configuration modal"
+                  onClick={() => setConfigModalOpen(false)}
+                  className="h-9 w-9 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-600 hover:text-slate-900 inline-flex items-center justify-center transition cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+
+            <div className="flex-1 min-h-0 overflow-y-auto p-4 sm:p-6 bg-slate-50/40">
+              <DocumentStudioConfigPanel
+                isReadOnly={isReadOnly}
+                organization={studioOrg}
+                initialLetterhead={letterheadConfig}
+                letterheadTemplates={letterheadTemplates}
+                defaultLetterheadId={defaultLetterheadId}
+                templates={studioTemplates}
+                hasDeletedBuiltIns={hasDeletedBuiltIns}
+                roles={studioRoles}
+                onUseInStudio={(lhId) => {
+                  setStudioOneTimeLhId(lhId);
+                  setConfigModalOpen(false);
+                }}
+                onUpdated={handleStudioConfigUpdated}
+              />
             </div>
           </div>
         </div>

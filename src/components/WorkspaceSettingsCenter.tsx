@@ -32,14 +32,20 @@ import {
   useWorkspaceSession,
   type OrganizationInfo,
 } from "@/components/AppShell";
+import { orgShortLabel, orgFullLabel } from "@/lib/org-label";
+import type { OrganizationContact } from "@/lib/organization-store";
 import InfoTooltip from "@/components/InfoTooltip";
 import BrandTextColorEditor, {
   StyledBrandText,
 } from "@/components/BrandTextColorEditor";
 import DateTimeFormatSettingsCard from "@/components/DateTimeFormatSettingsCard";
+import DownloadAppsPanel from "@/components/DownloadAppsPanel";
+import ResponsiveModal from "@/components/ResponsiveModal";
 import {
   DEFAULT_DATE_FORMAT,
   DEFAULT_TIME_FORMAT,
+  formatDateWithPattern,
+  formatTimeWithPattern,
 } from "@/lib/datetime-format";
 import {
   DEFAULT_BRAND_NAME_COLOR,
@@ -62,6 +68,8 @@ import {
   type SidebarThemeStyle,
 } from "@/lib/portal-theme";
 import {
+  AlertTriangle,
+  ArrowRight,
   BookOpenCheck,
   Building2,
   Check,
@@ -81,10 +89,12 @@ import {
   Lock,
   Mail,
   Palette,
+  Phone,
   Plus,
   RefreshCw,
   RotateCcw,
   Save,
+  Search,
   Send,
   Shield,
   Square,
@@ -93,6 +103,7 @@ import {
   UserCheck,
   UserPlus,
   Users,
+  X,
 } from "lucide-react";
 
 export type SettingsTabId =
@@ -101,7 +112,8 @@ export type SettingsTabId =
   | "users"
   | "module-access"
   | "profile-access"
-  | "documents-policies";
+  | "documents-policies"
+  | "apps";
 
 interface UserAccountRow {
   id: string;
@@ -160,6 +172,106 @@ interface RoleItem {
   profileAccess: ProfileAccessMap;
   documentAccess?: DocumentAccessConfig;
   policyAccess?: PolicyAccessLevel;
+}
+
+interface OrgDraftSnapshot {
+  selectedOrgId: string;
+  brandName: string;
+  companyName: string;
+  companyTagline: string;
+  companyAddress: string;
+  companyLogo: string | null;
+  companyEmail: string;
+  companyPhone: string;
+  companyWebsite: string;
+  companyTaxId: string;
+  companyGstin: string;
+  companyTan: string;
+  companyCin: string;
+  companyContacts: OrganizationContact[];
+  orgPayslipConfig: PayslipConfig;
+  orgPortalTheme: PortalThemeConfig;
+}
+
+interface RoleDraftSnapshot {
+  roleCode: string;
+  moduleAccess: ModuleAccessMap;
+  profileAccess: ProfileAccessMap;
+  documentAccess: DocumentAccessConfig;
+  policyAccess: PolicyAccessLevel;
+  isContractBased: boolean;
+  dataScope: RoleDataScope;
+}
+
+type ConfirmDialogState =
+  | { kind: "delete-org"; org: OrganizationInfo }
+  | { kind: "delete-user"; userRow: UserAccountRow }
+  | { kind: "delete-role"; roleName: string }
+  | null;
+
+type PendingGuardAction =
+  | { kind: "tab"; tab: SettingsTabId }
+  | { kind: "role"; roleCode: string }
+  | { kind: "org"; org: OrganizationInfo }
+  | { kind: "new-org" }
+  | null;
+
+const CONTACT_ROLE_PRESETS = [
+  "CEO",
+  "Founder",
+  "Director",
+  "HR",
+  "Accounts",
+  "Finance",
+  "Admin",
+  "Support",
+  "Sales",
+  "Reception",
+] as const;
+
+function parseLegacyTaxIdsClient(companyTaxId?: string | null): {
+  gstin: string;
+  tan: string;
+  cin: string;
+} {
+  const raw = String(companyTaxId || "").trim();
+  if (!raw) return { gstin: "", tan: "", cin: "" };
+
+  const extract = (label: string) => {
+    const regex = new RegExp(
+      `(?:^|[•|,;/\\s])${label}\\s*[:\\-]?\\s*([A-Za-z0-9-]+)(?=\\s*(?:[•|,;/]|\\b(?:GSTIN|TAN|CIN)\\b|$))`,
+      "i"
+    );
+    const match = raw.match(regex);
+    return match?.[1] ? match[1].trim().toUpperCase() : "";
+  };
+
+  return {
+    gstin: extract("GSTIN"),
+    tan: extract("TAN"),
+    cin: extract("CIN"),
+  };
+}
+
+function composeCompanyTaxIdClient(
+  gstin?: string | null,
+  tan?: string | null,
+  cin?: string | null
+): string {
+  const g = String(gstin || "").trim().toUpperCase();
+  const t = String(tan || "").trim().toUpperCase();
+  const c = String(cin || "").trim().toUpperCase();
+  const parts: string[] = [];
+  if (g) parts.push(`GSTIN: ${g}`);
+  if (t) parts.push(`TAN: ${t}`);
+  if (c) parts.push(`CIN: ${c}`);
+  return parts.join(" • ");
+}
+
+function createOrgContactId(): string {
+  return `contact_${Date.now().toString(36)}_${Math.random()
+    .toString(36)
+    .slice(2, 7)}`;
 }
 
 async function fileToDataUrl(file: File): Promise<string> {
@@ -251,15 +363,64 @@ export default function WorkspaceSettingsCenter({
   const [companyPhone, setCompanyPhone] = useState("");
   const [companyWebsite, setCompanyWebsite] = useState("");
   const [companyTaxId, setCompanyTaxId] = useState("");
+  const [companyGstin, setCompanyGstin] = useState("");
+  const [companyTan, setCompanyTan] = useState("");
+  const [companyCin, setCompanyCin] = useState("");
+  const [taxIdsEdited, setTaxIdsEdited] = useState(false);
+  const [companyContacts, setCompanyContacts] = useState<OrganizationContact[]>(
+    []
+  );
   const [orgPayslipConfig, setOrgPayslipConfig] = useState<PayslipConfig>(
     DEFAULT_PAYSLIP_CONFIG
   );
   const [orgPortalTheme, setOrgPortalTheme] = useState<PortalThemeConfig>(
     DEFAULT_PORTAL_THEME
   );
+  const [hexDrafts, setHexDrafts] = useState<
+    Partial<Record<"primaryColor" | "sidebarBg" | "topbarBg" | "canvasBg", string>>
+  >({});
   const [savingOrg, setSavingOrg] = useState(false);
   const [orgSavedMsg, setOrgSavedMsg] = useState("");
   const [orgErrorMsg, setOrgErrorMsg] = useState("");
+  const [orgBaseline, setOrgBaseline] = useState<OrgDraftSnapshot | null>(null);
+
+  // Toast & Confirmation / Unsaved-Changes Guard Modals
+  const [toast, setToast] = useState<{
+    type: "success" | "error";
+    message: string;
+  } | null>(null);
+  const toastTimerRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
+  const showToast = useCallback(
+    (type: "success" | "error", message: string) => {
+      setToast({ type, message });
+      if (toastTimerRef.current) {
+        clearTimeout(toastTimerRef.current);
+      }
+      toastTimerRef.current = setTimeout(() => {
+        setToast(null);
+        toastTimerRef.current = null;
+      }, 4200);
+    },
+    []
+  );
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current) {
+        clearTimeout(toastTimerRef.current);
+      }
+    };
+  }, []);
+
+  const [confirmDialog, setConfirmDialog] = useState<ConfirmDialogState>(null);
+  const [confirmBusy, setConfirmBusy] = useState(false);
+  const [pendingGuardAction, setPendingGuardAction] =
+    useState<PendingGuardAction>(null);
+
+  // Users Tab Filter State
+  const [userSearch, setUserSearch] = useState("");
+  const [userRoleFilter, setUserRoleFilter] = useState("ALL");
+  const [userStatusFilter, setUserStatusFilter] = useState("ALL");
+  const [userOrgFilter, setUserOrgFilter] = useState("ALL");
 
   // 2. Users & Email Invites State
   const [users, setUsers] = useState<UserAccountRow[]>([]);
@@ -279,6 +440,7 @@ export default function WorkspaceSettingsCenter({
   const [directPassword, setDirectPassword] = useState("");
   const [savingUser, setSavingUser] = useState(false);
   const [userFormError, setUserFormError] = useState("");
+  const [userActionError, setUserActionError] = useState("");
   const [latestInviteResult, setLatestInviteResult] = useState<{
     email: string;
     name: string;
@@ -322,21 +484,81 @@ export default function WorkspaceSettingsCenter({
   >({});
   const [savingRole, setSavingRole] = useState(false);
   const [roleSavedMsg, setRoleSavedMsg] = useState("");
+  const [roleErrorMsg, setRoleErrorMsg] = useState("");
   const [newRoleLabel, setNewRoleLabel] = useState("");
   const [creatingRole, setCreatingRole] = useState(false);
+  const [roleBaseline, setRoleBaseline] = useState<RoleDraftSnapshot | null>(
+    null
+  );
 
   const populateOrgForm = useCallback((org: OrganizationInfo) => {
-    setBrandName(org.brandName || "Samanvay");
-    setCompanyName(org.companyName || "");
-    setCompanyTagline(org.companyTagline || "");
-    setCompanyAddress(org.companyAddress || "");
-    setCompanyLogo(org.companyLogo || null);
-    setCompanyEmail(org.companyEmail || "");
-    setCompanyPhone(org.companyPhone || "");
-    setCompanyWebsite(org.companyWebsite || "");
-    setCompanyTaxId(org.companyTaxId || "");
-    setOrgPayslipConfig(org.payslipConfig || DEFAULT_PAYSLIP_CONFIG);
-    setOrgPortalTheme(parsePortalThemeConfig(org.portalTheme));
+    const nextBrandName = org.brandName || "Samanvay";
+    const nextCompanyName = org.companyName || "";
+    const nextCompanyTagline = org.companyTagline || "";
+    const nextCompanyAddress = org.companyAddress || "";
+    const nextCompanyLogo = org.companyLogo || null;
+    const nextCompanyEmail = org.companyEmail || "";
+    const nextCompanyPhone = org.companyPhone || "";
+    const nextCompanyWebsite = org.companyWebsite || "";
+    const legacyTax = parseLegacyTaxIdsClient(org.companyTaxId);
+    const nextGstin =
+      (org.companyGstin || "").trim().toUpperCase() || legacyTax.gstin;
+    const nextTan =
+      (org.companyTan || "").trim().toUpperCase() || legacyTax.tan;
+    const nextCin =
+      (org.companyCin || "").trim().toUpperCase() || legacyTax.cin;
+    const nextTaxId =
+      org.companyTaxId || composeCompanyTaxIdClient(nextGstin, nextTan, nextCin);
+    const nextContacts: OrganizationContact[] = Array.isArray(
+      org.companyContacts
+    )
+      ? org.companyContacts.map((c, idx) => ({
+          id: c.id || `contact_${idx + 1}`,
+          label: c.label || "",
+          name: c.name || "",
+          phone: c.phone || "",
+          email: c.email || "",
+          isPrimary: Boolean(c.isPrimary),
+        }))
+      : [];
+    const nextPayslip = org.payslipConfig || DEFAULT_PAYSLIP_CONFIG;
+    const nextPortalTheme = parsePortalThemeConfig(org.portalTheme);
+
+    setBrandName(nextBrandName);
+    setCompanyName(nextCompanyName);
+    setCompanyTagline(nextCompanyTagline);
+    setCompanyAddress(nextCompanyAddress);
+    setCompanyLogo(nextCompanyLogo);
+    setCompanyEmail(nextCompanyEmail);
+    setCompanyPhone(nextCompanyPhone);
+    setCompanyWebsite(nextCompanyWebsite);
+    setCompanyGstin(nextGstin);
+    setCompanyTan(nextTan);
+    setCompanyCin(nextCin);
+    setCompanyTaxId(nextTaxId);
+    setTaxIdsEdited(false);
+    setCompanyContacts(nextContacts);
+    setOrgPayslipConfig(nextPayslip);
+    setOrgPortalTheme(nextPortalTheme);
+    setHexDrafts({});
+    setOrgBaseline({
+      selectedOrgId: org.id || "default",
+      brandName: nextBrandName,
+      companyName: nextCompanyName,
+      companyTagline: nextCompanyTagline,
+      companyAddress: nextCompanyAddress,
+      companyLogo: nextCompanyLogo,
+      companyEmail: nextCompanyEmail,
+      companyPhone: nextCompanyPhone,
+      companyWebsite: nextCompanyWebsite,
+      companyTaxId: nextTaxId,
+      companyGstin: nextGstin,
+      companyTan: nextTan,
+      companyCin: nextCin,
+      companyContacts: nextContacts,
+      orgPayslipConfig: nextPayslip,
+      orgPortalTheme: nextPortalTheme,
+    });
   }, []);
 
   const loadAll = useCallback(
@@ -441,30 +663,52 @@ export default function WorkspaceSettingsCenter({
   useEffect(() => {
     const found = roles.find((r) => r.roleName === selectedRoleCode);
     if (found) {
+      const nextDoc =
+        found.documentAccess || getDefaultDocumentAccess(selectedRoleCode);
+      const nextPolicy: PolicyAccessLevel =
+        found.policyAccess ||
+        (isFullAccessRole(selectedRoleCode) ? "WRITE" : "READ");
+      const nextContract = Boolean(found.isContractBased);
+      const nextScope: RoleDataScope =
+        found.dataScope ||
+        (hasAnyAllDataAccess(found.moduleAccess, selectedRoleCode)
+          ? "ALL"
+          : "OWN");
       setDraftModuleAccess(found.moduleAccess);
       setDraftProfileAccess(found.profileAccess);
-      setDraftDocumentAccess(
-        found.documentAccess || getDefaultDocumentAccess(selectedRoleCode)
-      );
-      setDraftPolicyAccess(
-        found.policyAccess ||
-          (isFullAccessRole(selectedRoleCode) ? "WRITE" : "READ")
-      );
-      setDraftIsContractBased(Boolean(found.isContractBased));
-      setDraftDataScope(
-        found.dataScope ||
-          (hasAnyAllDataAccess(found.moduleAccess, selectedRoleCode)
-            ? "ALL"
-            : "OWN")
-      );
+      setDraftDocumentAccess(nextDoc);
+      setDraftPolicyAccess(nextPolicy);
+      setDraftIsContractBased(nextContract);
+      setDraftDataScope(nextScope);
+      setRoleBaseline({
+        roleCode: selectedRoleCode,
+        moduleAccess: found.moduleAccess,
+        profileAccess: found.profileAccess,
+        documentAccess: nextDoc,
+        policyAccess: nextPolicy,
+        isContractBased: nextContract,
+        dataScope: nextScope,
+      });
     } else {
       const def = getDefaultRolePermissions(selectedRoleCode);
+      const nextScope: RoleDataScope = isFullAccessRole(selectedRoleCode)
+        ? "ALL"
+        : "OWN";
       setDraftModuleAccess(def.moduleAccess);
       setDraftProfileAccess(def.profileAccess);
       setDraftDocumentAccess(def.documentAccess);
       setDraftPolicyAccess(def.policyAccess);
       setDraftIsContractBased(false);
-      setDraftDataScope(isFullAccessRole(selectedRoleCode) ? "ALL" : "OWN");
+      setDraftDataScope(nextScope);
+      setRoleBaseline({
+        roleCode: selectedRoleCode,
+        moduleAccess: def.moduleAccess,
+        profileAccess: def.profileAccess,
+        documentAccess: def.documentAccess,
+        policyAccess: def.policyAccess,
+        isContractBased: false,
+        dataScope: nextScope,
+      });
     }
   }, [selectedRoleCode, roles]);
 
@@ -499,20 +743,243 @@ export default function WorkspaceSettingsCenter({
     [roles, selectedRoleCode]
   );
 
+  // Dirty-state tracking for Tab 1 (organization) and Tabs 4–6 (roles)
+  const currentOrgSnapshot = useMemo<OrgDraftSnapshot>(
+    () => ({
+      selectedOrgId,
+      brandName,
+      companyName,
+      companyTagline,
+      companyAddress,
+      companyLogo,
+      companyEmail,
+      companyPhone,
+      companyWebsite,
+      companyTaxId,
+      companyGstin,
+      companyTan,
+      companyCin,
+      companyContacts,
+      orgPayslipConfig,
+      orgPortalTheme,
+    }),
+    [
+      selectedOrgId,
+      brandName,
+      companyName,
+      companyTagline,
+      companyAddress,
+      companyLogo,
+      companyEmail,
+      companyPhone,
+      companyWebsite,
+      companyTaxId,
+      companyGstin,
+      companyTan,
+      companyCin,
+      companyContacts,
+      orgPayslipConfig,
+      orgPortalTheme,
+    ]
+  );
+
+  const isOrgDirty = useMemo(() => {
+    if (!orgBaseline || orgBaseline.selectedOrgId !== selectedOrgId) return false;
+    return JSON.stringify(currentOrgSnapshot) !== JSON.stringify(orgBaseline);
+  }, [currentOrgSnapshot, orgBaseline, selectedOrgId]);
+
+  const currentRoleSnapshot = useMemo<RoleDraftSnapshot>(
+    () => ({
+      roleCode: selectedRoleCode,
+      moduleAccess: draftModuleAccess,
+      profileAccess: draftProfileAccess,
+      documentAccess: draftDocumentAccess,
+      policyAccess: draftPolicyAccess,
+      isContractBased: draftIsContractBased,
+      dataScope: draftDataScope,
+    }),
+    [
+      selectedRoleCode,
+      draftModuleAccess,
+      draftProfileAccess,
+      draftDocumentAccess,
+      draftPolicyAccess,
+      draftIsContractBased,
+      draftDataScope,
+    ]
+  );
+
+  const isCurrentRoleTabLocked =
+    activeTab === "profile-access"
+      ? selectedRoleCode === "ADMIN"
+      : isFullAccessRole(selectedRoleCode);
+
+  const isRoleDirty = useMemo(() => {
+    if (isCurrentRoleTabLocked) return false;
+    if (!roleBaseline || roleBaseline.roleCode !== selectedRoleCode) return false;
+    return JSON.stringify(currentRoleSnapshot) !== JSON.stringify(roleBaseline);
+  }, [currentRoleSnapshot, roleBaseline, selectedRoleCode, isCurrentRoleTabLocked]);
+
+  const isRoleTab =
+    activeTab === "module-access" ||
+    activeTab === "profile-access" ||
+    activeTab === "documents-policies";
+
+  const handleDiscardOrgChanges = useCallback(() => {
+    if (!orgBaseline) return;
+    setSelectedOrgId(orgBaseline.selectedOrgId);
+    setBrandName(orgBaseline.brandName);
+    setCompanyName(orgBaseline.companyName);
+    setCompanyTagline(orgBaseline.companyTagline);
+    setCompanyAddress(orgBaseline.companyAddress);
+    setCompanyLogo(orgBaseline.companyLogo);
+    setCompanyEmail(orgBaseline.companyEmail);
+    setCompanyPhone(orgBaseline.companyPhone);
+    setCompanyWebsite(orgBaseline.companyWebsite);
+    setCompanyTaxId(orgBaseline.companyTaxId);
+    setCompanyGstin(orgBaseline.companyGstin);
+    setCompanyTan(orgBaseline.companyTan);
+    setCompanyCin(orgBaseline.companyCin);
+    setTaxIdsEdited(false);
+    setCompanyContacts(orgBaseline.companyContacts);
+    setOrgPayslipConfig(orgBaseline.orgPayslipConfig);
+    setOrgPortalTheme(orgBaseline.orgPortalTheme);
+    setHexDrafts({});
+    setOrgErrorMsg("");
+  }, [orgBaseline]);
+
+  const handleDiscardRoleChanges = useCallback(() => {
+    if (!roleBaseline) return;
+    setDraftModuleAccess(roleBaseline.moduleAccess);
+    setDraftProfileAccess(roleBaseline.profileAccess);
+    setDraftDocumentAccess(roleBaseline.documentAccess);
+    setDraftPolicyAccess(roleBaseline.policyAccess);
+    setDraftIsContractBased(roleBaseline.isContractBased);
+    setDraftDataScope(roleBaseline.dataScope);
+    setRoleErrorMsg("");
+  }, [roleBaseline]);
+
+  const applyTabSwitch = useCallback((nextTab: SettingsTabId) => {
+    setActiveTab(nextTab);
+    if (
+      typeof window !== "undefined" &&
+      window.location.pathname === "/settings"
+    ) {
+      const params = new URLSearchParams(window.location.search);
+      params.set("tab", nextTab);
+      window.history.replaceState(
+        null,
+        "",
+        `/settings?${params.toString()}`
+      );
+    }
+  }, []);
+
+  const handleTabSwitch = useCallback(
+    (nextTab: SettingsTabId) => {
+      if (nextTab === activeTab) return;
+      if (
+        (activeTab === "organization" && isOrgDirty) ||
+        (isRoleTab && isRoleDirty)
+      ) {
+        setPendingGuardAction({ kind: "tab", tab: nextTab });
+        return;
+      }
+      applyTabSwitch(nextTab);
+    },
+    [activeTab, isOrgDirty, isRoleTab, isRoleDirty, applyTabSwitch]
+  );
+
+  const handleSelectRole = useCallback(
+    (nextRoleCode: string) => {
+      if (nextRoleCode === selectedRoleCode) return;
+      if (isRoleDirty) {
+        setPendingGuardAction({ kind: "role", roleCode: nextRoleCode });
+        return;
+      }
+      setSelectedRoleCode(nextRoleCode);
+    },
+    [selectedRoleCode, isRoleDirty]
+  );
+
+  // Users Tab Filter Memoizations
+  const availableUserFilterRoles = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const r of roles) {
+      map.set(r.roleName, r.label || r.roleName);
+    }
+    for (const u of users) {
+      if (u.role && !map.has(u.role)) {
+        map.set(u.role, u.role);
+      }
+    }
+    return Array.from(map.entries()).map(([roleName, label]) => ({
+      roleName,
+      label,
+    }));
+  }, [roles, users]);
+
+  const filteredUsers = useMemo(() => {
+    const q = userSearch.trim().toLowerCase();
+    return users.filter((u) => {
+      if (q) {
+        const hay = `${u.name} ${u.email} ${u.employee?.empCode || ""} ${
+          u.employee?.department || ""
+        }`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      if (userRoleFilter !== "ALL" && u.role !== userRoleFilter) {
+        return false;
+      }
+      if (userStatusFilter !== "ALL") {
+        if (userStatusFilter === "INVITED") {
+          if (u.status !== "INVITED" && u.status !== "PENDING_VERIFICATION") {
+            return false;
+          }
+        } else if (u.status !== userStatusFilter) {
+          return false;
+        }
+      }
+      if (userOrgFilter !== "ALL") {
+        const matchesPrimary =
+          (u.organizationId || "") === userOrgFilter ||
+          (u.employee?.organizationId || "") === userOrgFilter;
+        const matchesAllowed =
+          Array.isArray(u.allowedOrgIds) &&
+          u.allowedOrgIds.includes(userOrgFilter);
+        if (!matchesPrimary && !matchesAllowed) return false;
+      }
+      return true;
+    });
+  }, [users, userSearch, userRoleFilter, userStatusFilter, userOrgFilter]);
+
+  const hasActiveUserFilters = Boolean(
+    userSearch.trim() ||
+      userRoleFilter !== "ALL" ||
+      userStatusFilter !== "ALL" ||
+      userOrgFilter !== "ALL"
+  );
+
   async function handleLogoUpload(e: React.ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0];
+    const input = e.target;
+    const file = input.files?.[0];
     if (!file) return;
+    setOrgErrorMsg("");
     try {
       const dataUrl = await fileToDataUrl(file);
       setCompanyLogo(dataUrl);
     } catch {
-      alert("Could not read logo image file.");
+      setOrgErrorMsg("Could not read logo image file. Please try a valid PNG, JPG, SVG, or WebP image.");
+    } finally {
+      input.value = "";
     }
   }
 
   async function handleFaviconUpload(e: React.ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0];
+    const input = e.target;
+    const file = input.files?.[0];
     if (!file) return;
+    setOrgErrorMsg("");
     try {
       const dataUrl = await fileToDataUrl(file);
       setOrgPayslipConfig((prev) => ({
@@ -521,7 +988,9 @@ export default function WorkspaceSettingsCenter({
         customFaviconUrl: dataUrl,
       }));
     } catch {
-      alert("Could not read favicon image file.");
+      setOrgErrorMsg("Could not read favicon image file. Please try a valid image or .ico file.");
+    } finally {
+      input.value = "";
     }
   }
 
@@ -545,10 +1014,18 @@ export default function WorkspaceSettingsCenter({
       dateFormat: prev.dateFormat,
       timeFormat: prev.timeFormat,
     }));
+    setHexDrafts({});
   }
 
   function handleStartCreateOrg() {
     if (!isAdmin) return;
+    const activeOrgForClone = organizations.find(
+      (o) => o.id === activeOrganizationId
+    );
+    const nextPortalTheme =
+      cloneFromCurrent && activeOrgForClone?.portalTheme
+        ? parsePortalThemeConfig(activeOrgForClone.portalTheme)
+        : DEFAULT_PORTAL_THEME;
     setSelectedOrgId("__NEW__");
     setBrandName("");
     setCompanyName("");
@@ -559,17 +1036,78 @@ export default function WorkspaceSettingsCenter({
     setCompanyPhone("");
     setCompanyWebsite("");
     setCompanyTaxId("");
+    setCompanyGstin("");
+    setCompanyTan("");
+    setCompanyCin("");
+    setTaxIdsEdited(false);
+    setCompanyContacts([]);
     setOrgPayslipConfig(DEFAULT_PAYSLIP_CONFIG);
-    const activeOrgForClone = organizations.find(
-      (o) => o.id === activeOrganizationId
-    );
-    setOrgPortalTheme(
-      cloneFromCurrent && activeOrgForClone?.portalTheme
-        ? parsePortalThemeConfig(activeOrgForClone.portalTheme)
-        : DEFAULT_PORTAL_THEME
-    );
+    setOrgPortalTheme(nextPortalTheme);
+    setHexDrafts({});
     setOrgSavedMsg("");
     setOrgErrorMsg("");
+    setOrgBaseline({
+      selectedOrgId: "__NEW__",
+      brandName: "",
+      companyName: "",
+      companyTagline: "",
+      companyAddress: "",
+      companyLogo: null,
+      companyEmail: "",
+      companyPhone: "",
+      companyWebsite: "",
+      companyTaxId: "",
+      companyGstin: "",
+      companyTan: "",
+      companyCin: "",
+      companyContacts: [],
+      orgPayslipConfig: DEFAULT_PAYSLIP_CONFIG,
+      orgPortalTheme: nextPortalTheme,
+    });
+  }
+
+  function handleSelectOrgToEdit(org: OrganizationInfo) {
+    const orgId = org.id || "default";
+    if (selectedOrgId === orgId) return;
+    if (isOrgDirty) {
+      setPendingGuardAction({ kind: "org", org });
+      return;
+    }
+    setSelectedOrgId(orgId);
+    populateOrgForm(org);
+    setOrgErrorMsg("");
+  }
+
+  function handleRequestCreateOrg() {
+    if (!isAdmin) return;
+    if (selectedOrgId === "__NEW__") return;
+    if (isOrgDirty) {
+      setPendingGuardAction({ kind: "new-org" });
+      return;
+    }
+    handleStartCreateOrg();
+  }
+
+  function handleConfirmDiscardAndSwitch() {
+    const action = pendingGuardAction;
+    setPendingGuardAction(null);
+    if (!action) return;
+    if (activeTab === "organization") {
+      handleDiscardOrgChanges();
+    } else if (isRoleTab) {
+      handleDiscardRoleChanges();
+    }
+    if (action.kind === "tab") {
+      applyTabSwitch(action.tab);
+    } else if (action.kind === "role") {
+      setSelectedRoleCode(action.roleCode);
+    } else if (action.kind === "org") {
+      setSelectedOrgId(action.org.id || "default");
+      populateOrgForm(action.org);
+      setOrgErrorMsg("");
+    } else if (action.kind === "new-org") {
+      handleStartCreateOrg();
+    }
   }
 
   async function handleDuplicateOrg(orgId: string) {
@@ -594,9 +1132,14 @@ export default function WorkspaceSettingsCenter({
       setOrgSavedMsg(
         "Organization duplicated! You can now customize its branding and settings below."
       );
+      showToast(
+        "success",
+        "Organization duplicated! You can now customize its branding and settings."
+      );
       setTimeout(() => setOrgSavedMsg(""), 4000);
     } catch {
       setOrgErrorMsg("Network error while duplicating organization.");
+      showToast("error", "Network error while duplicating organization.");
     } finally {
       setSavingOrg(false);
     }
@@ -615,6 +1158,7 @@ export default function WorkspaceSettingsCenter({
       const data = await res.json();
       if (!res.ok) {
         setOrgErrorMsg(data.error || "Could not set primary default organization.");
+        showToast("error", data.error || "Could not set primary default organization.");
         return;
       }
       await loadAll(
@@ -623,24 +1167,25 @@ export default function WorkspaceSettingsCenter({
       await refreshSession();
       window.dispatchEvent(new Event("opspulse:session-refresh"));
       setOrgSavedMsg("Primary default organization updated!");
+      showToast("success", "Primary default organization updated!");
       setTimeout(() => setOrgSavedMsg(""), 3500);
     } catch {
       setOrgErrorMsg("Network error while updating default organization.");
+      showToast("error", "Network error while updating default organization.");
     } finally {
       setSavingOrg(false);
     }
   }
 
-  async function handleDeleteOrg(org: OrganizationInfo) {
+  function handleDeleteOrg(org: OrganizationInfo) {
     if (!org.id || organizations.length <= 1) return;
-    if (
-      !confirm(
-        `Delete "${org.brandName} (${org.companyName})"? Any linked employees and users will be moved to your primary default organization.`
-      )
-    ) {
-      return;
-    }
+    setConfirmDialog({ kind: "delete-org", org });
+  }
+
+  async function executeDeleteOrg(org: OrganizationInfo) {
+    if (!org.id || organizations.length <= 1) return;
     setSavingOrg(true);
+    setConfirmBusy(true);
     setOrgSavedMsg("");
     setOrgErrorMsg("");
     try {
@@ -651,23 +1196,28 @@ export default function WorkspaceSettingsCenter({
       const data = await res.json();
       if (!res.ok) {
         setOrgErrorMsg(data.error || "Could not delete organization.");
+        showToast("error", data.error || "Could not delete organization.");
         return;
       }
+      setConfirmDialog(null);
       const nextActive = data.activeOrganizationId || "default";
       await loadAll(nextActive);
       await refreshSession();
       window.dispatchEvent(new Event("opspulse:session-refresh"));
       setOrgSavedMsg("Organization deleted and linked records reassigned.");
+      showToast("success", "Organization deleted and linked records reassigned.");
       setTimeout(() => setOrgSavedMsg(""), 4000);
     } catch {
       setOrgErrorMsg("Network error while deleting organization.");
+      showToast("error", "Network error while deleting organization.");
     } finally {
       setSavingOrg(false);
+      setConfirmBusy(false);
     }
   }
 
-  async function handleSaveOrganization(e: React.FormEvent) {
-    e.preventDefault();
+  async function handleSaveOrganization(e?: React.FormEvent) {
+    e?.preventDefault();
     setSavingOrg(true);
     setOrgSavedMsg("");
     setOrgErrorMsg("");
@@ -675,8 +1225,28 @@ export default function WorkspaceSettingsCenter({
       const isCreating = selectedOrgId === "__NEW__";
       if (isCreating && (!brandName.trim() || !companyName.trim())) {
         setOrgErrorMsg("Please enter both Brand Name and Company Name.");
+        showToast("error", "Please enter both Brand Name and Company Name.");
         return;
       }
+      const cleanGstin = companyGstin.trim().toUpperCase();
+      const cleanTan = companyTan.trim().toUpperCase();
+      const cleanCin = companyCin.trim().toUpperCase();
+      const hasSeparateTax =
+        taxIdsEdited || Boolean(cleanGstin || cleanTan || cleanCin) || !companyTaxId.trim();
+      const syncedTaxLine = hasSeparateTax
+        ? composeCompanyTaxIdClient(cleanGstin, cleanTan, cleanCin)
+        : companyTaxId.trim();
+      const cleanedContacts = companyContacts
+        .map((c, idx) => ({
+          id: c.id || `contact_${idx + 1}`,
+          label: (c.label || "").trim(),
+          name: (c.name || "").trim(),
+          phone: (c.phone || "").trim(),
+          email: (c.email || "").trim(),
+          isPrimary: Boolean(c.isPrimary),
+        }))
+        .filter((c) => Boolean(c.label || c.name || c.phone || c.email));
+
       const res = await fetch("/api/organization", {
         method: isCreating ? "POST" : "PUT",
         headers: { "Content-Type": "application/json" },
@@ -691,7 +1261,11 @@ export default function WorkspaceSettingsCenter({
                 companyEmail,
                 companyPhone,
                 companyWebsite,
-                companyTaxId,
+                companyTaxId: syncedTaxLine,
+                companyGstin: cleanGstin,
+                companyTan: cleanTan,
+                companyCin: cleanCin,
+                companyContacts: cleanedContacts,
                 payslipConfig: orgPayslipConfig,
                 portalTheme: orgPortalTheme,
                 cloneFromId: cloneFromCurrent ? activeOrganizationId : undefined,
@@ -707,7 +1281,15 @@ export default function WorkspaceSettingsCenter({
                 companyEmail,
                 companyPhone,
                 companyWebsite,
-                companyTaxId,
+                companyTaxId: syncedTaxLine,
+                ...(hasSeparateTax
+                  ? {
+                      companyGstin: cleanGstin,
+                      companyTan: cleanTan,
+                      companyCin: cleanCin,
+                    }
+                  : {}),
+                companyContacts: cleanedContacts,
                 payslipConfig: orgPayslipConfig,
                 portalTheme: orgPortalTheme,
               }
@@ -716,27 +1298,31 @@ export default function WorkspaceSettingsCenter({
       const data = await res.json();
       if (!res.ok) {
         setOrgErrorMsg(data.error || "Failed to save organization details.");
+        showToast("error", data.error || "Failed to save organization details.");
         return;
       }
       if (res.status === 202 || data.pendingApproval) {
-        setOrgSavedMsg(
-          data.message || "Organization update submitted for Admin approval."
-        );
+        const msg =
+          data.message || "Organization update submitted for Admin approval.";
+        setOrgSavedMsg(msg);
+        setOrgBaseline(currentOrgSnapshot);
+        showToast("success", msg);
       } else {
         const nextEditId = data.organization?.id || selectedOrgId;
         setSelectedOrgId(nextEditId);
         await loadAll(nextEditId);
         await refreshSession();
         window.dispatchEvent(new Event("opspulse:session-refresh"));
-        setOrgSavedMsg(
-          isCreating
-            ? "New organization created and set as active!"
-            : "Organization details & logo saved across workspace!"
-        );
+        const msg = isCreating
+          ? "New organization created and set as active!"
+          : "Organization details & logo saved across workspace!";
+        setOrgSavedMsg(msg);
+        showToast("success", msg);
       }
       setTimeout(() => setOrgSavedMsg(""), 4000);
     } catch {
       setOrgErrorMsg("Network error while saving organization details.");
+      showToast("error", "Network error while saving organization details.");
     } finally {
       setSavingOrg(false);
     }
@@ -754,13 +1340,15 @@ export default function WorkspaceSettingsCenter({
         selectedOrgId === "__NEW__"
           ? activeOrganizationId || organizations[0]?.id || "default"
           : selectedOrgId;
-      const nextPortalTheme = overrideValue
-        ? {
-            ...orgPortalTheme,
-            dateFormat: overrideValue.dateFormat,
-            timeFormat: overrideValue.timeFormat,
-          }
-        : orgPortalTheme;
+      const targetOrg = organizations.find(
+        (o) => (o.id || "default") === targetOrgId
+      );
+      const savedPortalTheme = parsePortalThemeConfig(targetOrg?.portalTheme);
+      const nextPortalTheme: PortalThemeConfig = {
+        ...savedPortalTheme,
+        dateFormat: overrideValue?.dateFormat ?? orgPortalTheme.dateFormat,
+        timeFormat: overrideValue?.timeFormat ?? orgPortalTheme.timeFormat,
+      };
       const res = await fetch("/api/organization", {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
@@ -775,10 +1363,11 @@ export default function WorkspaceSettingsCenter({
         return;
       }
       if (res.status === 202 || data.pendingApproval) {
-        setOrgSavedMsg(
+        const msg =
           data.message ||
-            "Date & Time format update submitted for Admin/Manager approval."
-        );
+          "Date & Time format update submitted for Admin/Manager approval.";
+        setOrgSavedMsg(msg);
+        showToast("success", msg);
       } else {
         const nextEditId = data.organization?.id || targetOrgId;
         setSelectedOrgId(nextEditId);
@@ -786,6 +1375,7 @@ export default function WorkspaceSettingsCenter({
         await refreshSession();
         window.dispatchEvent(new Event("opspulse:session-refresh"));
         setOrgSavedMsg("Date & Time format saved across workspace!");
+        showToast("success", "Date & Time format saved across workspace!");
       }
       setTimeout(() => setOrgSavedMsg(""), 4000);
     } catch {
@@ -839,8 +1429,15 @@ export default function WorkspaceSettingsCenter({
           emailSent: Boolean(data.emailSent),
           emailPreview: data.emailPreview,
         });
+        showToast(
+          "success",
+          data.emailSent
+            ? `Invitation email sent to ${inviteEmail}.`
+            : `Invitation link generated for ${inviteName}.`
+        );
       } else {
         setLatestInviteResult(null);
+        showToast("success", `Active account created for ${inviteName}.`);
       }
 
       setInviteEmployeeId("");
@@ -859,23 +1456,32 @@ export default function WorkspaceSettingsCenter({
   }
 
   async function handleResendInvite(u: UserAccountRow) {
-    const res = await fetch("/api/users", {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ id: u.id, action: "RESEND_INVITE" }),
-    });
-    const data = await res.json();
-    if (res.ok && data.inviteUrl) {
-      setLatestInviteResult({
-        email: u.email,
-        name: u.name,
-        role: u.role,
-        inviteUrl: data.inviteUrl,
-        mailtoUrl: data.mailtoUrl,
-        emailSent: Boolean(data.emailSent),
-        emailPreview: data.emailPreview,
+    setUserActionError("");
+    try {
+      const res = await fetch("/api/users", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id: u.id, action: "RESEND_INVITE" }),
       });
-      await loadAll();
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setUserActionError(data.error || "Could not resend invitation link.");
+        return;
+      }
+      if (data.inviteUrl) {
+        setLatestInviteResult({
+          email: u.email,
+          name: u.name,
+          role: u.role,
+          inviteUrl: data.inviteUrl,
+          mailtoUrl: data.mailtoUrl,
+          emailSent: Boolean(data.emailSent),
+          emailPreview: data.emailPreview,
+        });
+        await loadAll();
+      }
+    } catch {
+      setUserActionError("Network error while resending invitation link.");
     }
   }
 
@@ -883,25 +1489,33 @@ export default function WorkspaceSettingsCenter({
     userId: string,
     nextOrgId: string
   ) {
-    const res = await fetch("/api/users", {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ id: userId, organizationId: nextOrgId || null }),
-    });
-    if (res.ok) {
-      await loadAll();
-      await refreshSession();
-      window.dispatchEvent(new Event("opspulse:session-refresh"));
-    } else {
-      const d = await res.json();
-      alert(d.error || "Could not update user organization");
+    setUserActionError("");
+    try {
+      const res = await fetch("/api/users", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id: userId, organizationId: nextOrgId || null }),
+      });
+      if (res.ok) {
+        await loadAll();
+        await refreshSession();
+        window.dispatchEvent(new Event("opspulse:session-refresh"));
+        showToast("success", "User primary organization updated.");
+      } else {
+        const d = await res.json().catch(() => ({}));
+        setUserActionError(d.error || "Could not update user organization.");
+        showToast("error", d.error || "Could not update user organization.");
+      }
+    } catch {
+      setUserActionError("Network error while updating user organization.");
     }
   }
 
   async function handleSaveUserAllowedOrgs(userId: string, orgIds: string[]) {
+    setUserActionError("");
     const uniqueIds = Array.from(new Set(orgIds.filter(Boolean)));
     if (uniqueIds.length === 0) {
-      alert("Select at least one organization for this user.");
+      setUserActionError("Select at least one organization for this user.");
       return;
     }
     setSavingUserOrgs(true);
@@ -925,68 +1539,114 @@ export default function WorkspaceSettingsCenter({
         await loadAll();
         await refreshSession();
         window.dispatchEvent(new Event("opspulse:session-refresh"));
+        showToast("success", "Assigned organizations updated.");
       } else {
-        const d = await res.json();
-        alert(d.error || "Could not update assigned organizations");
+        const d = await res.json().catch(() => ({}));
+        setUserActionError(d.error || "Could not update assigned organizations.");
+        showToast("error", d.error || "Could not update assigned organizations.");
       }
+    } catch {
+      setUserActionError("Network error while updating assigned organizations.");
     } finally {
       setSavingUserOrgs(false);
     }
   }
 
   async function handleChangeUserRole(userId: string, newRole: string) {
-    const res = await fetch("/api/users", {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ id: userId, role: newRole }),
-    });
-    if (res.ok) {
-      await loadAll();
-      await refreshSession();
-    } else {
-      const d = await res.json();
-      alert(d.error || "Could not change role");
+    setUserActionError("");
+    try {
+      const res = await fetch("/api/users", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id: userId, role: newRole }),
+      });
+      if (res.ok) {
+        await loadAll();
+        await refreshSession();
+        showToast("success", `Updated user role to ${newRole}.`);
+      } else {
+        const d = await res.json().catch(() => ({}));
+        setUserActionError(d.error || "Could not change user role.");
+        showToast("error", d.error || "Could not change user role.");
+      }
+    } catch {
+      setUserActionError("Network error while changing user role.");
     }
   }
 
   async function handleToggleUserStatus(u: UserAccountRow) {
-    const nextStatus = u.status === "DISABLED" ? "ACTIVE" : "DISABLED";
-    const res = await fetch("/api/users", {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ id: u.id, status: nextStatus }),
-    });
-    if (res.ok) {
-      await loadAll();
-    } else {
-      const d = await res.json();
-      alert(d.error || "Could not update account status");
+    setUserActionError("");
+    try {
+      const nextStatus = u.status === "DISABLED" ? "ACTIVE" : "DISABLED";
+      const res = await fetch("/api/users", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id: u.id, status: nextStatus }),
+      });
+      if (res.ok) {
+        await loadAll();
+        showToast(
+          "success",
+          `Account ${nextStatus === "ACTIVE" ? "enabled" : "disabled"} for ${u.name}.`
+        );
+      } else {
+        const d = await res.json().catch(() => ({}));
+        setUserActionError(d.error || "Could not update account status.");
+        showToast("error", d.error || "Could not update account status.");
+      }
+    } catch {
+      setUserActionError("Network error while updating account status.");
+      showToast("error", "Network error while updating account status.");
     }
   }
 
-  async function handleDeleteUser(u: UserAccountRow) {
-    if (!confirm(`Delete login account for ${u.name} (${u.email})?`)) return;
-    const res = await fetch(`/api/users?id=${encodeURIComponent(u.id)}`, {
-      method: "DELETE",
-    });
-    if (res.ok) {
-      await loadAll();
-      await refreshSession();
-    } else {
-      const d = await res.json();
-      alert(d.error || "Could not delete user");
+  function handleDeleteUser(u: UserAccountRow) {
+    setConfirmDialog({ kind: "delete-user", userRow: u });
+  }
+
+  async function executeDeleteUser(u: UserAccountRow) {
+    setUserActionError("");
+    setConfirmBusy(true);
+    try {
+      const res = await fetch(`/api/users?id=${encodeURIComponent(u.id)}`, {
+        method: "DELETE",
+      });
+      if (res.ok) {
+        setConfirmDialog(null);
+        await loadAll();
+        await refreshSession();
+        showToast("success", `Deleted login account for ${u.name}.`);
+      } else {
+        const d = await res.json().catch(() => ({}));
+        setUserActionError(d.error || "Could not delete user account.");
+        showToast("error", d.error || "Could not delete user account.");
+      }
+    } catch {
+      setUserActionError("Network error while deleting user account.");
+      showToast("error", "Network error while deleting user account.");
+    } finally {
+      setConfirmBusy(false);
     }
   }
 
-  function copyToClipboard(text: string) {
-    navigator.clipboard.writeText(text);
-    setCopiedUrl(text);
-    setTimeout(() => setCopiedUrl(""), 2500);
+  async function copyToClipboard(text: string) {
+    setUserActionError("");
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedUrl(text);
+      showToast("success", "Invite link copied to clipboard.");
+      setTimeout(() => setCopiedUrl(""), 2500);
+    } catch {
+      setUserActionError(
+        "Could not copy link automatically. Please copy it manually from the box."
+      );
+      showToast("error", "Could not copy link automatically.");
+    }
   }
 
   // Module RBAC helpers
   function handleSwitchRoleDataScope(nextScope: RoleDataScope) {
-    if (selectedRoleCode === "ADMIN") return;
+    if (isFullAccessRole(selectedRoleCode)) return;
     setDraftDataScope(nextScope);
     setDraftModuleAccess((prev) =>
       convertModuleAccessDataScope(prev, nextScope)
@@ -994,7 +1654,7 @@ export default function WorkspaceSettingsCenter({
   }
 
   function toggleModuleCheckbox(modId: string, subIds: string[] = []) {
-    if (selectedRoleCode === "ADMIN") return;
+    if (isFullAccessRole(selectedRoleCode)) return;
     setDraftModuleAccess((prev) => {
       const next = { ...prev };
       const currentlyEnabled = (next[modId] || "NONE") !== "NONE";
@@ -1016,7 +1676,7 @@ export default function WorkspaceSettingsCenter({
     level: "READ" | "READ_ALL" | "REQUEST" | "WRITE" | "WRITE_ALL",
     subIds: string[] = []
   ) {
-    if (selectedRoleCode === "ADMIN") return;
+    if (isFullAccessRole(selectedRoleCode)) return;
     if (isAllDataAccess(level)) {
       setDraftDataScope("ALL");
     }
@@ -1032,7 +1692,7 @@ export default function WorkspaceSettingsCenter({
   }
 
   function toggleSubModuleCheckbox(modId: string, subId: string) {
-    if (selectedRoleCode === "ADMIN") return;
+    if (isFullAccessRole(selectedRoleCode)) return;
     setDraftModuleAccess((prev) => {
       const key = `${modId}:${subId}`;
       const currentlyEnabled =
@@ -1058,7 +1718,7 @@ export default function WorkspaceSettingsCenter({
     subId: string,
     level: "READ" | "READ_ALL" | "REQUEST" | "WRITE" | "WRITE_ALL"
   ) {
-    if (selectedRoleCode === "ADMIN") return;
+    if (isFullAccessRole(selectedRoleCode)) return;
     if (isAllDataAccess(level)) {
       setDraftDataScope("ALL");
     }
@@ -1214,6 +1874,7 @@ export default function WorkspaceSettingsCenter({
   async function handleSaveRolePermissions() {
     setSavingRole(true);
     setRoleSavedMsg("");
+    setRoleErrorMsg("");
     try {
       const res = await fetch("/api/roles", {
         method: "PUT",
@@ -1229,17 +1890,21 @@ export default function WorkspaceSettingsCenter({
         }),
       });
       if (res.ok) {
-        setRoleSavedMsg(
-          `Saved Module, Profile, Document & Policy permissions for role '${selectedRoleCode}'!`
-        );
+        const msg = `Saved Module, Profile, Document & Policy permissions for role '${selectedRoleCode}'!`;
+        setRoleSavedMsg(msg);
+        showToast("success", msg);
         await loadAll();
         await refreshSession();
         window.dispatchEvent(new Event("opspulse:session-refresh"));
         setTimeout(() => setRoleSavedMsg(""), 3500);
       } else {
-        const d = await res.json();
-        alert(d.error || "Could not save role permissions");
+        const d = await res.json().catch(() => ({}));
+        setRoleErrorMsg(d.error || "Could not save role permissions.");
+        showToast("error", d.error || "Could not save role permissions.");
       }
+    } catch {
+      setRoleErrorMsg("Network error while saving role permissions.");
+      showToast("error", "Network error while saving role permissions.");
     } finally {
       setSavingRole(false);
     }
@@ -1249,6 +1914,7 @@ export default function WorkspaceSettingsCenter({
     e.preventDefault();
     if (!newRoleLabel.trim()) return;
     setCreatingRole(true);
+    setRoleErrorMsg("");
     try {
       const res = await fetch("/api/roles", {
         method: "POST",
@@ -1258,33 +1924,54 @@ export default function WorkspaceSettingsCenter({
           cloneFrom: "EMPLOYEE",
         }),
       });
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (res.ok && data.role) {
         setNewRoleLabel("");
         await loadAll();
         setSelectedRoleCode(data.role.roleName);
+        showToast("success", `Custom role '${data.role.label || data.role.roleName}' created.`);
       } else {
-        alert(data.error || "Could not create role");
+        setRoleErrorMsg(data.error || "Could not create role.");
+        showToast("error", data.error || "Could not create role.");
       }
+    } catch {
+      setRoleErrorMsg("Network error while creating custom role.");
+      showToast("error", "Network error while creating custom role.");
     } finally {
       setCreatingRole(false);
     }
   }
 
-  async function handleDeleteCustomRole(roleName: string) {
-    if (
-      !confirm(
-        `Delete custom role '${roleName}'? Any users with this role will be reassigned to EMPLOYEE.`
-      )
-    )
-      return;
-    const res = await fetch(
-      `/api/roles?roleName=${encodeURIComponent(roleName)}`,
-      { method: "DELETE" }
-    );
-    if (res.ok) {
-      setSelectedRoleCode("EMPLOYEE");
-      await loadAll();
+  function handleDeleteCustomRole(roleName: string) {
+    setConfirmDialog({ kind: "delete-role", roleName });
+  }
+
+  async function executeDeleteCustomRole(roleName: string) {
+    setRoleErrorMsg("");
+    setConfirmBusy(true);
+    try {
+      const res = await fetch(
+        `/api/roles?roleName=${encodeURIComponent(roleName)}`,
+        { method: "DELETE" }
+      );
+      if (res.ok) {
+        setConfirmDialog(null);
+        setSelectedRoleCode("EMPLOYEE");
+        await loadAll();
+        showToast(
+          "success",
+          `Custom role '${roleName}' deleted and members reassigned to EMPLOYEE.`
+        );
+      } else {
+        const d = await res.json().catch(() => ({}));
+        setRoleErrorMsg(d.error || "Could not delete custom role.");
+        showToast("error", d.error || "Could not delete custom role.");
+      }
+    } catch {
+      setRoleErrorMsg("Network error while deleting custom role.");
+      showToast("error", "Network error while deleting custom role.");
+    } finally {
+      setConfirmBusy(false);
     }
   }
 
@@ -1313,14 +2000,44 @@ export default function WorkspaceSettingsCenter({
           </h1>
           <p className="text-sm text-slate-500 mt-0.5">
             Update company details & logo, invite employees/admins via email to
-            set their own password, and control module & 13-section employee
+            set their own password, and control module & 14-section employee
             profile permissions per role
           </p>
         </div>
       )}
 
+      {/* Inline Toast Notification Banner */}
+      {toast && (
+        <div
+          role="status"
+          aria-live="polite"
+          className={`rounded-2xl border px-4 py-3 text-xs sm:text-sm font-semibold flex items-center justify-between gap-3 shadow-xs ${
+            toast.type === "success"
+              ? "bg-emerald-50 border-emerald-200 text-emerald-900"
+              : "bg-rose-50 border-rose-200 text-rose-800"
+          }`}
+        >
+          <div className="flex items-center gap-2 min-w-0">
+            {toast.type === "success" ? (
+              <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+            ) : (
+              <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0" />
+            )}
+            <span className="truncate">{toast.message}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setToast(null)}
+            aria-label="Dismiss notification"
+            className="w-7 h-7 rounded-lg inline-flex items-center justify-center hover:bg-black/5 shrink-0 cursor-pointer transition"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
+
       {/* Navigation Tabs */}
-      <div className="bg-white rounded-2xl border border-slate-200/80 p-1.5 shadow-2xs flex flex-wrap gap-1.5">
+      <div className="bg-white rounded-2xl border border-slate-200/80 p-1.5 pb-1 sm:pb-1.5 shadow-2xs flex flex-nowrap sm:flex-wrap overflow-x-auto gap-1.5">
         {(
           [
             {
@@ -1353,6 +2070,11 @@ export default function WorkspaceSettingsCenter({
               label: "Documents, TDS & Policies Access",
               icon: FolderLock,
             },
+            {
+              id: "apps",
+              label: "Download",
+              icon: Download,
+            },
           ] as const
         ).map((tab) => {
           const Icon = tab.icon;
@@ -1361,24 +2083,10 @@ export default function WorkspaceSettingsCenter({
             <button
               key={tab.id}
               type="button"
-              onClick={() => {
-                setActiveTab(tab.id);
-                if (
-                  typeof window !== "undefined" &&
-                  window.location.pathname === "/settings"
-                ) {
-                  const params = new URLSearchParams(window.location.search);
-                  params.set("tab", tab.id);
-                  window.history.replaceState(
-                    null,
-                    "",
-                    `/settings?${params.toString()}`
-                  );
-                }
-              }}
-              className={`px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold flex items-center gap-2 transition cursor-pointer ${
+              onClick={() => handleTabSwitch(tab.id)}
+              className={`h-9 px-3.5 rounded-xl text-xs sm:text-sm font-semibold inline-flex items-center gap-2 whitespace-nowrap shrink-0 transition cursor-pointer ${
                 active
-                  ? "bg-slate-900 text-white shadow-2xs"
+                  ? "bg-indigo-600 text-white shadow-2xs"
                   : "text-slate-600 hover:bg-slate-100 hover:text-slate-900"
               }`}
             >
@@ -1392,7 +2100,37 @@ export default function WorkspaceSettingsCenter({
       {/* TAB 1: MULTI-ORGANIZATION DIRECTORY & BRANDING */}
       {activeTab === "organization" && (
         <div className="space-y-6">
-          <div className="bg-white rounded-2xl border border-slate-200/80 p-5 sm:p-6 space-y-4">
+          {/* Quick-Jump Section Pill Bar */}
+          <div className="bg-white rounded-2xl border border-slate-200/80 px-3 py-2 shadow-2xs flex items-center gap-2 overflow-x-auto flex-nowrap">
+            <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400 whitespace-nowrap shrink-0 pl-1">
+              Quick Jump:
+            </span>
+            {(
+              [
+                { id: "org-section-identity", label: "Identity & Logos" },
+                { id: "org-section-tax-contacts", label: "Tax IDs & Contacts" },
+                {
+                  id: "org-section-sidebar-branding",
+                  label: "Sidebar & Branding",
+                },
+                { id: "org-section-portal-theme", label: "Portal Theme" },
+              ] as const
+            ).map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => {
+                  document
+                    .getElementById(item.id)
+                    ?.scrollIntoView({ behavior: "smooth", block: "start" });
+                }}
+                className="h-7 px-3 rounded-full border border-slate-200 bg-slate-50 hover:bg-indigo-50 hover:border-indigo-200 hover:text-indigo-700 text-xs font-semibold text-slate-700 whitespace-nowrap shrink-0 transition cursor-pointer"
+              >
+                {item.label}
+              </button>
+            ))}
+          </div>
+          <div className="bg-white rounded-2xl border border-slate-200/80 p-4 sm:p-6 space-y-4">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div>
                 <h2 className="text-base font-bold text-slate-900 flex items-center gap-2">
@@ -1416,18 +2154,18 @@ export default function WorkspaceSettingsCenter({
                       type="button"
                       disabled={savingOrg}
                       onClick={() => handleDuplicateOrg(selectedOrgId)}
-                      className="px-3 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 flex items-center gap-1.5 cursor-pointer"
+                      className="h-9 px-3.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
                     >
-                      <Copy className="w-3.5 h-3.5 text-indigo-600" />
+                      <Copy className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
                       <span>Duplicate Selected</span>
                     </button>
                   )}
                   <button
                     type="button"
-                    onClick={handleStartCreateOrg}
-                    className="px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer shadow-xs"
+                    onClick={handleRequestCreateOrg}
+                    className="h-9 px-3.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer shadow-xs"
                   >
-                    <Plus className="w-3.5 h-3.5" />
+                    <Plus className="w-3.5 h-3.5 shrink-0" />
                     <span>Create New Organization</span>
                   </button>
                 </div>
@@ -1509,12 +2247,8 @@ export default function WorkspaceSettingsCenter({
                     <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-slate-200/70">
                       <button
                         type="button"
-                        onClick={() => {
-                          setSelectedOrgId(orgId);
-                          populateOrgForm(org);
-                          setOrgErrorMsg("");
-                        }}
-                        className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold cursor-pointer ${
+                        onClick={() => handleSelectOrgToEdit(org)}
+                        className={`h-8 px-2.5 rounded-lg text-[11px] font-semibold inline-flex items-center justify-center whitespace-nowrap shrink-0 cursor-pointer ${
                           isSelected
                             ? "bg-indigo-600 text-white"
                             : "bg-white border border-slate-200 text-slate-700 hover:bg-slate-100"
@@ -1530,7 +2264,7 @@ export default function WorkspaceSettingsCenter({
                             await switchOrganization(orgId);
                             await loadAll(orgId);
                           }}
-                          className="px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-emerald-50 border border-emerald-200 text-emerald-700 hover:bg-emerald-100 cursor-pointer"
+                          className="h-8 px-2.5 rounded-lg text-[11px] font-semibold bg-emerald-50 border border-emerald-200 text-emerald-700 hover:bg-emerald-100 inline-flex items-center justify-center whitespace-nowrap shrink-0 cursor-pointer"
                         >
                           Switch Active
                         </button>
@@ -1541,7 +2275,7 @@ export default function WorkspaceSettingsCenter({
                           type="button"
                           disabled={savingOrg}
                           onClick={() => handleSetDefaultOrg(orgId)}
-                          className="px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-white border border-slate-200 text-slate-700 hover:bg-amber-50 hover:border-amber-200 cursor-pointer"
+                          className="h-8 px-2.5 rounded-lg text-[11px] font-semibold bg-white border border-slate-200 text-slate-700 hover:bg-amber-50 hover:border-amber-200 inline-flex items-center justify-center whitespace-nowrap shrink-0 cursor-pointer"
                         >
                           Set Default
                         </button>
@@ -1557,7 +2291,7 @@ export default function WorkspaceSettingsCenter({
                               : "Delete organization"
                           }
                           onClick={() => handleDeleteOrg(org)}
-                          className="ml-auto p-1.5 rounded-lg border border-rose-200 bg-rose-50/70 hover:bg-rose-100 disabled:opacity-35 disabled:cursor-not-allowed text-rose-700 cursor-pointer"
+                          className="ml-auto h-8 w-8 rounded-lg border border-rose-200 bg-rose-50/70 hover:bg-rose-100 disabled:opacity-35 disabled:cursor-not-allowed text-rose-700 inline-flex items-center justify-center shrink-0 cursor-pointer"
                         >
                           <Trash2 className="w-3.5 h-3.5" />
                         </button>
@@ -1571,7 +2305,7 @@ export default function WorkspaceSettingsCenter({
 
           <form
             onSubmit={handleSaveOrganization}
-            className="bg-white rounded-2xl border border-slate-200/80 p-6 sm:p-7 space-y-6"
+            className="bg-white rounded-2xl border border-slate-200/80 p-4 sm:p-6 space-y-6"
           >
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 pb-4">
               <div>
@@ -1585,12 +2319,12 @@ export default function WorkspaceSettingsCenter({
                   Salary Slips
                 </p>
               </div>
-              <div className="flex flex-wrap items-center gap-3">
+              <div className="flex flex-wrap items-center gap-2">
                 {selectedOrgId === "__NEW__" ? (
                   <button
                     type="button"
                     onClick={() => loadAll(activeOrganizationId)}
-                    className="px-3 py-1.5 rounded-xl border border-slate-200 text-xs font-semibold text-slate-600 hover:bg-slate-50 cursor-pointer"
+                    className="h-9 px-3 rounded-xl border border-slate-200 text-xs font-semibold text-slate-600 hover:bg-slate-50 inline-flex items-center whitespace-nowrap shrink-0 cursor-pointer"
                   >
                     Cancel New Org
                   </button>
@@ -1598,18 +2332,18 @@ export default function WorkspaceSettingsCenter({
                   <button
                     type="button"
                     onClick={handleResetSamanvayBranding}
-                    className="px-3 py-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 inline-flex items-center gap-1.5 cursor-pointer"
+                    className="h-9 px-3 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
                   >
-                    <RotateCcw className="w-3.5 h-3.5 text-teal-600" />
+                    <RotateCcw className="w-3.5 h-3.5 text-teal-600 shrink-0" />
                     <span>Use Samanvay Default Branding</span>
                   </button>
                 )}
                 <Link
                   href="/salary-slips?tab=configuration"
-                  className="text-xs font-semibold text-indigo-600 hover:text-indigo-700 flex items-center gap-1"
+                  className="min-h-9 py-1.5 px-2.5 rounded-xl text-xs font-semibold text-indigo-600 hover:text-indigo-700 hover:bg-indigo-50/70 inline-flex items-center gap-1.5 sm:whitespace-nowrap max-w-full transition"
                 >
                   <span>Customize Payslip Layout & Logo Position</span>
-                  <ExternalLink className="w-3.5 h-3.5" />
+                  <ExternalLink className="w-3.5 h-3.5 shrink-0" />
                 </Link>
               </div>
             </div>
@@ -1648,7 +2382,10 @@ export default function WorkspaceSettingsCenter({
             )}
 
           {/* Logo Upload Card */}
-          <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200/80 flex flex-col sm:flex-row items-start sm:items-center gap-5">
+          <div
+            id="org-section-identity"
+            className="scroll-mt-24 p-4 rounded-2xl bg-slate-50 border border-slate-200/80 flex flex-col sm:flex-row items-start sm:items-center gap-5"
+          >
             <div className="w-24 h-24 rounded-2xl bg-white border border-slate-200 flex items-center justify-center p-2 shrink-0 overflow-hidden shadow-2xs relative">
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img
@@ -1657,7 +2394,7 @@ export default function WorkspaceSettingsCenter({
                 className="max-h-full max-w-full object-contain"
               />
             </div>
-            <div className="space-y-2 flex-1">
+            <div className="space-y-2 flex-1 min-w-0">
               <div className="flex flex-wrap items-center gap-2">
                 <div className="text-sm font-bold text-slate-900">
                   Organization Logo
@@ -1674,8 +2411,8 @@ export default function WorkspaceSettingsCenter({
                 displayed automatically across Sidebar, Login &amp; Documents.
               </p>
               <div className="flex flex-wrap items-center gap-2 pt-1">
-                <label className="px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition">
-                  <ImagePlus className="w-3.5 h-3.5" />
+                <label className="h-9 px-3.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition">
+                  <ImagePlus className="w-3.5 h-3.5 shrink-0" />
                   <span>
                     {companyLogo && companyLogo !== "/brand/samanvay-icon.png"
                       ? "Change Custom Logo"
@@ -1692,7 +2429,7 @@ export default function WorkspaceSettingsCenter({
                   <button
                     type="button"
                     onClick={() => setCompanyLogo(null)}
-                    className="px-3 py-2 rounded-xl border border-rose-200 text-rose-600 hover:bg-rose-50 text-xs font-semibold cursor-pointer"
+                    className="min-h-9 py-1.5 px-3 rounded-xl border border-rose-200 text-rose-600 hover:bg-rose-50 text-xs font-semibold inline-flex items-center text-left sm:whitespace-nowrap max-w-full cursor-pointer"
                   >
                     Remove Custom Logo (Use Samanvay Default)
                   </button>
@@ -1765,16 +2502,16 @@ export default function WorkspaceSettingsCenter({
                       faviconSource: "LOGO",
                     }))
                   }
-                  className={`px-3 py-1.5 rounded-xl border text-xs font-semibold cursor-pointer transition ${
+                  className={`h-9 px-3.5 rounded-xl border text-xs font-semibold inline-flex items-center whitespace-nowrap shrink-0 cursor-pointer transition ${
                     orgPayslipConfig.faviconSource !== "CUSTOM"
-                      ? "bg-slate-900 text-white border-slate-900"
+                      ? "bg-indigo-600 text-white border-indigo-600"
                       : "bg-white text-slate-700 border-slate-200 hover:bg-slate-100"
                   }`}
                 >
                   Same as Organization Logo
                 </button>
-                <label className="px-3.5 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition">
-                  <ImagePlus className="w-3.5 h-3.5" />
+                <label className="h-9 px-3.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition">
+                  <ImagePlus className="w-3.5 h-3.5 shrink-0" />
                   <span>
                     {orgPayslipConfig.customFaviconUrl
                       ? "Change Custom Favicon"
@@ -1797,7 +2534,7 @@ export default function WorkspaceSettingsCenter({
                         customFaviconUrl: null,
                       }))
                     }
-                    className="px-3 py-1.5 rounded-xl border border-rose-200 text-rose-600 hover:bg-rose-50 text-xs font-semibold cursor-pointer"
+                    className="h-9 px-3.5 rounded-xl border border-rose-200 text-rose-600 hover:bg-rose-50 text-xs font-semibold inline-flex items-center whitespace-nowrap shrink-0 cursor-pointer"
                   >
                     Clear Custom Favicon
                   </button>
@@ -1849,12 +2586,15 @@ export default function WorkspaceSettingsCenter({
             </div>
 
             {/* Sidebar Masthead Display Controls */}
-            <div className="md:col-span-2 grid grid-cols-1 md:grid-cols-2 gap-4 p-4 rounded-2xl bg-slate-50 border border-slate-200/80">
+            <div
+              id="org-section-sidebar-branding"
+              className="scroll-mt-24 md:col-span-2 grid grid-cols-1 md:grid-cols-2 gap-4 p-4 rounded-2xl bg-slate-50 border border-slate-200/80"
+            >
               <div>
                 <div className="text-xs font-semibold uppercase tracking-wider text-slate-600 mb-2">
                   Sidebar Top Title Display
                 </div>
-                <div className="grid grid-cols-3 gap-1.5">
+                <div className="flex flex-wrap items-center gap-1.5">
                   {(
                     [
                       { id: "BRAND_NAME", label: "Brand Name" },
@@ -1871,7 +2611,7 @@ export default function WorkspaceSettingsCenter({
                           sidebarTitleSource: opt.id,
                         }))
                       }
-                      className={`px-2.5 py-2 rounded-xl border text-xs font-semibold transition cursor-pointer ${
+                      className={`flex-1 min-w-fit h-9 px-3 rounded-xl border text-xs font-semibold inline-flex items-center justify-center whitespace-nowrap transition cursor-pointer ${
                         (orgPayslipConfig.sidebarTitleSource || "BRAND_NAME") ===
                         opt.id
                           ? "bg-indigo-600 text-white border-indigo-600 shadow-2xs"
@@ -1892,7 +2632,7 @@ export default function WorkspaceSettingsCenter({
                 <div className="text-xs font-semibold uppercase tracking-wider text-slate-600 mb-2">
                   Sidebar Tagline Visibility
                 </div>
-                <div className="grid grid-cols-2 gap-2">
+                <div className="flex flex-wrap items-center gap-2">
                   <button
                     type="button"
                     onClick={() =>
@@ -1901,13 +2641,13 @@ export default function WorkspaceSettingsCenter({
                         showSidebarTagline: true,
                       }))
                     }
-                    className={`px-3 py-2 rounded-xl border text-xs font-semibold flex items-center justify-center gap-1.5 transition cursor-pointer ${
+                    className={`flex-1 min-w-fit h-9 px-3 rounded-xl border text-xs font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap transition cursor-pointer ${
                       orgPayslipConfig.showSidebarTagline !== false
                         ? "bg-indigo-600 text-white border-indigo-600 shadow-2xs"
                         : "bg-white text-slate-700 border-slate-200 hover:bg-slate-100"
                     }`}
                   >
-                    <Eye className="w-3.5 h-3.5" />
+                    <Eye className="w-3.5 h-3.5 shrink-0" />
                     <span>Show Tagline in Sidebar</span>
                   </button>
                   <button
@@ -1918,13 +2658,13 @@ export default function WorkspaceSettingsCenter({
                         showSidebarTagline: false,
                       }))
                     }
-                    className={`px-3 py-2 rounded-xl border text-xs font-semibold flex items-center justify-center gap-1.5 transition cursor-pointer ${
+                    className={`flex-1 min-w-fit h-9 px-3 rounded-xl border text-xs font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap transition cursor-pointer ${
                       orgPayslipConfig.showSidebarTagline === false
-                        ? "bg-slate-900 text-white border-slate-900 shadow-2xs"
+                        ? "bg-indigo-600 text-white border-indigo-600 shadow-2xs"
                         : "bg-white text-slate-700 border-slate-200 hover:bg-slate-100"
                     }`}
                   >
-                    <EyeOff className="w-3.5 h-3.5" />
+                    <EyeOff className="w-3.5 h-3.5 shrink-0" />
                     <span>Hide Tagline in Sidebar</span>
                   </button>
                 </div>
@@ -2060,7 +2800,7 @@ export default function WorkspaceSettingsCenter({
               </div>
             </div>
 
-            <div className="md:col-span-2">
+            <div id="org-section-tax-contacts" className="scroll-mt-24 md:col-span-2">
               <label className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1.5">
                 Registered Office Address
               </label>
@@ -2088,7 +2828,7 @@ export default function WorkspaceSettingsCenter({
 
             <div>
               <label className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1.5">
-                Contact Phone Number
+                Primary Contact Phone Number
               </label>
               <input
                 type="text"
@@ -2099,7 +2839,242 @@ export default function WorkspaceSettingsCenter({
               />
             </div>
 
-            <div>
+            {/* Multiple Role Contacts (Phone Numbers & Email IDs) */}
+            <div className="md:col-span-2 rounded-2xl border border-slate-200/80 bg-slate-50/70 p-4 space-y-3.5">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                <div>
+                  <div className="text-xs font-bold uppercase tracking-wider text-slate-700 flex items-center gap-1.5">
+                    <Users className="w-3.5 h-3.5 text-indigo-600" />
+                    <span>Multiple Role Contacts (Phone Numbers &amp; Email IDs)</span>
+                  </div>
+                  <p className="text-[11px] text-slate-500 mt-0.5">
+                    Add dedicated contact lines for CEO, Founder, HR, Accounts, Support, or any custom department role.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setCompanyContacts((prev) => [
+                      ...prev,
+                      {
+                        id: createOrgContactId(),
+                        label: "",
+                        name: "",
+                        phone: "",
+                        email: "",
+                        isPrimary: false,
+                      },
+                    ])
+                  }
+                  className="h-8 px-3 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition"
+                >
+                  <Plus className="w-3.5 h-3.5 shrink-0" />
+                  <span>Add Contact</span>
+                </button>
+              </div>
+
+              <datalist id="org-contact-role-presets">
+                {CONTACT_ROLE_PRESETS.map((preset) => (
+                  <option key={preset} value={preset} />
+                ))}
+              </datalist>
+
+              {companyContacts.length === 0 ? (
+                <div className="rounded-xl border border-dashed border-slate-300 bg-white/80 p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                  <span className="text-xs text-slate-500">
+                    No role-specific contacts added yet. Click &ldquo;+ Add Contact&rdquo; or quick-add a role:
+                  </span>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {(["CEO", "HR", "Accounts", "Support"] as const).map((role) => (
+                      <button
+                        key={role}
+                        type="button"
+                        onClick={() =>
+                          setCompanyContacts((prev) => [
+                            ...prev,
+                            {
+                              id: createOrgContactId(),
+                              label: role,
+                              name: "",
+                              phone: "",
+                              email: "",
+                              isPrimary: false,
+                            },
+                          ])
+                        }
+                        className="h-7 px-2.5 rounded-lg border border-slate-200 bg-white hover:bg-indigo-50 hover:border-indigo-200 hover:text-indigo-700 text-[11px] font-semibold text-slate-700 inline-flex items-center whitespace-nowrap cursor-pointer transition"
+                      >
+                        + {role}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              ) : (
+                <div className="space-y-3">
+                  {companyContacts.map((contact, idx) => (
+                    <div
+                      key={contact.id || idx}
+                      className="rounded-xl border border-slate-200 bg-white p-3.5 space-y-2.5 shadow-2xs"
+                    >
+                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-2.5 items-end">
+                        <div className="lg:col-span-3">
+                          <label className="block text-[10px] font-semibold uppercase tracking-wider text-slate-500 mb-1">
+                            Role / Label
+                          </label>
+                          <input
+                            type="text"
+                            list="org-contact-role-presets"
+                            value={contact.label}
+                            onChange={(e) => {
+                              const nextVal = e.target.value;
+                              setCompanyContacts((prev) =>
+                                prev.map((row, i) =>
+                                  i === idx ? { ...row, label: nextVal } : row
+                                )
+                              );
+                            }}
+                            placeholder="e.g. HR, CEO, Operations Head"
+                            className="w-full h-9 px-3 rounded-xl border border-slate-200 text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                          />
+                        </div>
+
+                        <div className="lg:col-span-3">
+                          <label className="block text-[10px] font-semibold uppercase tracking-wider text-slate-500 mb-1">
+                            Contact Person (Optional)
+                          </label>
+                          <input
+                            type="text"
+                            value={contact.name || ""}
+                            onChange={(e) => {
+                              const nextVal = e.target.value;
+                              setCompanyContacts((prev) =>
+                                prev.map((row, i) =>
+                                  i === idx ? { ...row, name: nextVal } : row
+                                )
+                              );
+                            }}
+                            placeholder="Person name"
+                            className="w-full h-9 px-3 rounded-xl border border-slate-200 text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                          />
+                        </div>
+
+                        <div className="lg:col-span-3">
+                          <label className="text-[10px] font-semibold uppercase tracking-wider text-slate-500 mb-1 flex items-center gap-1">
+                            <Phone className="w-3 h-3 text-slate-400" />
+                            <span>Phone Number</span>
+                          </label>
+                          <input
+                            type="text"
+                            value={contact.phone || ""}
+                            onChange={(e) => {
+                              const nextVal = e.target.value;
+                              setCompanyContacts((prev) =>
+                                prev.map((row, i) =>
+                                  i === idx ? { ...row, phone: nextVal } : row
+                                )
+                              );
+                            }}
+                            placeholder="+91 98200 11223"
+                            className="w-full h-9 px-3 rounded-xl border border-slate-200 text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                          />
+                        </div>
+
+                        <div className="lg:col-span-3 flex items-end gap-1.5">
+                          <div className="flex-1 min-w-0">
+                            <label className="text-[10px] font-semibold uppercase tracking-wider text-slate-500 mb-1 flex items-center gap-1">
+                              <Mail className="w-3 h-3 text-slate-400" />
+                              <span>Email ID</span>
+                            </label>
+                            <input
+                              type="email"
+                              value={contact.email || ""}
+                              onChange={(e) => {
+                                const nextVal = e.target.value;
+                                setCompanyContacts((prev) =>
+                                  prev.map((row, i) =>
+                                    i === idx ? { ...row, email: nextVal } : row
+                                  )
+                                );
+                              }}
+                              placeholder="role@company.com"
+                              className="w-full h-9 px-3 rounded-xl border border-slate-200 text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                            />
+                          </div>
+                          <button
+                            type="button"
+                            title="Remove contact"
+                            onClick={() =>
+                              setCompanyContacts((prev) =>
+                                prev.filter((_, i) => i !== idx)
+                              )
+                            }
+                            className="h-9 w-9 rounded-xl border border-rose-200 bg-rose-50/70 hover:bg-rose-100 text-rose-600 inline-flex items-center justify-center cursor-pointer shrink-0 transition"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      </div>
+
+                      <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-slate-100">
+                        <div className="flex flex-wrap items-center gap-1">
+                          <span className="text-[10px] text-slate-400 mr-1">
+                            Presets:
+                          </span>
+                          {CONTACT_ROLE_PRESETS.map((preset) => {
+                            const activePreset =
+                              contact.label.trim().toLowerCase() ===
+                              preset.toLowerCase();
+                            return (
+                              <button
+                                key={preset}
+                                type="button"
+                                onClick={() =>
+                                  setCompanyContacts((prev) =>
+                                    prev.map((row, i) =>
+                                      i === idx
+                                        ? { ...row, label: preset }
+                                        : row
+                                    )
+                                  )
+                                }
+                                className={`h-6 px-2 rounded-md text-[10px] font-semibold inline-flex items-center whitespace-nowrap cursor-pointer transition ${
+                                  activePreset
+                                    ? "bg-indigo-600 text-white"
+                                    : "bg-slate-100 text-slate-600 hover:bg-indigo-50 hover:text-indigo-700"
+                                }`}
+                              >
+                                {preset}
+                              </button>
+                            );
+                          })}
+                        </div>
+
+                        <label className="inline-flex items-center gap-1.5 text-[11px] font-medium text-slate-600 cursor-pointer shrink-0">
+                          <input
+                            type="checkbox"
+                            checked={Boolean(contact.isPrimary)}
+                            onChange={(e) => {
+                              const checked = e.target.checked;
+                              setCompanyContacts((prev) =>
+                                prev.map((row, i) =>
+                                  i === idx
+                                    ? { ...row, isPrimary: checked }
+                                    : row
+                                )
+                              );
+                            }}
+                            className="rounded border-slate-300 text-indigo-600"
+                          />
+                          <span>Primary Contact</span>
+                        </label>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <div className="md:col-span-2">
               <label className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1.5">
                 Website URL
               </label>
@@ -2112,22 +3087,149 @@ export default function WorkspaceSettingsCenter({
               />
             </div>
 
-            <div>
-              <label className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1.5">
-                Tax / Registration IDs (GSTIN / TAN / CIN)
-              </label>
-              <input
-                type="text"
-                value={companyTaxId}
-                onChange={(e) => setCompanyTaxId(e.target.value)}
-                placeholder="GSTIN: 27AABCO... • TAN: MUMO..."
-                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
-              />
+            {/* Separate Tax / Registration IDs (GSTIN / TAN / CIN) */}
+            <div className="md:col-span-2 rounded-2xl border border-slate-200/80 bg-slate-50/70 p-4 space-y-3">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1">
+                <div className="text-xs font-bold uppercase tracking-wider text-slate-700">
+                  Tax &amp; Statutory Registration IDs
+                </div>
+                <span className="text-[11px] text-slate-500">
+                  Auto-synced to Payslips, Invoices, Letterheads &amp; Document Studio
+                </span>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5">
+                <div>
+                  <label className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1.5">
+                    GSTIN
+                  </label>
+                  <input
+                    type="text"
+                    maxLength={15}
+                    value={companyGstin}
+                    onChange={(e) => {
+                      const cleaned = e.target.value
+                        .toUpperCase()
+                        .replace(/[^A-Z0-9]/g, "")
+                        .slice(0, 15);
+                      setCompanyGstin(cleaned);
+                      setTaxIdsEdited(true);
+                    }}
+                    placeholder="27AABCO1234F1Z5"
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-white text-sm font-mono uppercase focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                  />
+                  <div className="mt-1 text-[11px]">
+                    {!companyGstin ? (
+                      <span className="text-slate-400">
+                        15-char GSTIN (optional)
+                      </span>
+                    ) : /^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z]{1}[1-9A-Z]{1}Z[0-9A-Z]{1}$/.test(
+                        companyGstin
+                      ) ? (
+                      <span className="text-emerald-600 font-medium">
+                        Valid 15-char GSTIN format
+                      </span>
+                    ) : (
+                      <span className="text-amber-600">
+                        15-char format e.g. 27AABCO1234F1Z5 ({companyGstin.length}/15)
+                      </span>
+                    )}
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1.5">
+                    TAN
+                  </label>
+                  <input
+                    type="text"
+                    maxLength={10}
+                    value={companyTan}
+                    onChange={(e) => {
+                      const cleaned = e.target.value
+                        .toUpperCase()
+                        .replace(/[^A-Z0-9]/g, "")
+                        .slice(0, 10);
+                      setCompanyTan(cleaned);
+                      setTaxIdsEdited(true);
+                    }}
+                    placeholder="MUMO12345B"
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-white text-sm font-mono uppercase focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                  />
+                  <div className="mt-1 text-[11px]">
+                    {!companyTan ? (
+                      <span className="text-slate-400">
+                        10-char TAN (optional)
+                      </span>
+                    ) : /^[A-Z]{4}[0-9]{5}[A-Z]{1}$/.test(companyTan) ? (
+                      <span className="text-emerald-600 font-medium">
+                        Valid 10-char TAN format
+                      </span>
+                    ) : (
+                      <span className="text-amber-600">
+                        10-char format e.g. MUMO12345B ({companyTan.length}/10)
+                      </span>
+                    )}
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1.5">
+                    CIN
+                  </label>
+                  <input
+                    type="text"
+                    maxLength={21}
+                    value={companyCin}
+                    onChange={(e) => {
+                      const cleaned = e.target.value
+                        .toUpperCase()
+                        .replace(/[^A-Z0-9]/g, "")
+                        .slice(0, 21);
+                      setCompanyCin(cleaned);
+                      setTaxIdsEdited(true);
+                    }}
+                    placeholder="U72900MH2020PTC123456"
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-white text-sm font-mono uppercase focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                  />
+                  <div className="mt-1 text-[11px]">
+                    {!companyCin ? (
+                      <span className="text-slate-400">
+                        21-char CIN (optional)
+                      </span>
+                    ) : /^[LU][0-9]{5}[A-Z]{2}[0-9]{4}[A-Z]{3}[0-9]{6}$/.test(
+                        companyCin
+                      ) ? (
+                      <span className="text-emerald-600 font-medium">
+                        Valid 21-char CIN format
+                      </span>
+                    ) : (
+                      <span className="text-amber-600">
+                        21-char format e.g. U72900MH2020PTC123456 ({companyCin.length}/21)
+                      </span>
+                    )}
+                  </div>
+                </div>
+              </div>
+
+              <div className="px-3 py-2 rounded-xl bg-white border border-slate-200 text-xs text-slate-600 flex flex-wrap items-center gap-1.5">
+                <span className="font-semibold text-slate-700">
+                  Combined Tax Line:
+                </span>
+                <span className="font-mono text-slate-800">
+                  {composeCompanyTaxIdClient(companyGstin, companyTan, companyCin) ||
+                    (!taxIdsEdited && companyTaxId ? companyTaxId : "") ||
+                    "Not configured"}
+                </span>
+              </div>
             </div>
           </div>
 
           {/* Organization-Level Portal Theme Customizer */}
-          <div className="rounded-2xl border border-slate-200/90 bg-slate-50/70 p-5 space-y-5">
+          <div
+            id="org-section-portal-theme"
+            className="scroll-mt-24 rounded-2xl border border-slate-200/90 bg-slate-50/70 p-5 space-y-5"
+          >
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-200/80 pb-3.5">
               <div>
                 <div className="flex items-center gap-2">
@@ -2144,16 +3246,17 @@ export default function WorkspaceSettingsCenter({
               </div>
               <button
                 type="button"
-                onClick={() =>
+                onClick={() => {
                   setOrgPortalTheme((prev) => ({
                     ...DEFAULT_PORTAL_THEME,
                     dateFormat: prev.dateFormat,
                     timeFormat: prev.timeFormat,
-                  }))
-                }
-                className="px-3 py-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-100 text-xs font-semibold text-slate-700 inline-flex items-center gap-1.5 cursor-pointer self-start sm:self-auto"
+                  }));
+                  setHexDrafts({});
+                }}
+                className="h-9 px-3 rounded-xl border border-slate-200 bg-white hover:bg-slate-100 text-xs font-semibold text-slate-700 inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer self-start sm:self-auto"
               >
-                <RotateCcw className="w-3.5 h-3.5" />
+                <RotateCcw className="w-3.5 h-3.5 shrink-0" />
                 <span>Reset Default Theme</span>
               </button>
             </div>
@@ -2170,13 +3273,14 @@ export default function WorkspaceSettingsCenter({
                     <button
                       key={preset.id}
                       type="button"
-                      onClick={() =>
+                      onClick={() => {
                         setOrgPortalTheme((prev) => ({
                           ...preset.theme,
                           dateFormat: prev.dateFormat,
                           timeFormat: prev.timeFormat,
-                        }))
-                      }
+                        }));
+                        setHexDrafts({});
+                      }}
                       className={`text-left p-2.5 rounded-xl border transition cursor-pointer bg-white ${
                         isSelectedPreset
                           ? "border-indigo-600 ring-2 ring-indigo-500/25 shadow-xs"
@@ -2229,7 +3333,7 @@ export default function WorkspaceSettingsCenter({
                     <label className="block text-xs font-semibold text-slate-700 mb-1">
                       Sidebar Appearance Style
                     </label>
-                    <div className="grid grid-cols-3 gap-1.5">
+                    <div className="flex flex-wrap gap-1.5">
                       {(
                         [
                           { id: "dark", label: "Dark Slate" },
@@ -2240,7 +3344,7 @@ export default function WorkspaceSettingsCenter({
                         <button
                           key={mode.id}
                           type="button"
-                          onClick={() =>
+                          onClick={() => {
                             setOrgPortalTheme((prev) => ({
                               ...prev,
                               presetId: "custom",
@@ -2249,11 +3353,16 @@ export default function WorkspaceSettingsCenter({
                                 mode.id,
                                 prev.primaryColor
                               ),
-                            }))
-                          }
-                          className={`py-1.5 px-2 rounded-lg text-[11px] font-bold border transition cursor-pointer ${
+                            }));
+                            setHexDrafts((prev) => {
+                              const next = { ...prev };
+                              delete next.sidebarBg;
+                              return next;
+                            });
+                          }}
+                          className={`flex-1 min-w-fit h-8 px-2.5 rounded-lg text-[11px] font-bold border inline-flex items-center justify-center whitespace-nowrap transition cursor-pointer ${
                             orgPortalTheme.sidebarStyle === mode.id
-                              ? "bg-slate-900 text-white border-slate-900"
+                              ? "bg-indigo-600 text-white border-indigo-600"
                               : "bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100"
                           }`}
                         >
@@ -2267,7 +3376,7 @@ export default function WorkspaceSettingsCenter({
                     <label className="block text-xs font-semibold text-slate-700 mb-1">
                       Card Corner Style
                     </label>
-                    <div className="grid grid-cols-3 gap-1.5">
+                    <div className="flex flex-wrap gap-1.5">
                       {(
                         [
                           { id: "compact", label: "Sharp" },
@@ -2284,7 +3393,7 @@ export default function WorkspaceSettingsCenter({
                               cardRadius: rad.id,
                             }))
                           }
-                          className={`py-1.5 px-2 rounded-lg text-[11px] font-bold border transition cursor-pointer ${
+                          className={`flex-1 min-w-fit h-8 px-2.5 rounded-lg text-[11px] font-bold border inline-flex items-center justify-center whitespace-nowrap transition cursor-pointer ${
                             orgPortalTheme.cardRadius === rad.id
                               ? "bg-indigo-600 text-white border-indigo-600"
                               : "bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100"
@@ -2303,9 +3412,17 @@ export default function WorkspaceSettingsCenter({
                     <div className="flex items-center gap-2">
                       <input
                         type="color"
-                        value={orgPortalTheme.primaryColor}
+                        value={normalizeHexColor(
+                          orgPortalTheme.primaryColor,
+                          DEFAULT_PORTAL_THEME.primaryColor
+                        )}
                         onChange={(e) => {
                           const nextPrimary = e.target.value;
+                          setHexDrafts((prev) => {
+                            const next = { ...prev };
+                            delete next.primaryColor;
+                            return next;
+                          });
                           setOrgPortalTheme((prev) => ({
                             ...prev,
                             presetId: "custom",
@@ -2319,19 +3436,51 @@ export default function WorkspaceSettingsCenter({
                       />
                       <input
                         type="text"
-                        value={orgPortalTheme.primaryColor}
+                        value={
+                          hexDrafts.primaryColor ?? orgPortalTheme.primaryColor
+                        }
                         onChange={(e) => {
                           const val = e.target.value;
+                          setHexDrafts((prev) => ({
+                            ...prev,
+                            primaryColor: val,
+                          }));
+                          const trimmed = val.trim();
+                          if (/^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/.test(trimmed)) {
+                            const nextPrimary = normalizeHexColor(
+                              trimmed,
+                              orgPortalTheme.primaryColor
+                            );
+                            setOrgPortalTheme((prev) => ({
+                              ...prev,
+                              presetId: "custom",
+                              primaryColor: nextPrimary,
+                              ...(prev.sidebarStyle === "brand"
+                                ? deriveSidebarColorsForStyle("brand", nextPrimary)
+                                : {}),
+                            }));
+                          }
+                        }}
+                        onBlur={(e) => {
+                          const nextPrimary = normalizeHexColor(
+                            e.target.value,
+                            orgPortalTheme.primaryColor
+                          );
+                          setHexDrafts((prev) => {
+                            const next = { ...prev };
+                            delete next.primaryColor;
+                            return next;
+                          });
                           setOrgPortalTheme((prev) => ({
                             ...prev,
                             presetId: "custom",
-                            primaryColor: normalizeHexColor(
-                              val,
-                              prev.primaryColor
-                            ),
+                            primaryColor: nextPrimary,
+                            ...(prev.sidebarStyle === "brand"
+                              ? deriveSidebarColorsForStyle("brand", nextPrimary)
+                              : {}),
                           }));
                         }}
-                        className="flex-1 px-2.5 py-1.5 rounded-lg border border-slate-200 text-xs font-mono"
+                        className="flex-1 min-w-0 h-9 px-2.5 rounded-lg border border-slate-200 text-xs font-mono"
                       />
                     </div>
                   </div>
@@ -2343,14 +3492,26 @@ export default function WorkspaceSettingsCenter({
                     <div className="flex items-center gap-2">
                       <input
                         type="color"
-                        value={orgPortalTheme.sidebarBg}
+                        value={normalizeHexColor(
+                          orgPortalTheme.sidebarBg,
+                          DEFAULT_PORTAL_THEME.sidebarBg
+                        )}
                         onChange={(e) => {
                           const bg = e.target.value;
                           const light = isLightHexColor(bg);
+                          setHexDrafts((prev) => {
+                            const next = { ...prev };
+                            delete next.sidebarBg;
+                            return next;
+                          });
                           setOrgPortalTheme((prev) => ({
                             ...prev,
                             presetId: "custom",
-                            sidebarStyle: light ? "light" : prev.sidebarStyle === "light" ? "dark" : prev.sidebarStyle,
+                            sidebarStyle: light
+                              ? "light"
+                              : prev.sidebarStyle === "light"
+                              ? "dark"
+                              : prev.sidebarStyle,
                             sidebarBg: bg,
                             sidebarText: light ? "#1e293b" : "#e2e8f0",
                             sidebarBorder: light ? "#e2e8f0" : bg,
@@ -2360,21 +3521,59 @@ export default function WorkspaceSettingsCenter({
                       />
                       <input
                         type="text"
-                        value={orgPortalTheme.sidebarBg}
+                        value={hexDrafts.sidebarBg ?? orgPortalTheme.sidebarBg}
                         onChange={(e) => {
+                          const val = e.target.value;
+                          setHexDrafts((prev) => ({
+                            ...prev,
+                            sidebarBg: val,
+                          }));
+                          const trimmed = val.trim();
+                          if (/^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/.test(trimmed)) {
+                            const bg = normalizeHexColor(
+                              trimmed,
+                              orgPortalTheme.sidebarBg
+                            );
+                            const light = isLightHexColor(bg);
+                            setOrgPortalTheme((prev) => ({
+                              ...prev,
+                              presetId: "custom",
+                              sidebarStyle: light
+                                ? "light"
+                                : prev.sidebarStyle === "light"
+                                ? "dark"
+                                : prev.sidebarStyle,
+                              sidebarBg: bg,
+                              sidebarText: light ? "#1e293b" : "#e2e8f0",
+                              sidebarBorder: light ? "#e2e8f0" : bg,
+                            }));
+                          }
+                        }}
+                        onBlur={(e) => {
                           const bg = normalizeHexColor(
                             e.target.value,
                             orgPortalTheme.sidebarBg
                           );
                           const light = isLightHexColor(bg);
+                          setHexDrafts((prev) => {
+                            const next = { ...prev };
+                            delete next.sidebarBg;
+                            return next;
+                          });
                           setOrgPortalTheme((prev) => ({
                             ...prev,
                             presetId: "custom",
+                            sidebarStyle: light
+                              ? "light"
+                              : prev.sidebarStyle === "light"
+                              ? "dark"
+                              : prev.sidebarStyle,
                             sidebarBg: bg,
                             sidebarText: light ? "#1e293b" : "#e2e8f0",
+                            sidebarBorder: light ? "#e2e8f0" : bg,
                           }));
                         }}
-                        className="flex-1 px-2.5 py-1.5 rounded-lg border border-slate-200 text-xs font-mono"
+                        className="flex-1 min-w-0 h-9 px-2.5 rounded-lg border border-slate-200 text-xs font-mono"
                       />
                     </div>
                   </div>
@@ -2386,30 +3585,64 @@ export default function WorkspaceSettingsCenter({
                     <div className="flex items-center gap-2">
                       <input
                         type="color"
-                        value={orgPortalTheme.topbarBg}
-                        onChange={(e) =>
+                        value={normalizeHexColor(
+                          orgPortalTheme.topbarBg,
+                          DEFAULT_PORTAL_THEME.topbarBg
+                        )}
+                        onChange={(e) => {
+                          const topbarBg = e.target.value;
+                          setHexDrafts((prev) => {
+                            const next = { ...prev };
+                            delete next.topbarBg;
+                            return next;
+                          });
                           setOrgPortalTheme((prev) => ({
                             ...prev,
                             presetId: "custom",
-                            topbarBg: e.target.value,
-                          }))
-                        }
+                            topbarBg,
+                          }));
+                        }}
                         className="w-10 h-9 rounded-lg border border-slate-200 p-0.5 cursor-pointer bg-white"
                       />
                       <input
                         type="text"
-                        value={orgPortalTheme.topbarBg}
-                        onChange={(e) =>
+                        value={hexDrafts.topbarBg ?? orgPortalTheme.topbarBg}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          setHexDrafts((prev) => ({
+                            ...prev,
+                            topbarBg: val,
+                          }));
+                          const trimmed = val.trim();
+                          if (/^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/.test(trimmed)) {
+                            const topbarBg = normalizeHexColor(
+                              trimmed,
+                              orgPortalTheme.topbarBg
+                            );
+                            setOrgPortalTheme((prev) => ({
+                              ...prev,
+                              presetId: "custom",
+                              topbarBg,
+                            }));
+                          }
+                        }}
+                        onBlur={(e) => {
+                          const topbarBg = normalizeHexColor(
+                            e.target.value,
+                            orgPortalTheme.topbarBg
+                          );
+                          setHexDrafts((prev) => {
+                            const next = { ...prev };
+                            delete next.topbarBg;
+                            return next;
+                          });
                           setOrgPortalTheme((prev) => ({
                             ...prev,
                             presetId: "custom",
-                            topbarBg: normalizeHexColor(
-                              e.target.value,
-                              prev.topbarBg
-                            ),
-                          }))
-                        }
-                        className="flex-1 px-2.5 py-1.5 rounded-lg border border-slate-200 text-xs font-mono"
+                            topbarBg,
+                          }));
+                        }}
+                        className="flex-1 min-w-0 h-9 px-2.5 rounded-lg border border-slate-200 text-xs font-mono"
                       />
                     </div>
                   </div>
@@ -2421,30 +3654,64 @@ export default function WorkspaceSettingsCenter({
                     <div className="flex items-center gap-2">
                       <input
                         type="color"
-                        value={orgPortalTheme.canvasBg}
-                        onChange={(e) =>
+                        value={normalizeHexColor(
+                          orgPortalTheme.canvasBg,
+                          DEFAULT_PORTAL_THEME.canvasBg
+                        )}
+                        onChange={(e) => {
+                          const canvasBg = e.target.value;
+                          setHexDrafts((prev) => {
+                            const next = { ...prev };
+                            delete next.canvasBg;
+                            return next;
+                          });
                           setOrgPortalTheme((prev) => ({
                             ...prev,
                             presetId: "custom",
-                            canvasBg: e.target.value,
-                          }))
-                        }
+                            canvasBg,
+                          }));
+                        }}
                         className="w-10 h-9 rounded-lg border border-slate-200 p-0.5 cursor-pointer bg-white"
                       />
                       <input
                         type="text"
-                        value={orgPortalTheme.canvasBg}
-                        onChange={(e) =>
+                        value={hexDrafts.canvasBg ?? orgPortalTheme.canvasBg}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          setHexDrafts((prev) => ({
+                            ...prev,
+                            canvasBg: val,
+                          }));
+                          const trimmed = val.trim();
+                          if (/^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/.test(trimmed)) {
+                            const canvasBg = normalizeHexColor(
+                              trimmed,
+                              orgPortalTheme.canvasBg
+                            );
+                            setOrgPortalTheme((prev) => ({
+                              ...prev,
+                              presetId: "custom",
+                              canvasBg,
+                            }));
+                          }
+                        }}
+                        onBlur={(e) => {
+                          const canvasBg = normalizeHexColor(
+                            e.target.value,
+                            orgPortalTheme.canvasBg
+                          );
+                          setHexDrafts((prev) => {
+                            const next = { ...prev };
+                            delete next.canvasBg;
+                            return next;
+                          });
                           setOrgPortalTheme((prev) => ({
                             ...prev,
                             presetId: "custom",
-                            canvasBg: normalizeHexColor(
-                              e.target.value,
-                              prev.canvasBg
-                            ),
-                          }))
-                        }
-                        className="flex-1 px-2.5 py-1.5 rounded-lg border border-slate-200 text-xs font-mono"
+                            canvasBg,
+                          }));
+                        }}
+                        className="flex-1 min-w-0 h-9 px-2.5 rounded-lg border border-slate-200 text-xs font-mono"
                       />
                     </div>
                   </div>
@@ -2543,27 +3810,60 @@ export default function WorkspaceSettingsCenter({
             </div>
           </div>
 
-          <DateTimeFormatSettingsCard
-            value={{
-              dateFormat: orgPortalTheme.dateFormat,
-              timeFormat: orgPortalTheme.timeFormat,
-            }}
-            onChange={(next) =>
-              setOrgPortalTheme((prev) => ({
-                ...prev,
-                dateFormat: next.dateFormat,
-                timeFormat: next.timeFormat,
-              }))
-            }
-            orgLabel={brandName || "this organization"}
-            showSaveButton={false}
-          />
+          {/* Compact Date & Time Format Summary Card (deduplicated -> Tab 2) */}
+          <div className="rounded-2xl border border-slate-200/90 bg-slate-50/70 p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="space-y-1.5 min-w-0">
+              <div className="flex items-center gap-2">
+                <Clock className="w-4 h-4 text-indigo-600 shrink-0" />
+                <h3 className="text-sm font-bold text-slate-900">
+                  Date &amp; Time Display Format
+                </h3>
+              </div>
+              <div className="flex flex-wrap items-center gap-2 text-xs">
+                <span className="px-2.5 py-1 rounded-lg bg-white border border-slate-200 font-semibold text-slate-700">
+                  Date:{" "}
+                  <span className="font-mono text-indigo-700">
+                    {orgPortalTheme.dateFormat || DEFAULT_DATE_FORMAT}
+                  </span>
+                </span>
+                <span className="px-2.5 py-1 rounded-lg bg-white border border-slate-200 font-semibold text-slate-700">
+                  Time:{" "}
+                  <span className="font-mono text-indigo-700">
+                    {(orgPortalTheme.timeFormat || DEFAULT_TIME_FORMAT) ===
+                    "24h"
+                      ? "24-Hour"
+                      : "12-Hour (AM/PM)"}
+                  </span>
+                </span>
+                <span className="px-2.5 py-1 rounded-lg bg-indigo-50 border border-indigo-200 font-mono text-indigo-900 font-semibold">
+                  Preview:{" "}
+                  {formatDateWithPattern(
+                    "2026-04-15",
+                    orgPortalTheme.dateFormat || DEFAULT_DATE_FORMAT
+                  )}{" "}
+                  •{" "}
+                  {formatTimeWithPattern(
+                    "14:35",
+                    orgPortalTheme.timeFormat || DEFAULT_TIME_FORMAT
+                  )}
+                </span>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => handleTabSwitch("datetime")}
+              className="h-9 px-4 rounded-xl bg-white hover:bg-indigo-50 border border-indigo-200 text-indigo-700 text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition self-start sm:self-center shadow-2xs"
+            >
+              <span>Configure Date &amp; Time</span>
+              <ArrowRight className="w-3.5 h-3.5 shrink-0" />
+            </button>
+          </div>
 
           <div className="pt-2">
             <button
               type="submit"
               disabled={savingOrg}
-              className="px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 text-white text-sm font-semibold flex items-center gap-2 cursor-pointer shadow-xs"
+              className="min-h-10 py-2 px-5 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 text-white text-sm font-semibold inline-flex items-center gap-2 sm:whitespace-nowrap cursor-pointer shadow-xs"
             >
               <Save className="w-4 h-4" />
               <span>
@@ -2581,7 +3881,7 @@ export default function WorkspaceSettingsCenter({
 
       {/* TAB 1B: DATE & TIME FORMAT SETTINGS */}
       {activeTab === "datetime" && (
-        <div className="bg-white rounded-2xl border border-slate-200/80 p-5 sm:p-7 space-y-5">
+        <div className="bg-white rounded-2xl border border-slate-200/80 p-4 sm:p-6 space-y-5">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 pb-4">
             <div>
               <h2 className="text-lg font-bold text-slate-900 flex items-center gap-2">
@@ -2595,12 +3895,13 @@ export default function WorkspaceSettingsCenter({
               </p>
             </div>
             {organizations.length > 1 && (
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <label className="text-xs font-semibold text-slate-500 whitespace-nowrap">
                   Organization:
                 </label>
                 <select
                   aria-label="Select Organization for Date & Time Format"
+                  title={(() => { const o = organizations.find((x) => (x.id || "default") === (selectedOrgId === "__NEW__" ? activeOrganizationId || organizations[0]?.id || "default" : selectedOrgId)); return o ? orgFullLabel(o) : undefined; })()}
                   value={
                     selectedOrgId === "__NEW__"
                       ? activeOrganizationId || organizations[0]?.id || "default"
@@ -2618,14 +3919,12 @@ export default function WorkspaceSettingsCenter({
                       setOrgSavedMsg("");
                     }
                   }}
-                  className="px-3 py-1.5 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-800"
+                  className="h-9 py-0 px-3 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-800 min-w-[200px] max-w-full sm:max-w-[340px] truncate"
                 >
                   {organizations.map((org) => {
                     const orgId = org.id || "default";
                     return (
-                      <option key={orgId} value={orgId}>
-                        {org.brandName} ({org.companyName})
-                      </option>
+                      <option key={orgId} value={orgId} title={orgFullLabel(org)}>{orgShortLabel(org)}</option>
                     );
                   })}
                 </select>
@@ -2667,16 +3966,16 @@ export default function WorkspaceSettingsCenter({
 
       {/* TAB 2: MULTI-USER ACCOUNTS & EMPLOYEE EMAIL INVITES */}
       {activeTab === "users" && (
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 min-w-0">
           {/* Left: Invite / Add User Form */}
-          <div className="lg:col-span-5 space-y-4">
+          <div className="lg:col-span-5 min-w-0 space-y-4">
             <form
               onSubmit={handleCreateOrInviteUser}
-              className="bg-white rounded-2xl border border-slate-200/80 p-6 space-y-4"
+              className="w-full min-w-0 bg-white rounded-2xl border border-slate-200/80 p-4 sm:p-6 space-y-4"
             >
-              <div>
+              <div className="min-w-0">
                 <h2 className="text-base font-bold text-slate-900 flex items-center gap-2">
-                  <UserPlus className="w-4 h-4 text-indigo-600" />
+                  <UserPlus className="w-4 h-4 text-indigo-600 shrink-0" />
                   <span>Invite Employee or Add Login User</span>
                 </h2>
                 <p className="text-xs text-slate-500 mt-0.5">
@@ -2691,29 +3990,33 @@ export default function WorkspaceSettingsCenter({
                 </div>
               )}
 
-              <div>
+              <div className="min-w-0">
                 <label className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1">
                   Link to Existing Employee (Optional — for Employee Login)
                 </label>
                 <select
                   value={inviteEmployeeId}
                   onChange={(e) => setInviteEmployeeId(e.target.value)}
-                  className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm bg-white"
+                  className="w-full min-w-0 max-w-full h-10 py-0 px-3 rounded-xl border border-slate-200 text-sm bg-white whitespace-nowrap truncate"
                 >
                   <option value="">
-                    — Standalone Admin / Manager / Custom User —
+                    — Standalone User (No Employee Link) —
                   </option>
                   {employees.map((emp) => (
-                    <option key={emp.id} value={emp.id}>
+                    <option
+                      key={emp.id}
+                      value={emp.id}
+                      disabled={Boolean(emp.user)}
+                    >
                       {emp.empCode} — {emp.name} ({emp.department})
-                      {emp.user ? ` [Linked: ${emp.user.status}]` : ""}
+                      {emp.user ? " (Already has login)" : ""}
                     </option>
                   ))}
                 </select>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
+              <div className="grid grid-cols-1 sm:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)] gap-3 min-w-0">
+                <div className="min-w-0">
                   <label className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1">
                     Full Name *
                   </label>
@@ -2723,17 +4026,17 @@ export default function WorkspaceSettingsCenter({
                     value={inviteName}
                     onChange={(e) => setInviteName(e.target.value)}
                     placeholder="Employee / User Name"
-                    className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm"
+                    className="w-full min-w-0 max-w-full h-10 px-3 rounded-xl border border-slate-200 text-sm"
                   />
                 </div>
-                <div>
+                <div className="min-w-0">
                   <label className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1">
                     Assigned Role *
                   </label>
                   <select
                     value={inviteRole}
                     onChange={(e) => setInviteRole(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm bg-white font-semibold"
+                    className="w-full min-w-0 max-w-full h-10 py-0 px-3 rounded-xl border border-slate-200 text-sm bg-white font-semibold whitespace-nowrap truncate"
                   >
                     {(roles.length > 0
                       ? roles
@@ -2746,14 +4049,14 @@ export default function WorkspaceSettingsCenter({
                       .filter((r) => isAdmin || r.roleName !== "ADMIN")
                       .map((r) => (
                         <option key={r.roleName} value={r.roleName}>
-                          {r.label} ({r.roleName})
+                          {r.label || r.roleName}
                         </option>
                       ))}
                   </select>
                 </div>
               </div>
 
-              <div>
+              <div className="min-w-0">
                 <label className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1">
                   Working Organization *
                 </label>
@@ -2765,16 +4068,14 @@ export default function WorkspaceSettingsCenter({
                   <>
                     <select
                       value={inviteOrgId}
+                      title={(() => { const o = organizations.find((x) => (x.id || "default") === inviteOrgId); return o ? orgFullLabel(o) : undefined; })()}
                       onChange={(e) => setInviteOrgId(e.target.value)}
-                      className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm bg-white font-semibold"
+                      className="w-full min-w-0 max-w-full h-10 py-0 px-3 rounded-xl border border-slate-200 text-sm bg-white font-semibold whitespace-nowrap truncate"
                     >
                       {organizations.map((org) => {
                         const orgId = org.id || "default";
                         return (
-                          <option key={orgId} value={orgId}>
-                            {org.brandName} — {org.companyName}
-                            {org.isDefault ? " (Default)" : ""}
-                          </option>
+                          <option key={orgId} value={orgId} title={orgFullLabel(org)}>{orgShortLabel(org)}</option>
                         );
                       })}
                     </select>
@@ -2846,7 +4147,7 @@ export default function WorkspaceSettingsCenter({
                 )}
               </div>
 
-              <div>
+              <div className="min-w-0">
                 <label className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1">
                   Login Email Address *
                 </label>
@@ -2856,27 +4157,27 @@ export default function WorkspaceSettingsCenter({
                   value={inviteEmail}
                   onChange={(e) => setInviteEmail(e.target.value)}
                   placeholder="employee@company.com"
-                  className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm"
+                  className="w-full min-w-0 max-w-full px-3 py-2 rounded-xl border border-slate-200 text-sm"
                 />
               </div>
 
               {/* Password Setup Method */}
-              <div>
+              <div className="min-w-0">
                 <label className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1.5">
                   Password Setup Method
                 </label>
-                <div className="grid grid-cols-2 gap-2">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 min-w-0">
                   <button
                     type="button"
                     onClick={() => setInviteMode("INVITE")}
-                    className={`p-2.5 rounded-xl border text-left transition cursor-pointer ${
+                    className={`min-w-0 p-2.5 rounded-xl border text-left transition cursor-pointer ${
                       inviteMode === "INVITE"
                         ? "border-indigo-600 bg-indigo-50/70 text-indigo-900"
                         : "border-slate-200 text-slate-600 hover:bg-slate-50"
                     }`}
                   >
                     <div className="text-xs font-bold flex items-center gap-1.5">
-                      <Mail className="w-3.5 h-3.5 text-indigo-600" />
+                      <Mail className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
                       <span>Invite via Email</span>
                     </div>
                     <div className="text-[10px] text-slate-500 mt-0.5">
@@ -2887,14 +4188,14 @@ export default function WorkspaceSettingsCenter({
                   <button
                     type="button"
                     onClick={() => setInviteMode("PASSWORD")}
-                    className={`p-2.5 rounded-xl border text-left transition cursor-pointer ${
+                    className={`min-w-0 p-2.5 rounded-xl border text-left transition cursor-pointer ${
                       inviteMode === "PASSWORD"
                         ? "border-indigo-600 bg-indigo-50/70 text-indigo-900"
                         : "border-slate-200 text-slate-600 hover:bg-slate-50"
                     }`}
                   >
                     <div className="text-xs font-bold flex items-center gap-1.5">
-                      <KeyRound className="w-3.5 h-3.5 text-indigo-600" />
+                      <KeyRound className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
                       <span>Set Password Now</span>
                     </div>
                     <div className="text-[10px] text-slate-500 mt-0.5">
@@ -2905,7 +4206,7 @@ export default function WorkspaceSettingsCenter({
               </div>
 
               {inviteMode === "PASSWORD" && (
-                <div>
+                <div className="min-w-0">
                   <label className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1">
                     Initial Password *
                   </label>
@@ -2916,7 +4217,7 @@ export default function WorkspaceSettingsCenter({
                     value={directPassword}
                     onChange={(e) => setDirectPassword(e.target.value)}
                     placeholder="Minimum 4 characters"
-                    className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm"
+                    className="w-full min-w-0 max-w-full h-10 px-3 rounded-xl border border-slate-200 text-sm"
                   />
                 </div>
               )}
@@ -2924,7 +4225,7 @@ export default function WorkspaceSettingsCenter({
               <button
                 type="submit"
                 disabled={savingUser}
-                className="w-full py-2.5 px-4 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 text-white text-sm font-semibold flex items-center justify-center gap-2 cursor-pointer"
+                className="w-full h-10 px-4 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 text-white text-sm font-semibold inline-flex items-center justify-center gap-2 whitespace-nowrap cursor-pointer"
               >
                 {inviteMode === "INVITE" ? (
                   <>
@@ -2977,16 +4278,16 @@ export default function WorkspaceSettingsCenter({
                     onClick={() =>
                       copyToClipboard(latestInviteResult.inviteUrl)
                     }
-                    className="px-3 py-1.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
+                    className="h-8 px-3 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
                   >
                     {copiedUrl === latestInviteResult.inviteUrl ? (
                       <>
-                        <Check className="w-3.5 h-3.5" />
+                        <Check className="w-3.5 h-3.5 shrink-0" />
                         <span>Copied!</span>
                       </>
                     ) : (
                       <>
-                        <Copy className="w-3.5 h-3.5" />
+                        <Copy className="w-3.5 h-3.5 shrink-0" />
                         <span>Copy Invite Link</span>
                       </>
                     )}
@@ -2994,9 +4295,9 @@ export default function WorkspaceSettingsCenter({
 
                   <a
                     href={latestInviteResult.mailtoUrl}
-                    className="px-3 py-1.5 rounded-xl bg-white hover:bg-emerald-100 border border-emerald-300 text-emerald-900 text-xs font-semibold flex items-center gap-1.5"
+                    className="h-8 px-3 rounded-xl bg-white hover:bg-emerald-100 border border-emerald-300 text-emerald-900 text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap"
                   >
-                    <Mail className="w-3.5 h-3.5" />
+                    <Mail className="w-3.5 h-3.5 shrink-0" />
                     <span>Open in Mail App</span>
                   </a>
 
@@ -3004,9 +4305,9 @@ export default function WorkspaceSettingsCenter({
                     href={latestInviteResult.inviteUrl}
                     target="_blank"
                     rel="noreferrer"
-                    className="px-3 py-1.5 rounded-xl bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 text-xs font-semibold flex items-center gap-1.5"
+                    className="h-8 px-3 rounded-xl bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap"
                   >
-                    <ExternalLink className="w-3.5 h-3.5" />
+                    <ExternalLink className="w-3.5 h-3.5 shrink-0" />
                     <span>Open Set-Password Page</span>
                   </a>
                 </div>
@@ -3015,21 +4316,146 @@ export default function WorkspaceSettingsCenter({
           </div>
 
           {/* Right: Multi-User Directory */}
-          <div className="lg:col-span-7 bg-white rounded-2xl border border-slate-200/80 overflow-hidden">
-            <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between">
-              <div>
-                <h3 className="font-bold text-slate-900 text-base">
-                  Workspace Login Accounts ({users.length})
-                </h3>
-                <p className="text-xs text-slate-500">
-                  Admins, Managers & Employees who can sign in or have pending
-                  email invites
-                </p>
+          <div className="lg:col-span-7 min-w-0 bg-white rounded-2xl border border-slate-200/80 overflow-hidden">
+            <div className="px-4 sm:px-6 py-4 border-b border-slate-100 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h3 className="font-bold text-slate-900 text-base">
+                    Workspace Login Accounts (
+                    {hasActiveUserFilters
+                      ? `${filteredUsers.length} of ${users.length}`
+                      : users.length}
+                    )
+                  </h3>
+                  <p className="text-xs text-slate-500">
+                    Admins, Managers & Employees who can sign in or have pending
+                    email invites
+                  </p>
+                </div>
+                {hasActiveUserFilters && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setUserSearch("");
+                      setUserRoleFilter("ALL");
+                      setUserStatusFilter("ALL");
+                      setUserOrgFilter("ALL");
+                    }}
+                    className="h-8 px-2.5 rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 text-xs font-semibold text-slate-700 inline-flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer transition"
+                  >
+                    <X className="w-3.5 h-3.5 shrink-0" />
+                    <span>Clear Filters</span>
+                  </button>
+                )}
+              </div>
+
+              {/* Search & Role / Status / Organization Filter Row */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 2xl:grid-cols-[minmax(240px,1.6fr)_1fr_1fr_1fr] gap-2">
+                <div className="relative min-w-0 sm:min-w-[240px]">
+                  <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    type="text"
+                    value={userSearch}
+                    onChange={(e) => setUserSearch(e.target.value)}
+                    placeholder="Search by name or email..."
+                    aria-label="Search users by name or email"
+                    className="w-full min-w-0 sm:min-w-[240px] h-9 pl-8 pr-7 rounded-xl border border-slate-200 bg-slate-50/70 focus:bg-white text-xs text-slate-800 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                  />
+                  {userSearch && (
+                    <button
+                      type="button"
+                      onClick={() => setUserSearch("")}
+                      aria-label="Clear user search"
+                      className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 cursor-pointer"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                </div>
+
+                <select
+                  aria-label="Filter by Role"
+                  value={userRoleFilter}
+                  onChange={(e) => setUserRoleFilter(e.target.value)}
+                  className="h-9 py-0 px-2.5 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-700 min-w-0 max-w-full truncate whitespace-nowrap cursor-pointer focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                >
+                  <option value="ALL">All Roles</option>
+                  {availableUserFilterRoles.map((r) => (
+                    <option key={r.roleName} value={r.roleName}>
+                      {r.label}
+                    </option>
+                  ))}
+                </select>
+
+                <select
+                  aria-label="Filter by Status"
+                  value={userStatusFilter}
+                  onChange={(e) => setUserStatusFilter(e.target.value)}
+                  className="h-9 py-0 px-2.5 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-700 min-w-0 max-w-full truncate whitespace-nowrap cursor-pointer focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                >
+                  <option value="ALL">All Statuses</option>
+                  <option value="ACTIVE">ACTIVE</option>
+                  <option value="INVITED">INVITED</option>
+                  <option value="DISABLED">DISABLED</option>
+                </select>
+
+                <select
+                  aria-label="Filter by Organization"
+                  value={userOrgFilter}
+                  onChange={(e) => setUserOrgFilter(e.target.value)}
+                  className="h-9 py-0 px-2.5 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-700 min-w-0 max-w-full truncate whitespace-nowrap cursor-pointer focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                >
+                  <option value="ALL">All Organizations</option>
+                  {organizations.map((org) => {
+                    const orgId = org.id || "default";
+                    return (
+                      <option
+                        key={orgId}
+                        value={orgId}
+                        title={orgFullLabel(org)}
+                      >
+                        {orgShortLabel(org)}
+                      </option>
+                    );
+                  })}
+                </select>
               </div>
             </div>
 
+            {userActionError && (
+              <div className="mx-4 sm:mx-6 mt-4 p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-medium">
+                {userActionError}
+              </div>
+            )}
+
             <div className="divide-y divide-slate-100">
-              {users.map((u) => {
+              {filteredUsers.length === 0 ? (
+                <div className="p-8 text-center space-y-2">
+                  <div className="text-sm font-semibold text-slate-700">
+                    No matching user accounts
+                  </div>
+                  <p className="text-xs text-slate-500">
+                    Try adjusting your search query or clearing the active
+                    role, status, or organization filters.
+                  </p>
+                  {hasActiveUserFilters && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setUserSearch("");
+                        setUserRoleFilter("ALL");
+                        setUserStatusFilter("ALL");
+                        setUserOrgFilter("ALL");
+                      }}
+                      className="mt-1 h-8 px-3 rounded-xl border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 text-xs font-semibold text-indigo-700 inline-flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <RotateCcw className="w-3.5 h-3.5" />
+                      <span>Reset Filters</span>
+                    </button>
+                  )}
+                </div>
+              ) : (
+                filteredUsers.map((u) => {
                 const isSelf = user?.id === u.id;
                 const userIsAdmin = u.role === "ADMIN";
                 const primaryOrgId =
@@ -3054,213 +4480,214 @@ export default function WorkspaceSettingsCenter({
                 return (
                   <div
                     key={u.id}
-                    className="p-4 sm:px-6 space-y-3 hover:bg-slate-50/60"
+                    className="p-4 sm:px-6 space-y-3 hover:bg-slate-50/60 transition-colors"
                   >
-                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                      <div className="space-y-1 min-w-0">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <span className="font-bold text-sm text-slate-900">
-                            {u.name}
+                    {/* Identity Header Row — full breathing room */}
+                    <div className="space-y-1.5 min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="font-bold text-sm text-slate-900 break-words">
+                          {u.name}
+                        </span>
+                        <span
+                          className={`text-[10px] font-bold px-2 py-0.5 rounded-full uppercase whitespace-nowrap shrink-0 ${
+                            u.status === "ACTIVE"
+                              ? "bg-emerald-50 text-emerald-700"
+                              : u.status === "INVITED" ||
+                                u.status === "PENDING_VERIFICATION"
+                              ? "bg-amber-50 text-amber-700"
+                              : "bg-rose-50 text-rose-700"
+                          }`}
+                        >
+                          {u.status}
+                        </span>
+                        {isSelf && (
+                          <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 whitespace-nowrap shrink-0">
+                            You
                           </span>
-                          <span
-                            className={`text-[10px] font-bold px-2 py-0.5 rounded-full uppercase ${
-                              u.status === "ACTIVE"
-                                ? "bg-emerald-50 text-emerald-700"
-                                : u.status === "INVITED" ||
-                                  u.status === "PENDING_VERIFICATION"
-                                ? "bg-amber-50 text-amber-700"
-                                : "bg-rose-50 text-rose-700"
-                            }`}
-                          >
-                            {u.status}
-                          </span>
-                          {isSelf && (
-                            <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700">
-                              You
-                            </span>
-                          )}
-                        </div>
-                        <div className="text-xs text-slate-500">{u.email}</div>
-                        <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
-                          {userIsAdmin ? (
-                            <span className="text-indigo-700 font-semibold inline-flex items-center gap-1">
-                              <Building2 className="w-3 h-3" />
-                              <span>All Organizations (Admin Global Access)</span>
-                            </span>
-                          ) : assignedList.length > 0 ? (
-                            <>
-                              <span className="text-emerald-700 font-medium inline-flex items-center gap-1">
-                                <Building2 className="w-3 h-3" />
-                                <span>
-                                  {assignedList.length > 1
-                                    ? `${assignedList.length} Assigned Orgs (Can Switch):`
-                                    : "Assigned Org (Single):"}
-                                </span>
-                              </span>
-                              {assignedList.map((oid) => {
-                                const orgObj = organizations.find(
-                                  (o) => o.id === oid
-                                );
-                                return (
-                                  <span
-                                    key={oid}
-                                    className="px-2 py-0.5 rounded-md bg-slate-100 border border-slate-200 text-[10px] font-semibold text-slate-700"
-                                  >
-                                    {orgObj?.brandName || oid}
-                                  </span>
-                                );
-                              })}
-                            </>
-                          ) : null}
-                        </div>
-                        {u.employee && (
-                          <div className="text-[11px] text-indigo-600 font-medium">
-                            Linked Employee: {u.employee.empCode} •{" "}
-                            {u.employee.department} ({u.employee.designation})
-                          </div>
-                        )}
-                        {u.status === "INVITED" && u.inviteUrl && (
-                          <div className="flex flex-wrap items-center gap-2 pt-1">
-                            <button
-                              type="button"
-                              onClick={() => copyToClipboard(u.inviteUrl!)}
-                              className="text-[11px] font-semibold text-indigo-600 hover:underline flex items-center gap-1 cursor-pointer"
-                            >
-                              <Copy className="w-3 h-3" />
-                              <span>
-                                {copiedUrl === u.inviteUrl
-                                  ? "Invite Link Copied!"
-                                  : "Copy Invite Link"}
-                              </span>
-                            </button>
-                            <a
-                              href={u.inviteUrl}
-                              target="_blank"
-                              rel="noreferrer"
-                              className="text-[11px] font-semibold text-emerald-700 hover:underline flex items-center gap-1"
-                            >
-                              <ExternalLink className="w-3 h-3" />
-                              <span>Set Password Link</span>
-                            </a>
-                          </div>
                         )}
                       </div>
-
-                      <div className="flex flex-wrap items-center gap-2 shrink-0">
+                      <div className="text-xs text-slate-500 break-all">
+                        {u.email}
+                      </div>
+                      <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
                         {userIsAdmin ? (
-                          <span className="px-2.5 py-1.5 rounded-xl border border-indigo-200 bg-indigo-50 text-[11px] font-semibold text-indigo-800">
-                            All Organizations
+                          <span className="text-indigo-700 font-semibold inline-flex items-center gap-1">
+                            <Building2 className="w-3 h-3 shrink-0" />
+                            <span>All Organizations (Admin Global Access)</span>
                           </span>
-                        ) : (
+                        ) : assignedList.length > 0 ? (
                           <>
-                            <select
-                              title="Primary Assigned Organization"
-                              value={
-                                u.organizationId ||
-                                u.employee?.organizationId ||
-                                ""
-                              }
-                              onChange={(e) =>
-                                handleChangeUserOrganization(u.id, e.target.value)
-                              }
-                              className="px-2.5 py-1.5 rounded-xl border border-slate-200 text-xs font-semibold text-slate-700 bg-white max-w-[165px]"
-                            >
-                              <option value="">Default Organization</option>
-                              {organizations.map((org) => {
-                                const orgId = org.id || "default";
-                                return (
-                                  <option key={orgId} value={orgId}>
-                                    {org.brandName}
-                                  </option>
-                                );
-                              })}
-                            </select>
-
-                            {organizations.length > 1 && (
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  if (isEditingOrgs) {
-                                    setEditingOrgsUserId(null);
-                                  } else {
-                                    setEditingOrgsUserId(u.id);
-                                    setEditingAllowedOrgIds(
-                                      assignedList.length > 0
-                                        ? assignedList
-                                        : primaryOrgId
-                                        ? [primaryOrgId]
-                                        : []
-                                    );
-                                  }
-                                }}
-                                title="Assign single or multiple organizations to this account"
-                                className={`px-2.5 py-1.5 rounded-xl border text-xs font-semibold flex items-center gap-1 cursor-pointer ${
-                                  isEditingOrgs
-                                    ? "border-indigo-600 bg-indigo-50 text-indigo-800"
-                                    : "border-slate-200 bg-white hover:bg-slate-50 text-slate-700"
-                                }`}
-                              >
-                                <Building2 className="w-3 h-3 text-indigo-600" />
-                                <span>Orgs ({assignedList.length || 1})</span>
-                              </button>
-                            )}
+                            <span className="text-emerald-700 font-medium inline-flex items-center gap-1">
+                              <Building2 className="w-3 h-3 shrink-0" />
+                              <span>
+                                {assignedList.length > 1
+                                  ? `${assignedList.length} Assigned Orgs (Can Switch):`
+                                  : "Assigned Org (Single):"}
+                              </span>
+                            </span>
+                            {assignedList.map((oid) => {
+                              const orgObj = organizations.find(
+                                (o) => o.id === oid
+                              );
+                              return (
+                                <span
+                                  key={oid}
+                                  className="px-2 py-0.5 rounded-md bg-slate-100 border border-slate-200 text-[10px] font-semibold text-slate-700 whitespace-nowrap"
+                                >
+                                  {orgObj?.brandName || oid}
+                                </span>
+                              );
+                            })}
                           </>
-                        )}
-
-                        <select
-                          value={u.role}
-                          disabled={isSelf && u.role === "ADMIN"}
-                          onChange={(e) =>
-                            handleChangeUserRole(u.id, e.target.value)
-                          }
-                          className="px-2.5 py-1.5 rounded-xl border border-slate-200 text-xs font-bold text-slate-800 bg-white"
-                        >
-                          {(roles.length > 0
-                            ? roles
-                            : [
-                                { roleName: "ADMIN", label: "Administrator" },
-                                { roleName: "MANAGER", label: "Manager" },
-                                { roleName: "EMPLOYEE", label: "Employee" },
-                              ]
-                          )
-                            .filter((r) => isAdmin || r.roleName !== "ADMIN")
-                            .map((r) => (
-                              <option key={r.roleName} value={r.roleName}>
-                                {r.roleName}
-                              </option>
-                            ))}
-                        </select>
-
-                        <button
-                          type="button"
-                          onClick={() => handleResendInvite(u)}
-                          title="Send / Reset Password Invite Link"
-                          className="px-2.5 py-1.5 rounded-xl border border-slate-200 hover:bg-indigo-50 hover:border-indigo-200 text-xs font-semibold text-slate-700 flex items-center gap-1 cursor-pointer"
-                        >
-                          <RefreshCw className="w-3 h-3 text-indigo-600" />
-                          <span>Invite Link</span>
-                        </button>
-
-                        {!isSelf && (
-                          <>
-                            <button
-                              type="button"
-                              onClick={() => handleToggleUserStatus(u)}
-                              className="px-2.5 py-1.5 rounded-xl border border-slate-200 hover:bg-slate-100 text-xs font-medium text-slate-600 cursor-pointer"
-                            >
-                              {u.status === "DISABLED" ? "Enable" : "Disable"}
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => handleDeleteUser(u)}
-                              title="Delete Account"
-                              className="p-1.5 rounded-xl text-slate-400 hover:text-rose-600 hover:bg-rose-50 cursor-pointer"
-                            >
-                              <Trash2 className="w-4 h-4" />
-                            </button>
-                          </>
-                        )}
+                        ) : null}
                       </div>
+                      {u.employee && (
+                        <div className="text-[11px] text-indigo-600 font-medium">
+                          Linked Employee: {u.employee.empCode} •{" "}
+                          {u.employee.department} ({u.employee.designation})
+                        </div>
+                      )}
+                      {u.status === "INVITED" && u.inviteUrl && (
+                        <div className="flex flex-wrap items-center gap-3 pt-0.5">
+                          <button
+                            type="button"
+                            onClick={() => copyToClipboard(u.inviteUrl!)}
+                            className="text-[11px] font-semibold text-indigo-600 hover:underline inline-flex items-center gap-1 whitespace-nowrap cursor-pointer"
+                          >
+                            <Copy className="w-3 h-3 shrink-0" />
+                            <span>
+                              {copiedUrl === u.inviteUrl
+                                ? "Invite Link Copied!"
+                                : "Copy Invite Link"}
+                            </span>
+                          </button>
+                          <a
+                            href={u.inviteUrl}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="text-[11px] font-semibold text-emerald-700 hover:underline inline-flex items-center gap-1 whitespace-nowrap"
+                          >
+                            <ExternalLink className="w-3 h-3 shrink-0" />
+                            <span>Set Password Link</span>
+                          </a>
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Control Bar — uniform height & balanced alignment */}
+                    <div className="flex flex-wrap items-center gap-2 pt-2.5 border-t border-slate-100">
+                      {userIsAdmin ? (
+                        <span className="h-8 px-2.5 rounded-lg border border-indigo-200 bg-indigo-50 text-xs font-semibold text-indigo-800 inline-flex items-center whitespace-nowrap shrink-0">
+                          All Organizations
+                        </span>
+                      ) : (
+                        <>
+                          <select
+                            title={(() => { const o = organizations.find((x) => (x.id || "default") === (u.organizationId || u.employee?.organizationId || "")); return o ? orgFullLabel(o) : "Primary Assigned Organization"; })()}
+                            value={
+                              u.organizationId ||
+                              u.employee?.organizationId ||
+                              ""
+                            }
+                            onChange={(e) =>
+                              handleChangeUserOrganization(u.id, e.target.value)
+                            }
+                            className="h-9 py-0 px-2.5 rounded-lg border border-slate-200 text-xs font-semibold text-slate-700 bg-white w-auto min-w-[160px] max-w-[220px] truncate cursor-pointer"
+                          >
+                            <option value="">Default Organization</option>
+                            {organizations.map((org) => {
+                              const orgId = org.id || "default";
+                              return (
+                                <option key={orgId} value={orgId} title={orgFullLabel(org)}>{orgShortLabel(org)}</option>
+                              );
+                            })}
+                          </select>
+
+                          {organizations.length > 1 && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                if (isEditingOrgs) {
+                                  setEditingOrgsUserId(null);
+                                } else {
+                                  setEditingOrgsUserId(u.id);
+                                  setEditingAllowedOrgIds(
+                                    assignedList.length > 0
+                                      ? assignedList
+                                      : primaryOrgId
+                                      ? [primaryOrgId]
+                                      : []
+                                  );
+                                }
+                              }}
+                              title="Assign single or multiple organizations to this account"
+                              className={`h-8 px-2.5 rounded-lg border text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition ${
+                                isEditingOrgs
+                                  ? "border-indigo-600 bg-indigo-50 text-indigo-800"
+                                  : "border-slate-200 bg-white hover:bg-slate-50 text-slate-700"
+                              }`}
+                            >
+                              <Building2 className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
+                              <span>Orgs ({assignedList.length || 1})</span>
+                            </button>
+                          )}
+                        </>
+                      )}
+
+                      <select
+                        title="Account Role"
+                        value={u.role}
+                        disabled={isSelf && u.role === "ADMIN"}
+                        onChange={(e) =>
+                          handleChangeUserRole(u.id, e.target.value)
+                        }
+                        className="h-9 py-0 px-2.5 rounded-lg border border-slate-200 text-xs font-bold text-slate-800 bg-white w-auto min-w-[125px] truncate cursor-pointer"
+                      >
+                        {(roles.length > 0
+                          ? roles
+                          : [
+                              { roleName: "ADMIN", label: "Administrator" },
+                              { roleName: "MANAGER", label: "Manager" },
+                              { roleName: "EMPLOYEE", label: "Employee" },
+                            ]
+                        )
+                          .filter((r) => isAdmin || r.roleName !== "ADMIN")
+                          .map((r) => (
+                            <option key={r.roleName} value={r.roleName}>
+                              {r.roleName}
+                            </option>
+                          ))}
+                      </select>
+
+                      <button
+                        type="button"
+                        onClick={() => handleResendInvite(u)}
+                        title="Send / Reset Password Invite Link"
+                        className="h-8 px-2.5 rounded-lg border border-slate-200 bg-white hover:bg-indigo-50 hover:border-indigo-200 text-xs font-semibold text-slate-700 inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition"
+                      >
+                        <RefreshCw className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
+                        <span>Invite Link</span>
+                      </button>
+
+                      {!isSelf && (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => handleToggleUserStatus(u)}
+                            className="h-8 px-2.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-xs font-semibold text-slate-600 inline-flex items-center justify-center whitespace-nowrap shrink-0 cursor-pointer transition"
+                          >
+                            {u.status === "DISABLED" ? "Enable" : "Disable"}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteUser(u)}
+                            title="Delete Account"
+                            className="ml-auto h-8 w-8 rounded-lg border border-transparent hover:border-rose-200 text-slate-400 hover:text-rose-600 hover:bg-rose-50 inline-flex items-center justify-center shrink-0 cursor-pointer transition"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        </>
+                      )}
                     </div>
 
                     {isEditingOrgs && !userIsAdmin && (
@@ -3275,7 +4702,7 @@ export default function WorkspaceSettingsCenter({
                             return (
                               <label
                                 key={oid}
-                                className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-xs font-semibold cursor-pointer ${
+                                className={`h-8 inline-flex items-center gap-1.5 px-2.5 rounded-lg border text-xs font-semibold whitespace-nowrap cursor-pointer ${
                                   checked
                                     ? "bg-indigo-600 text-white border-indigo-600"
                                     : "bg-white text-slate-700 border-slate-200 hover:bg-slate-50"
@@ -3302,7 +4729,7 @@ export default function WorkspaceSettingsCenter({
                             );
                           })}
                         </div>
-                        <div className="flex items-center gap-2">
+                        <div className="flex flex-wrap items-center gap-2">
                           <button
                             type="button"
                             disabled={
@@ -3311,14 +4738,14 @@ export default function WorkspaceSettingsCenter({
                             onClick={() =>
                               handleSaveUserAllowedOrgs(u.id, editingAllowedOrgIds)
                             }
-                            className="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white text-xs font-semibold cursor-pointer"
+                            className="h-8 px-3 rounded-lg bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white text-xs font-semibold inline-flex items-center whitespace-nowrap cursor-pointer"
                           >
                             {savingUserOrgs ? "Saving..." : "Save Assigned Orgs"}
                           </button>
                           <button
                             type="button"
                             onClick={() => setEditingOrgsUserId(null)}
-                            className="px-3 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 cursor-pointer"
+                            className="h-8 px-3 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 inline-flex items-center whitespace-nowrap cursor-pointer"
                           >
                             Cancel
                           </button>
@@ -3327,7 +4754,7 @@ export default function WorkspaceSettingsCenter({
                     )}
                   </div>
                 );
-              })}
+              }))}
             </div>
           </div>
         </div>
@@ -3335,7 +4762,7 @@ export default function WorkspaceSettingsCenter({
 
       {/* TAB 3: ROLE MODULE & SUB-MODULE ACCESS MATRIX */}
       {activeTab === "module-access" && (
-        <div className="bg-white rounded-2xl border border-slate-200/80 p-6 space-y-6">
+        <div className="bg-white rounded-2xl border border-slate-200/80 p-4 sm:p-6 space-y-6">
           {/* Role Selector & Create Custom Role */}
           <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 border-b border-slate-100 pb-5">
             <div className="space-y-2">
@@ -3349,8 +4776,8 @@ export default function WorkspaceSettingsCenter({
                     <button
                       key={r.roleName}
                       type="button"
-                      onClick={() => setSelectedRoleCode(r.roleName)}
-                      className={`px-3.5 py-2 rounded-xl border text-xs font-bold flex items-center gap-2 transition cursor-pointer ${
+                      onClick={() => handleSelectRole(r.roleName)}
+                      className={`h-9 px-3.5 rounded-xl border text-xs font-bold inline-flex items-center gap-2 whitespace-nowrap shrink-0 transition cursor-pointer ${
                         active
                           ? "border-indigo-600 bg-indigo-600 text-white shadow-xs"
                           : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
@@ -3358,7 +4785,7 @@ export default function WorkspaceSettingsCenter({
                     >
                       <span>{r.label}</span>
                       <span
-                        className={`text-[10px] px-1.5 py-0.2 rounded ${
+                        className={`text-[10px] px-1.5 py-0.5 rounded leading-none ${
                           active
                             ? "bg-white/20 text-white"
                             : "bg-slate-100 text-slate-500"
@@ -3374,34 +4801,40 @@ export default function WorkspaceSettingsCenter({
 
             <form
               onSubmit={handleCreateCustomRole}
-              className="flex items-center gap-2"
+              className="flex flex-wrap items-center gap-2 w-full lg:w-auto shrink-0"
             >
               <input
                 type="text"
                 value={newRoleLabel}
                 onChange={(e) => setNewRoleLabel(e.target.value)}
                 placeholder="New Role (e.g. HR Executive)"
-                className="px-3 py-2 rounded-xl border border-slate-200 text-xs w-48"
+                className="h-9 px-3 rounded-xl border border-slate-200 text-xs w-full sm:w-48"
               />
               <button
                 type="submit"
                 disabled={creatingRole || !newRoleLabel.trim()}
-                className="px-3 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 disabled:opacity-50 text-white text-xs font-semibold flex items-center gap-1 cursor-pointer"
+                className="h-9 px-3.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
               >
-                <Plus className="w-3.5 h-3.5" />
+                <Plus className="w-3.5 h-3.5 shrink-0" />
                 <span>Add Role</span>
               </button>
               {selectedRoleObj && !selectedRoleObj.isSystem && (
                 <button
                   type="button"
                   onClick={() => handleDeleteCustomRole(selectedRoleCode)}
-                  className="px-2.5 py-2 rounded-xl border border-rose-200 text-rose-600 hover:bg-rose-50 text-xs font-semibold cursor-pointer"
+                  className="h-9 px-3 rounded-xl border border-rose-200 text-rose-600 hover:bg-rose-50 text-xs font-semibold inline-flex items-center whitespace-nowrap shrink-0 cursor-pointer"
                 >
                   Delete Role
                 </button>
               )}
             </form>
           </div>
+
+          {roleErrorMsg && (
+            <div className="p-3.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-semibold">
+              {roleErrorMsg}
+            </div>
+          )}
 
           {roleSavedMsg && (
             <div className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-semibold flex items-center gap-2">
@@ -3410,13 +4843,32 @@ export default function WorkspaceSettingsCenter({
             </div>
           )}
 
-          {selectedRoleCode === "ADMIN" ? (
-            <div className="p-4 rounded-2xl bg-indigo-50/70 border border-indigo-200 text-xs text-indigo-900 font-medium">
-              <b>Administrator (`ADMIN`)</b> is a protected system super-role and
-              permanently retains full <b>Read & Write</b> access to all modules
-              and sub-modules so you can never lock yourself out. Select{" "}
-              <b>Manager</b>, <b>Employee</b>, or create a custom role above to
-              customize limited module/sub-module access!
+          {isFullAccessRole(selectedRoleCode) ? (
+            <div className="p-4 rounded-2xl bg-indigo-50/70 border border-indigo-200 text-xs text-indigo-900 font-medium space-y-1.5">
+              {selectedRoleCode === "ADMIN" ? (
+                <p>
+                  <b>Administrator (`ADMIN`)</b> is a protected system super-role
+                  and permanently retains full <b>Read &amp; Write</b> access to
+                  all modules and sub-modules so you can never lock yourself out.
+                  Select <b>Employee</b> or create a custom role above to
+                  customize limited module/sub-module access.
+                </p>
+              ) : (
+                <p>
+                  <b>Manager (`MANAGER`)</b> has full workspace access across all
+                  modules and sub-modules by default. Its profile field visibility
+                  can still be customized in{" "}
+                  <button
+                    type="button"
+                    onClick={() => handleTabSwitch("profile-access")}
+                    className="font-bold underline text-indigo-700 hover:text-indigo-900 cursor-pointer"
+                  >
+                    Profile Field Access
+                  </button>
+                  . Select <b>Employee</b> or create a custom role above to
+                  configure limited module access.
+                </p>
+              )}
             </div>
           ) : (
             <div className="space-y-3">
@@ -3447,25 +4899,25 @@ export default function WorkspaceSettingsCenter({
               </div>
 
               {/* Role Data Visibility Scope Toggle */}
-              <div className="flex flex-wrap items-center justify-between gap-3 bg-sky-50/70 p-3.5 rounded-2xl border border-sky-200/80">
-                <div className="space-y-0.5">
-                  <div className="text-xs font-bold text-sky-950 flex items-center gap-1.5">
-                    <Users className="w-3.5 h-3.5 text-sky-600 shrink-0" />
+              <div className="flex flex-wrap items-center justify-between gap-3 bg-indigo-50/60 p-3.5 rounded-2xl border border-indigo-200/80">
+                <div className="space-y-0.5 min-w-0">
+                  <div className="text-xs font-bold text-indigo-950 flex items-center gap-1.5">
+                    <Users className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
                     <span>Role Data Visibility Scope — Own Data vs Everyone&apos;s Data</span>
                     <InfoTooltip content="Choose whether this role only sees and manages its own records (like Employee), or sees everyone's records inside its assigned organization(s) (like Admin, Manager, or an Auditor)." />
                   </div>
-                  <p className="text-[11px] text-sky-800/80">
+                  <p className="text-[11px] text-indigo-800/80">
                     Switching scope updates existing Read / Write permissions below automatically, and you can still fine-tune individual modules.
                   </p>
                 </div>
-                <div className="inline-flex rounded-xl bg-white p-1 border border-sky-200 shadow-2xs gap-1">
+                <div className="inline-flex flex-wrap rounded-xl bg-white p-1 border border-indigo-200 shadow-2xs gap-1 max-w-full w-full sm:w-auto">
                   <button
                     type="button"
                     onClick={() => handleSwitchRoleDataScope("OWN")}
-                    className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${
+                    className={`min-h-8 py-1 px-3 rounded-lg text-xs font-semibold inline-flex items-center text-left sm:whitespace-nowrap max-w-full transition cursor-pointer ${
                       draftDataScope === "OWN"
-                        ? "bg-slate-900 text-white shadow-2xs"
-                        : "text-slate-600 hover:bg-slate-100"
+                        ? "bg-indigo-600 text-white shadow-2xs"
+                        : "text-slate-600 hover:bg-indigo-50"
                     }`}
                   >
                     Own Data Only
@@ -3473,10 +4925,10 @@ export default function WorkspaceSettingsCenter({
                   <button
                     type="button"
                     onClick={() => handleSwitchRoleDataScope("ALL")}
-                    className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${
+                    className={`min-h-8 py-1 px-3 rounded-lg text-xs font-semibold inline-flex items-center text-left sm:whitespace-nowrap max-w-full transition cursor-pointer ${
                       draftDataScope === "ALL"
-                        ? "bg-sky-600 text-white shadow-2xs"
-                        : "text-slate-600 hover:bg-sky-50"
+                        ? "bg-indigo-600 text-white shadow-2xs"
+                        : "text-slate-600 hover:bg-indigo-50"
                     }`}
                   >
                     Everyone&apos;s Data in Assigned Org
@@ -3497,7 +4949,7 @@ export default function WorkspaceSettingsCenter({
                     setDraftDataScope("ALL");
                     setDraftModuleAccess(buildAllModuleAccess("WRITE_ALL"));
                   }}
-                  className="px-2.5 py-1.5 rounded-lg bg-white border border-slate-200 hover:bg-emerald-50 text-xs font-semibold text-emerald-700 cursor-pointer"
+                  className="h-8 px-2.5 rounded-lg bg-white border border-slate-200 hover:bg-emerald-50 text-xs font-semibold text-emerald-700 inline-flex items-center whitespace-nowrap shrink-0 cursor-pointer"
                 >
                   All: Write (All Data)
                 </button>
@@ -3507,7 +4959,7 @@ export default function WorkspaceSettingsCenter({
                     setDraftDataScope("OWN");
                     setDraftModuleAccess(buildAllModuleAccess("WRITE"));
                   }}
-                  className="px-2.5 py-1.5 rounded-lg bg-white border border-slate-200 hover:bg-teal-50 text-xs font-semibold text-teal-700 cursor-pointer"
+                  className="h-8 px-2.5 rounded-lg bg-white border border-slate-200 hover:bg-teal-50 text-xs font-semibold text-teal-700 inline-flex items-center whitespace-nowrap shrink-0 cursor-pointer"
                 >
                   All: Write (Own Data)
                 </button>
@@ -3517,7 +4969,7 @@ export default function WorkspaceSettingsCenter({
                     setDraftDataScope("ALL");
                     setDraftModuleAccess(buildAllModuleAccess("READ_ALL"));
                   }}
-                  className="px-2.5 py-1.5 rounded-lg bg-white border border-slate-200 hover:bg-sky-50 text-xs font-semibold text-sky-700 cursor-pointer"
+                  className="h-8 px-2.5 rounded-lg bg-white border border-slate-200 hover:bg-sky-50 text-xs font-semibold text-sky-700 inline-flex items-center whitespace-nowrap shrink-0 cursor-pointer"
                 >
                   All: Read (All Data)
                 </button>
@@ -3527,7 +4979,7 @@ export default function WorkspaceSettingsCenter({
                     setDraftDataScope("OWN");
                     setDraftModuleAccess(buildAllModuleAccess("READ"));
                   }}
-                  className="px-2.5 py-1.5 rounded-lg bg-white border border-slate-200 hover:bg-amber-50 text-xs font-semibold text-amber-700 cursor-pointer"
+                  className="h-8 px-2.5 rounded-lg bg-white border border-slate-200 hover:bg-amber-50 text-xs font-semibold text-amber-700 inline-flex items-center whitespace-nowrap shrink-0 cursor-pointer"
                 >
                   All: Read (Own Data)
                 </button>
@@ -3537,7 +4989,7 @@ export default function WorkspaceSettingsCenter({
                     setDraftDataScope("OWN");
                     setDraftModuleAccess(buildAllModuleAccess("REQUEST"));
                   }}
-                  className="px-2.5 py-1.5 rounded-lg bg-white border border-slate-200 hover:bg-indigo-50 text-xs font-semibold text-indigo-700 cursor-pointer"
+                  className="h-8 px-2.5 rounded-lg bg-white border border-slate-200 hover:bg-indigo-50 text-xs font-semibold text-indigo-700 inline-flex items-center whitespace-nowrap shrink-0 cursor-pointer"
                 >
                   All: Request (Own)
                 </button>
@@ -3546,7 +4998,7 @@ export default function WorkspaceSettingsCenter({
                   onClick={() =>
                     setDraftModuleAccess(buildAllModuleAccess("NONE"))
                   }
-                  className="px-2.5 py-1.5 rounded-lg bg-white border border-slate-200 hover:bg-rose-50 text-xs font-semibold text-rose-700 cursor-pointer"
+                  className="h-8 px-2.5 rounded-lg bg-white border border-slate-200 hover:bg-rose-50 text-xs font-semibold text-rose-700 inline-flex items-center whitespace-nowrap shrink-0 cursor-pointer"
                 >
                   Uncheck All
                 </button>
@@ -3577,10 +5029,9 @@ export default function WorkspaceSettingsCenter({
           {/* Modules & Sub-Modules Matrix */}
           <div className="space-y-3">
             {MODULE_REGISTRY.map((mod) => {
-              const modLevel =
-                selectedRoleCode === "ADMIN"
-                  ? "WRITE_ALL"
-                  : draftModuleAccess[mod.id] || "NONE";
+              const modLevel = isFullAccessRole(selectedRoleCode)
+                ? "WRITE_ALL"
+                : draftModuleAccess[mod.id] || "NONE";
               const isChecked = modLevel !== "NONE";
               const subIds = mod.subItems?.map((s) => s.id) || [];
               const isExpanded = expandedModules[mod.id] ?? false;
@@ -3599,7 +5050,7 @@ export default function WorkspaceSettingsCenter({
                     <div className="flex items-center gap-3">
                       <button
                         type="button"
-                        disabled={selectedRoleCode === "ADMIN"}
+                        disabled={isFullAccessRole(selectedRoleCode)}
                         onClick={() => toggleModuleCheckbox(mod.id, subIds)}
                         className="flex items-center gap-2.5 text-left cursor-pointer disabled:cursor-default"
                       >
@@ -3629,15 +5080,15 @@ export default function WorkspaceSettingsCenter({
                               [mod.id]: !isExpanded,
                             }))
                           }
-                          className="px-2 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-[11px] font-semibold text-slate-600 flex items-center gap-1 cursor-pointer"
+                          className="h-7 px-2.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-[11px] font-semibold text-slate-600 inline-flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer"
                         >
                           <span>
                             {isExpanded ? "Hide Sub-Modules" : "Sub-Modules"}
                           </span>
                           {isExpanded ? (
-                            <ChevronDown className="w-3.5 h-3.5" />
+                            <ChevronDown className="w-3.5 h-3.5 shrink-0" />
                           ) : (
-                            <ChevronRight className="w-3.5 h-3.5" />
+                            <ChevronRight className="w-3.5 h-3.5 shrink-0" />
                           )}
                         </button>
                       )}
@@ -3645,7 +5096,7 @@ export default function WorkspaceSettingsCenter({
 
                     {/* Access Level Pills */}
                     {isChecked ? (
-                      <div className="inline-flex flex-wrap rounded-xl bg-slate-100 p-1 gap-1">
+                      <div className="inline-flex flex-wrap items-center rounded-xl bg-slate-100 p-1 gap-1">
                         {(
                           [
                             {
@@ -3678,12 +5129,12 @@ export default function WorkspaceSettingsCenter({
                           <button
                             key={opt.id}
                             type="button"
-                            disabled={selectedRoleCode === "ADMIN"}
+                            disabled={isFullAccessRole(selectedRoleCode)}
                             title={formatAccessLevelLabel(opt.id)}
                             onClick={() =>
                               setModuleLevel(mod.id, opt.id, subIds)
                             }
-                            className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold transition cursor-pointer disabled:cursor-default ${
+                            className={`h-7 px-2.5 rounded-lg text-[11px] font-semibold inline-flex items-center whitespace-nowrap transition cursor-pointer disabled:cursor-default ${
                               modLevel === opt.id
                                 ? opt.cls
                                 : "text-slate-600 hover:text-slate-900"
@@ -3694,7 +5145,7 @@ export default function WorkspaceSettingsCenter({
                         ))}
                       </div>
                     ) : (
-                      <span className="text-xs font-semibold text-slate-400 px-3 py-1 rounded-lg bg-slate-100">
+                      <span className="h-9 px-3 rounded-xl bg-slate-100 text-xs font-semibold text-slate-400 inline-flex items-center whitespace-nowrap shrink-0">
                         No Access (Hidden)
                       </span>
                     )}
@@ -3705,12 +5156,13 @@ export default function WorkspaceSettingsCenter({
                     <div className="border-t border-slate-100 px-4 py-3 bg-slate-50/50 grid grid-cols-1 gap-2.5">
                       {mod.subItems.map((sub) => {
                         const subKey = `${mod.id}:${sub.id}`;
-                        const subLevel: AccessLevel =
-                          selectedRoleCode === "ADMIN"
-                            ? "WRITE_ALL"
-                            : !isChecked
-                            ? "NONE"
-                            : draftModuleAccess[subKey] || "NONE";
+                        const subLevel: AccessLevel = isFullAccessRole(
+                          selectedRoleCode
+                        )
+                          ? "WRITE_ALL"
+                          : !isChecked
+                          ? "NONE"
+                          : draftModuleAccess[subKey] || "NONE";
                         const subChecked = subLevel !== "NONE";
 
                         return (
@@ -3724,11 +5176,11 @@ export default function WorkspaceSettingsCenter({
                           >
                             <button
                               type="button"
-                              disabled={selectedRoleCode === "ADMIN"}
+                              disabled={isFullAccessRole(selectedRoleCode)}
                               onClick={() =>
                                 toggleSubModuleCheckbox(mod.id, sub.id)
                               }
-                              className="flex items-center gap-2 text-left min-w-0 cursor-pointer disabled:cursor-default"
+                              className="flex items-center gap-2 text-left min-w-0 flex-1 cursor-pointer disabled:cursor-default"
                             >
                               {subChecked ? (
                                 <CheckSquare className="w-4 h-4 text-indigo-600 shrink-0" />
@@ -3741,7 +5193,7 @@ export default function WorkspaceSettingsCenter({
                             </button>
 
                             {subChecked ? (
-                              <div className="inline-flex flex-wrap rounded-lg bg-slate-100 p-0.5 gap-0.5 shrink-0">
+                              <div className="inline-flex flex-wrap items-center rounded-lg bg-slate-100 p-0.5 gap-0.5 shrink-0">
                                 {(
                                   [
                                     {
@@ -3774,12 +5226,12 @@ export default function WorkspaceSettingsCenter({
                                   <button
                                     key={opt.id}
                                     type="button"
-                                    disabled={selectedRoleCode === "ADMIN"}
+                                    disabled={isFullAccessRole(selectedRoleCode)}
                                     title={formatAccessLevelLabel(opt.id)}
                                     onClick={() =>
                                       setSubModuleLevel(mod.id, sub.id, opt.id)
                                     }
-                                    className={`px-2 py-0.5 rounded-md text-[11px] font-semibold cursor-pointer ${
+                                    className={`h-7 px-2 rounded-md text-[11px] font-semibold inline-flex items-center whitespace-nowrap cursor-pointer ${
                                       subLevel === opt.id
                                         ? opt.cls
                                         : "text-slate-600 hover:text-slate-900"
@@ -3790,7 +5242,7 @@ export default function WorkspaceSettingsCenter({
                                 ))}
                               </div>
                             ) : (
-                              <span className="text-[10px] font-medium text-slate-400 shrink-0">
+                              <span className="h-7 px-2.5 rounded-md bg-slate-200/70 text-[10px] font-medium text-slate-500 inline-flex items-center whitespace-nowrap shrink-0">
                                 Hidden
                               </span>
                             )}
@@ -3804,17 +5256,17 @@ export default function WorkspaceSettingsCenter({
             })}
           </div>
 
-          <div className="pt-2 flex items-center justify-between gap-3">
+          <div className="pt-2 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div className="text-xs text-slate-500">
               Only <b>Admin</b> and <b>Manager</b> can modify role permissions.
             </div>
             <button
               type="button"
-              disabled={savingRole || selectedRoleCode === "ADMIN"}
+              disabled={savingRole || isFullAccessRole(selectedRoleCode)}
               onClick={handleSaveRolePermissions}
-              className="px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white text-sm font-semibold flex items-center gap-2 cursor-pointer shadow-xs"
+              className="min-h-10 py-2 px-5 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white text-sm font-semibold inline-flex items-center gap-2 sm:whitespace-nowrap shrink-0 cursor-pointer shadow-xs"
             >
-              <Save className="w-4 h-4" />
+              <Save className="w-4 h-4 shrink-0" />
               <span>
                 {savingRole
                   ? "Saving Access..."
@@ -3825,9 +5277,9 @@ export default function WorkspaceSettingsCenter({
         </div>
       )}
 
-      {/* TAB 4: EMPLOYEE LOGIN PROFILE ACCESS (13 SECTIONS) */}
+      {/* TAB 4: EMPLOYEE LOGIN PROFILE ACCESS (14 SECTIONS) */}
       {activeTab === "profile-access" && (
-        <div className="bg-white rounded-2xl border border-slate-200/80 p-6 space-y-6">
+        <div className="bg-white rounded-2xl border border-slate-200/80 p-4 sm:p-6 space-y-6">
           <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 border-b border-slate-100 pb-5">
             <div className="space-y-2">
               <div className="text-xs font-bold uppercase tracking-wider text-slate-500">
@@ -3841,8 +5293,8 @@ export default function WorkspaceSettingsCenter({
                     <button
                       key={r.roleName}
                       type="button"
-                      onClick={() => setSelectedRoleCode(r.roleName)}
-                      className={`px-3.5 py-2 rounded-xl border text-xs font-bold flex items-center gap-2 transition cursor-pointer ${
+                      onClick={() => handleSelectRole(r.roleName)}
+                      className={`h-9 px-3.5 rounded-xl border text-xs font-bold inline-flex items-center gap-2 whitespace-nowrap shrink-0 transition cursor-pointer ${
                         active
                           ? "border-indigo-600 bg-indigo-600 text-white shadow-xs"
                           : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
@@ -3850,7 +5302,7 @@ export default function WorkspaceSettingsCenter({
                     >
                       <span>{r.label}</span>
                       <span
-                        className={`text-[10px] px-1.5 py-0.2 rounded ${
+                        className={`text-[10px] px-1.5 py-0.5 rounded leading-none ${
                           active
                             ? "bg-white/20 text-white"
                             : "bg-slate-100 text-slate-500"
@@ -3868,12 +5320,18 @@ export default function WorkspaceSettingsCenter({
               href={`/my-profile?previewRole=${encodeURIComponent(
                 selectedRoleCode
               )}`}
-              className="px-3.5 py-2 rounded-xl border border-indigo-200 bg-indigo-50/70 hover:bg-indigo-100 text-indigo-700 text-xs font-semibold flex items-center gap-1.5 w-fit"
+              className="h-9 px-3.5 rounded-xl border border-indigo-200 bg-indigo-50/70 hover:bg-indigo-100 text-indigo-700 text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 w-fit"
             >
-              <Eye className="w-3.5 h-3.5" />
+              <Eye className="w-3.5 h-3.5 shrink-0" />
               <span>Preview Profile as {selectedRoleCode}</span>
             </Link>
           </div>
+
+          {roleErrorMsg && (
+            <div className="p-3.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-semibold">
+              {roleErrorMsg}
+            </div>
+          )}
 
           {roleSavedMsg && (
             <div className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-semibold flex items-center gap-2">
@@ -3905,7 +5363,7 @@ export default function WorkspaceSettingsCenter({
                       getDefaultRolePermissions("EMPLOYEE").profileAccess
                     )
                   }
-                  className="px-3 py-1.5 rounded-lg bg-white border border-slate-200 hover:bg-indigo-50 text-xs font-semibold text-indigo-700 cursor-pointer"
+                  className="h-8 px-3 rounded-lg bg-white border border-slate-200 hover:bg-indigo-50 text-xs font-semibold text-indigo-700 inline-flex items-center whitespace-nowrap shrink-0 cursor-pointer"
                 >
                   Recommended Self-Service
                 </button>
@@ -3914,7 +5372,7 @@ export default function WorkspaceSettingsCenter({
                   onClick={() =>
                     setDraftProfileAccess(buildAllProfileAccess("READ"))
                   }
-                  className="px-3 py-1.5 rounded-lg bg-white border border-slate-200 hover:bg-amber-50 text-xs font-semibold text-amber-700 cursor-pointer"
+                  className="h-8 px-3 rounded-lg bg-white border border-slate-200 hover:bg-amber-50 text-xs font-semibold text-amber-700 inline-flex items-center whitespace-nowrap shrink-0 cursor-pointer"
                 >
                   All Read Only
                 </button>
@@ -3923,7 +5381,7 @@ export default function WorkspaceSettingsCenter({
                   onClick={() =>
                     setDraftProfileAccess(buildAllProfileAccess("WRITE"))
                   }
-                  className="px-3 py-1.5 rounded-lg bg-white border border-slate-200 hover:bg-emerald-50 text-xs font-semibold text-emerald-700 cursor-pointer"
+                  className="h-8 px-3 rounded-lg bg-white border border-slate-200 hover:bg-emerald-50 text-xs font-semibold text-emerald-700 inline-flex items-center whitespace-nowrap shrink-0 cursor-pointer"
                 >
                   All Read & Write
                 </button>
@@ -3932,7 +5390,7 @@ export default function WorkspaceSettingsCenter({
                   onClick={() =>
                     setDraftProfileAccess(buildAllProfileAccess("HIDDEN"))
                   }
-                  className="px-3 py-1.5 rounded-lg bg-white border border-slate-200 hover:bg-rose-50 text-xs font-semibold text-rose-700 cursor-pointer"
+                  className="h-8 px-3 rounded-lg bg-white border border-slate-200 hover:bg-rose-50 text-xs font-semibold text-rose-700 inline-flex items-center whitespace-nowrap shrink-0 cursor-pointer"
                 >
                   Hide All
                 </button>
@@ -4007,31 +5465,31 @@ export default function WorkspaceSettingsCenter({
                             [sec.key]: !prev[sec.key],
                           }))
                         }
-                        className="px-2.5 py-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 flex items-center gap-1 cursor-pointer"
+                        className="h-9 px-3 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
                       >
                         {isExpanded ? (
-                          <ChevronDown className="w-3.5 h-3.5 text-slate-500" />
+                          <ChevronDown className="w-3.5 h-3.5 text-slate-500 shrink-0" />
                         ) : (
-                          <ChevronRight className="w-3.5 h-3.5 text-slate-500" />
+                          <ChevronRight className="w-3.5 h-3.5 text-slate-500 shrink-0" />
                         )}
                         <span>Fields ({sec.fieldDefs.length})</span>
                       </button>
 
                       {isVisible ? (
-                        <div className="inline-flex rounded-xl bg-slate-100 p-1 gap-1">
+                        <div className="inline-flex items-center rounded-xl bg-slate-100 p-1 gap-1 shrink-0">
                           <button
                             type="button"
                             disabled={selectedRoleCode === "ADMIN"}
                             onClick={() =>
                               setProfileSectionLevel(sec.key, "READ")
                             }
-                            className={`px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1 transition cursor-pointer disabled:cursor-default ${
+                            className={`h-7 px-3 rounded-lg text-xs font-semibold inline-flex items-center gap-1 whitespace-nowrap transition cursor-pointer disabled:cursor-default ${
                               level === "READ"
                                 ? "bg-amber-500 text-white shadow-2xs"
                                 : "text-slate-600 hover:text-slate-900"
                             }`}
                           >
-                            <Eye className="w-3.5 h-3.5" />
+                            <Eye className="w-3.5 h-3.5 shrink-0" />
                             <span>Read Only</span>
                           </button>
                           <button
@@ -4040,19 +5498,19 @@ export default function WorkspaceSettingsCenter({
                             onClick={() =>
                               setProfileSectionLevel(sec.key, "WRITE")
                             }
-                            className={`px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1 transition cursor-pointer disabled:cursor-default ${
+                            className={`h-7 px-3 rounded-lg text-xs font-semibold inline-flex items-center gap-1 whitespace-nowrap transition cursor-pointer disabled:cursor-default ${
                               level === "WRITE"
                                 ? "bg-emerald-600 text-white shadow-2xs"
                                 : "text-slate-600 hover:text-slate-900"
                             }`}
                           >
-                            <Check className="w-3.5 h-3.5" />
+                            <Check className="w-3.5 h-3.5 shrink-0" />
                             <span>Read & Write</span>
                           </button>
                         </div>
                       ) : (
-                        <span className="px-3 py-1.5 rounded-xl bg-slate-200/70 text-slate-500 text-xs font-semibold flex items-center gap-1.5">
-                          <EyeOff className="w-3.5 h-3.5" />
+                        <span className="h-9 px-3 rounded-xl bg-slate-200/70 text-slate-500 text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0">
+                          <EyeOff className="w-3.5 h-3.5 shrink-0" />
                           <span>Hidden on Profile</span>
                         </span>
                       )}
@@ -4094,7 +5552,7 @@ export default function WorkspaceSettingsCenter({
                           return (
                             <div
                               key={f.key}
-                              className={`px-3 py-2 rounded-xl border flex items-center justify-between gap-2 ${
+                              className={`px-3 py-2 rounded-xl border flex flex-wrap items-center justify-between gap-2 ${
                                 fieldVisible
                                   ? "bg-white border-slate-200"
                                   : "bg-slate-100/70 border-slate-200/70"
@@ -4130,7 +5588,7 @@ export default function WorkspaceSettingsCenter({
                               </button>
 
                               {fieldVisible ? (
-                                <div className="inline-flex rounded-lg bg-slate-100 p-0.5 gap-0.5 shrink-0">
+                                <div className="inline-flex items-center rounded-lg bg-slate-100 p-0.5 gap-0.5 shrink-0">
                                   <button
                                     type="button"
                                     disabled={selectedRoleCode === "ADMIN"}
@@ -4141,7 +5599,7 @@ export default function WorkspaceSettingsCenter({
                                         "READ"
                                       )
                                     }
-                                    className={`px-2 py-1 rounded-md text-[10px] font-semibold cursor-pointer disabled:cursor-default ${
+                                    className={`h-6 px-2 rounded-md text-[10px] font-semibold inline-flex items-center whitespace-nowrap cursor-pointer disabled:cursor-default ${
                                       fieldLevel === "READ"
                                         ? "bg-amber-500 text-white"
                                         : "text-slate-600 hover:text-slate-900"
@@ -4159,7 +5617,7 @@ export default function WorkspaceSettingsCenter({
                                         "WRITE"
                                       )
                                     }
-                                    className={`px-2 py-1 rounded-md text-[10px] font-semibold cursor-pointer disabled:cursor-default ${
+                                    className={`h-6 px-2 rounded-md text-[10px] font-semibold inline-flex items-center whitespace-nowrap cursor-pointer disabled:cursor-default ${
                                       fieldLevel === "WRITE"
                                         ? "bg-emerald-600 text-white"
                                         : "text-slate-600 hover:text-slate-900"
@@ -4169,7 +5627,7 @@ export default function WorkspaceSettingsCenter({
                                   </button>
                                 </div>
                               ) : (
-                                <span className="px-2 py-1 rounded-md bg-slate-200/80 text-slate-500 text-[10px] font-semibold shrink-0">
+                                <span className="h-7 px-2.5 rounded-md bg-slate-200/80 text-slate-500 text-[10px] font-semibold inline-flex items-center whitespace-nowrap shrink-0">
                                   Hidden
                                 </span>
                               )}
@@ -4193,9 +5651,9 @@ export default function WorkspaceSettingsCenter({
               type="button"
               disabled={savingRole || selectedRoleCode === "ADMIN"}
               onClick={handleSaveRolePermissions}
-              className="px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white text-sm font-semibold flex items-center gap-2 cursor-pointer shadow-xs"
+              className="min-h-10 py-2 px-5 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white text-sm font-semibold inline-flex items-center gap-2 sm:whitespace-nowrap shrink-0 cursor-pointer shadow-xs"
             >
-              <Save className="w-4 h-4" />
+              <Save className="w-4 h-4 shrink-0" />
               <span>
                 {savingRole
                   ? "Saving Profile Access..."
@@ -4208,7 +5666,7 @@ export default function WorkspaceSettingsCenter({
 
       {/* TAB 5: DOCUMENTS, TDS CERTIFICATES & ORGANIZATION POLICIES ACCESS */}
       {activeTab === "documents-policies" && (
-        <div className="bg-white rounded-2xl border border-slate-200/80 p-6 space-y-6">
+        <div className="bg-white rounded-2xl border border-slate-200/80 p-4 sm:p-6 space-y-6">
           <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 border-b border-slate-100 pb-5">
             <div className="space-y-2">
               <div className="text-xs font-bold uppercase tracking-wider text-slate-500">
@@ -4222,8 +5680,8 @@ export default function WorkspaceSettingsCenter({
                     <button
                       key={r.roleName}
                       type="button"
-                      onClick={() => setSelectedRoleCode(r.roleName)}
-                      className={`px-3.5 py-2 rounded-xl border text-xs font-bold flex items-center gap-2 transition cursor-pointer ${
+                      onClick={() => handleSelectRole(r.roleName)}
+                      className={`h-9 px-3.5 rounded-xl border text-xs font-bold inline-flex items-center gap-2 whitespace-nowrap shrink-0 transition cursor-pointer ${
                         active
                           ? "border-indigo-600 bg-indigo-600 text-white shadow-xs"
                           : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
@@ -4231,7 +5689,7 @@ export default function WorkspaceSettingsCenter({
                     >
                       <span>{r.label}</span>
                       <span
-                        className={`text-[10px] px-1.5 py-0.2 rounded ${
+                        className={`text-[10px] px-1.5 py-0.5 rounded leading-none ${
                           active
                             ? "bg-white/20 text-white"
                             : "bg-slate-100 text-slate-500"
@@ -4245,23 +5703,29 @@ export default function WorkspaceSettingsCenter({
               </div>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
               <Link
                 href="/documents"
-                className="px-3.5 py-2 rounded-xl border border-slate-200 hover:bg-slate-50 text-xs font-semibold text-slate-700 flex items-center gap-1.5"
+                className="h-9 px-3.5 rounded-xl border border-slate-200 hover:bg-slate-50 text-xs font-semibold text-slate-700 inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
               >
-                <FolderLock className="w-3.5 h-3.5 text-indigo-600" />
+                <FolderLock className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
                 <span>Open Documents & TDS Vault</span>
               </Link>
               <Link
                 href="/policies"
-                className="px-3.5 py-2 rounded-xl border border-slate-200 hover:bg-slate-50 text-xs font-semibold text-slate-700 flex items-center gap-1.5"
+                className="h-9 px-3.5 rounded-xl border border-slate-200 hover:bg-slate-50 text-xs font-semibold text-slate-700 inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
               >
-                <BookOpenCheck className="w-3.5 h-3.5 text-teal-600" />
+                <BookOpenCheck className="w-3.5 h-3.5 text-teal-600 shrink-0" />
                 <span>Open Policies Hub</span>
               </Link>
             </div>
           </div>
+
+          {roleErrorMsg && (
+            <div className="p-3.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-semibold">
+              {roleErrorMsg}
+            </div>
+          )}
 
           {roleSavedMsg && (
             <div className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-semibold flex items-center gap-2">
@@ -4293,7 +5757,7 @@ export default function WorkspaceSettingsCenter({
                   requires approval).
                 </p>
               </div>
-              <div className="inline-flex rounded-xl bg-white border border-slate-200 p-1 gap-1 shrink-0">
+              <div className="inline-flex flex-wrap items-center rounded-xl bg-white border border-slate-200 p-1 gap-1 shrink-0">
                 {(
                   [
                     { id: "HIDDEN", label: "Hidden" },
@@ -4313,7 +5777,7 @@ export default function WorkspaceSettingsCenter({
                       type="button"
                       disabled={isFullAccessRole(selectedRoleCode)}
                       onClick={() => setDraftPolicyAccess(opt.id)}
-                      className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer disabled:cursor-default ${
+                      className={`h-7 px-3.5 rounded-lg text-xs font-semibold inline-flex items-center whitespace-nowrap transition cursor-pointer disabled:cursor-default ${
                         active
                           ? opt.id === "HIDDEN"
                             ? "bg-slate-700 text-white"
@@ -4348,8 +5812,8 @@ export default function WorkspaceSettingsCenter({
                 </p>
               </div>
 
-              <div className="flex flex-wrap items-center gap-3">
-                <label className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl border border-slate-200 bg-slate-50 text-xs font-semibold text-slate-800 cursor-pointer">
+              <div className="flex flex-wrap items-center gap-2">
+                <label className="min-h-8 py-1.5 inline-flex items-center gap-2 px-3 rounded-xl border border-slate-200 bg-slate-50 text-xs font-semibold text-slate-800 sm:whitespace-nowrap max-w-full cursor-pointer">
                   <input
                     type="checkbox"
                     disabled={isFullAccessRole(selectedRoleCode)}
@@ -4364,12 +5828,12 @@ export default function WorkspaceSettingsCenter({
                         canViewModule: e.target.checked,
                       }))
                     }
-                    className="rounded border-slate-300"
+                    className="rounded border-slate-300 shrink-0"
                   />
                   <span>Can Access Documents Module</span>
                 </label>
 
-                <label className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl border border-slate-200 bg-slate-50 text-xs font-semibold text-slate-800 cursor-pointer">
+                <label className="min-h-8 py-1.5 inline-flex items-center gap-2 px-3 rounded-xl border border-slate-200 bg-slate-50 text-xs font-semibold text-slate-800 sm:whitespace-nowrap max-w-full cursor-pointer">
                   <input
                     type="checkbox"
                     disabled={isFullAccessRole(selectedRoleCode)}
@@ -4384,12 +5848,12 @@ export default function WorkspaceSettingsCenter({
                         canUploadOwn: e.target.checked,
                       }))
                     }
-                    className="rounded border-slate-300"
+                    className="rounded border-slate-300 shrink-0"
                   />
                   <span>Can Upload Own Documents (Requires Approval)</span>
                 </label>
 
-                <label className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl border border-emerald-200 bg-emerald-50/70 text-xs font-semibold text-emerald-900 cursor-pointer">
+                <label className="min-h-8 py-1.5 inline-flex items-center gap-2 px-3 rounded-xl border border-emerald-200 bg-emerald-50/70 text-xs font-semibold text-emerald-900 sm:whitespace-nowrap max-w-full cursor-pointer">
                   <input
                     type="checkbox"
                     disabled={isFullAccessRole(selectedRoleCode)}
@@ -4404,7 +5868,7 @@ export default function WorkspaceSettingsCenter({
                         canESign: e.target.checked,
                       }))
                     }
-                    className="rounded border-emerald-300 text-emerald-600"
+                    className="rounded border-emerald-300 text-emerald-600 shrink-0"
                   />
                   <span>Can E-Sign Assigned Documents (Vault)</span>
                 </label>
@@ -4438,21 +5902,21 @@ export default function WorkspaceSettingsCenter({
                       </div>
                     </div>
 
-                    <div className="flex items-center gap-2.5 shrink-0">
+                    <div className="flex flex-wrap items-center gap-2 shrink-0">
                       <button
                         type="button"
                         disabled={isFullAccessRole(selectedRoleCode)}
                         onClick={() => toggleDocumentCategoryView(cat.key)}
-                        className={`px-3 py-1.5 rounded-xl border text-xs font-semibold flex items-center gap-1.5 cursor-pointer disabled:cursor-default ${
+                        className={`h-8 px-3 rounded-xl border text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer disabled:cursor-default ${
                           perm.view
                             ? "border-indigo-200 bg-indigo-50 text-indigo-800"
                             : "border-slate-200 bg-slate-100 text-slate-400"
                         }`}
                       >
                         {perm.view ? (
-                          <Eye className="w-3.5 h-3.5 text-indigo-600" />
+                          <Eye className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
                         ) : (
-                          <EyeOff className="w-3.5 h-3.5" />
+                          <EyeOff className="w-3.5 h-3.5 shrink-0" />
                         )}
                         <span>{perm.view ? "Can See" : "Cannot See"}</span>
                       </button>
@@ -4461,16 +5925,16 @@ export default function WorkspaceSettingsCenter({
                         type="button"
                         disabled={isFullAccessRole(selectedRoleCode)}
                         onClick={() => toggleDocumentCategoryDownload(cat.key)}
-                        className={`px-3 py-1.5 rounded-xl border text-xs font-semibold flex items-center gap-1.5 cursor-pointer disabled:cursor-default ${
+                        className={`h-8 px-3 rounded-xl border text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer disabled:cursor-default ${
                           perm.download
                             ? "border-emerald-200 bg-emerald-50 text-emerald-800"
                             : "border-rose-200 bg-rose-50/60 text-rose-700"
                         }`}
                       >
                         {perm.download ? (
-                          <Download className="w-3.5 h-3.5 text-emerald-600" />
+                          <Download className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
                         ) : (
-                          <Lock className="w-3.5 h-3.5 text-rose-500" />
+                          <Lock className="w-3.5 h-3.5 text-rose-500 shrink-0" />
                         )}
                         <span>
                           {perm.download ? "Can Download" : "Download Locked"}
@@ -4488,9 +5952,9 @@ export default function WorkspaceSettingsCenter({
               type="button"
               disabled={savingRole || isFullAccessRole(selectedRoleCode)}
               onClick={handleSaveRolePermissions}
-              className="px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white text-sm font-semibold flex items-center gap-2 cursor-pointer shadow-xs"
+              className="min-h-10 py-2 px-5 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white text-sm font-semibold inline-flex items-center gap-2 sm:whitespace-nowrap cursor-pointer shadow-xs"
             >
-              <Save className="w-4 h-4" />
+              <Save className="w-4 h-4 shrink-0" />
               <span>
                 {savingRole
                   ? "Saving..."
@@ -4500,6 +5964,188 @@ export default function WorkspaceSettingsCenter({
           </div>
         </div>
       )}
+
+      {/* TAB 7: DOWNLOAD APPS (DESKTOP CHECK-IN & MOBILE PORTAL) */}
+      {activeTab === "apps" && <DownloadAppsPanel embedded />}
+
+      {/* Sticky Bottom Save / Discard Bar (Tab 1 & Tabs 4–6) */}
+      {((activeTab === "organization" && isOrgDirty) ||
+        (isRoleTab && isRoleDirty)) && (
+        <div className="sticky bottom-3 z-20 rounded-2xl bg-white/95 backdrop-blur border border-indigo-200 shadow-lg px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <span className="w-2.5 h-2.5 rounded-full bg-amber-500 animate-pulse shrink-0" />
+            <span className="text-sm font-semibold text-slate-900">
+              You have unsaved changes
+            </span>
+            <span className="hidden sm:inline text-xs text-slate-500 truncate">
+              {activeTab === "organization"
+                ? selectedOrgId === "__NEW__"
+                  ? "New organization draft"
+                  : brandName || "Organization profile"
+                : `Role: ${selectedRoleCode}`}
+            </span>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              disabled={savingOrg || savingRole}
+              onClick={
+                activeTab === "organization"
+                  ? handleDiscardOrgChanges
+                  : handleDiscardRoleChanges
+              }
+              className="h-9 px-3.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer disabled:opacity-50 transition"
+            >
+              <RotateCcw className="w-3.5 h-3.5 shrink-0" />
+              <span>Discard</span>
+            </button>
+            <button
+              type="button"
+              disabled={savingOrg || savingRole}
+              onClick={() => {
+                if (activeTab === "organization") {
+                  void handleSaveOrganization();
+                } else {
+                  void handleSaveRolePermissions();
+                }
+              }}
+              className="h-9 px-4 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 text-white text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer shadow-xs transition"
+            >
+              <Save className="w-3.5 h-3.5 shrink-0" />
+              <span>
+                {savingOrg || savingRole ? "Saving..." : "Save Changes"}
+              </span>
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Unsaved-Changes Confirmation Guard Modal */}
+      <ResponsiveModal
+        open={pendingGuardAction !== null}
+        onClose={() => setPendingGuardAction(null)}
+        size="sm"
+        title="Unsaved Changes"
+        subtitle="Your edits have not been saved yet"
+        footer={
+          <div className="flex flex-wrap items-center justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => setPendingGuardAction(null)}
+              className="h-9 px-4 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 cursor-pointer transition"
+            >
+              Keep Editing
+            </button>
+            <button
+              type="button"
+              onClick={handleConfirmDiscardAndSwitch}
+              className="h-9 px-4 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold cursor-pointer shadow-xs transition"
+            >
+              Discard &amp; Switch
+            </button>
+          </div>
+        }
+      >
+        <div className="flex items-start gap-3 text-sm text-slate-600">
+          <div className="w-9 h-9 rounded-xl bg-amber-50 border border-amber-200 flex items-center justify-center shrink-0">
+            <AlertTriangle className="w-4 h-4 text-amber-600" />
+          </div>
+          <p className="leading-relaxed">
+            You have unsaved changes in{" "}
+            <b className="text-slate-900">
+              {activeTab === "organization"
+                ? selectedOrgId === "__NEW__"
+                  ? "New Organization"
+                  : brandName || "Organization Details"
+                : `Role ${selectedRoleCode}`}
+            </b>
+            . Switching now will discard your unsaved edits.
+          </p>
+        </div>
+      </ResponsiveModal>
+
+      {/* Destructive Action Confirmation Modal */}
+      <ResponsiveModal
+        open={confirmDialog !== null}
+        onClose={() => {
+          if (!confirmBusy) setConfirmDialog(null);
+        }}
+        size="sm"
+        title={
+          confirmDialog?.kind === "delete-org"
+            ? "Delete Organization"
+            : confirmDialog?.kind === "delete-user"
+            ? "Delete User Account"
+            : "Delete Custom Role"
+        }
+        subtitle="This action cannot be undone"
+        footer={
+          <div className="flex flex-wrap items-center justify-end gap-2">
+            <button
+              type="button"
+              disabled={confirmBusy}
+              onClick={() => setConfirmDialog(null)}
+              className="h-9 px-4 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 cursor-pointer disabled:opacity-50 transition"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              disabled={confirmBusy}
+              onClick={() => {
+                if (!confirmDialog) return;
+                if (confirmDialog.kind === "delete-org") {
+                  void executeDeleteOrg(confirmDialog.org);
+                } else if (confirmDialog.kind === "delete-user") {
+                  void executeDeleteUser(confirmDialog.userRow);
+                } else if (confirmDialog.kind === "delete-role") {
+                  void executeDeleteCustomRole(confirmDialog.roleName);
+                }
+              }}
+              className="h-9 px-4 rounded-xl bg-rose-600 hover:bg-rose-700 disabled:opacity-60 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer shadow-xs transition"
+            >
+              <Trash2 className="w-3.5 h-3.5 shrink-0" />
+              <span>{confirmBusy ? "Deleting..." : "Confirm Delete"}</span>
+            </button>
+          </div>
+        }
+      >
+        <div className="flex items-start gap-3 text-sm text-slate-600">
+          <div className="w-9 h-9 rounded-xl bg-rose-50 border border-rose-200 flex items-center justify-center shrink-0">
+            <AlertTriangle className="w-4 h-4 text-rose-600" />
+          </div>
+          <div className="leading-relaxed">
+            {confirmDialog?.kind === "delete-org" && (
+              <p>
+                Delete{" "}
+                <b className="text-slate-900">
+                  {confirmDialog.org.brandName} ({confirmDialog.org.companyName})
+                </b>
+                ? Any linked employees and users will be moved to your primary
+                default organization.
+              </p>
+            )}
+            {confirmDialog?.kind === "delete-user" && (
+              <p>
+                Delete the login account for{" "}
+                <b className="text-slate-900">{confirmDialog.userRow.name}</b> (
+                <span className="font-mono text-xs">
+                  {confirmDialog.userRow.email}
+                </span>
+                )? They will immediately lose portal access.
+              </p>
+            )}
+            {confirmDialog?.kind === "delete-role" && (
+              <p>
+                Delete custom role{" "}
+                <b className="text-slate-900">{confirmDialog.roleName}</b>? Any
+                users with this role will be reassigned to{" "}
+                <b className="text-slate-900">EMPLOYEE</b>.
+              </p>
+            )}
+          </div>
+        </div>
+      </ResponsiveModal>
     </div>
   );
 }

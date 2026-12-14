@@ -267,6 +267,50 @@ export async function POST(req: NextRequest) {
           },
         });
       }
+    } else if (
+      reqRow.module === "ATTENDANCE" &&
+      reqRow.actionType === "REGULARIZATION_REQUEST"
+    ) {
+      const empId = String(proposed.employeeId || reqRow.employeeId || "").trim();
+      const dt = String(proposed.date || "").trim();
+      if (empId && /^\d{4}-\d{2}-\d{2}$/.test(dt)) {
+        const checkIn = proposed.checkIn ? String(proposed.checkIn).trim() : null;
+        const checkOut = proposed.checkOut ? String(proposed.checkOut).trim() : null;
+        const hoursWorked = calculateHoursWorked(checkIn, checkOut);
+        const reason = proposed.reason ? String(proposed.reason).trim() : "";
+        const notes = reason
+          ? `Approved regularization: ${reason}`
+          : "Approved regularization";
+        const nextStatus = String(proposed.status || "PRESENT").toUpperCase();
+        await prisma.attendanceRecord.upsert({
+          where: {
+            employeeId_date: {
+              employeeId: empId,
+              date: dt,
+            },
+          },
+          update: {
+            status: nextStatus,
+            checkIn,
+            checkOut,
+            hoursWorked,
+            isValidated: true,
+            notes,
+            markedBy: `${reqRow.requesterName} (Approved by ${ctx.userName})`,
+          },
+          create: {
+            employeeId: empId,
+            date: dt,
+            status: nextStatus,
+            checkIn,
+            checkOut,
+            hoursWorked,
+            isValidated: true,
+            notes,
+            markedBy: `${reqRow.requesterName} (Approved by ${ctx.userName})`,
+          },
+        });
+      }
     } else if (reqRow.actionType === "CREATE_LEAVE") {
       const empId = String(proposed.employeeId);
       const startDate = String(proposed.startDate);

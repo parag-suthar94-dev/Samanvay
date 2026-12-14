@@ -88,7 +88,7 @@ export async function GET(req: NextRequest) {
       }
     );
     const profile = await userinfoRes.json();
-    if (!userinfoRes.ok || !profile?.email || !profile?.email_verified) {
+    if (!userinfoRes.ok || !profile?.email || !(profile.email_verified === true || profile.email_verified === "true")) {
       return redirectWithClearedState(
         `${origin}/login?error=${encodeURIComponent(
           "Google account did not return a verified email address."
@@ -101,6 +101,7 @@ export async function GET(req: NextRequest) {
       name: String(profile.name || profile.given_name || ""),
       mode: stateClaims.mode,
       origin,
+      googleVerified: true,
     });
 
     if (result.signedIn) {

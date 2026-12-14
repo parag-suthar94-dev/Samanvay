@@ -15,6 +15,10 @@ import SectionSubTabs, {
 } from "@/components/SectionSubTabs";
 import { WorkspacePanelSkeleton } from "@/components/WorkspaceRouteSkeleton";
 import InfoTooltip from "@/components/InfoTooltip";
+import SelfAttendanceCard from "@/components/SelfAttendanceCard";
+import ScrollableTableWrapper from "@/components/ScrollableTableWrapper";
+import MobileFilterBar from "@/components/MobileFilterBar";
+import { useUrlQueryState } from "@/hooks/useUrlQueryState";
 
 const HolidaySettingsPanel = dynamic(
   () => import("@/components/HolidaySettingsPanel"),
@@ -334,9 +338,14 @@ function AttendanceSectionContent() {
   const [employees, setEmployees] = useState<Employee[]>([]);
   const [leaves, setLeaves] = useState<LeaveRecord[]>([]);
   const [focusEmpId, setFocusEmpId] = useState<string>("");
+  const [policyDefaultFreeQuota, setPolicyDefaultFreeQuota] =
+    useState<number>(12);
 
   // Monthly Summary / Late-Early state
-  const [selectedMonth, setSelectedMonth] = useState<string>(getLocalMonth);
+  const [selectedMonth, setSelectedMonth] = useUrlQueryState(
+    "month",
+    getLocalMonth()
+  );
   const [daysInMonth, setDaysInMonth] = useState<number>(30);
   const [monthlyWorkingDays, setMonthlyWorkingDays] = useState<number[]>([
     1, 2, 3, 4, 5, 6,
@@ -509,9 +518,10 @@ ${empName}`;
 
   const loadEmployeesAndLeaves = useCallback(async () => {
     const year = selectedDate.slice(0, 4);
-    const [empRes, lvRes] = await Promise.all([
+    const [empRes, lvRes, settingsRes] = await Promise.all([
       fetch(`/api/attendance/employees?year=${year}&asOfDate=${selectedDate}`),
       fetch(`/api/attendance/leaves?year=${year}`),
+      fetch(`/api/attendance/settings?year=${year}`),
     ]);
     if (empRes.ok) {
       const d = await empRes.json();
@@ -522,6 +532,12 @@ ${empName}`;
     if (lvRes.ok) {
       const d = await lvRes.json();
       setLeaves(d.leaves || []);
+    }
+    if (settingsRes.ok) {
+      const s = await settingsRes.json();
+      if (s.policy?.defaultYearlyFreeLeave !== undefined) {
+        setPolicyDefaultFreeQuota(Number(s.policy.defaultYearlyFreeLeave) || 0);
+      }
     }
   }, [selectedDate]);
 
@@ -927,6 +943,7 @@ ${empName}`;
     );
     const ledger = emp.leaveUsage?.freeMonthlyLedger || [];
     const ledgerRow = ledger.find((x) => x.month === targetM);
+    const empFreeQuota = emp.freeLeaveQuota ?? policyDefaultFreeQuota;
     const earnedToDate =
       ledger.length > 0
         ? Math.round(
@@ -934,14 +951,14 @@ ${empName}`;
               .slice(0, targetM)
               .reduce((s, x) => s + (x.earned || 0), 0) * 100
           ) / 100
-        : emp.leaveUsage?.freeTotalEarnedToDate ?? emp.freeLeaveQuota;
+        : emp.leaveUsage?.freeTotalEarnedToDate ?? empFreeQuota;
     const freeMonthAvail = ledgerRow
       ? Math.max(
           0,
           Math.round((ledgerRow.availableBeforeUse - ledgerRow.used) * 100) /
             100
         )
-      : emp.leaveUsage?.freeRemaining ?? emp.freeLeaveQuota;
+      : emp.leaveUsage?.freeRemaining ?? empFreeQuota;
     const freeMonthCarry = ledgerRow
       ? ledgerRow.openingCarry
       : emp.leaveUsage?.freeCarriedForward ?? 0;
@@ -977,7 +994,7 @@ ${empName}`;
       estDays,
       estCut,
       salary: emp.monthlySalary || 0,
-      yearlyQuota: emp.freeLeaveQuota || 0,
+      yearlyQuota: empFreeQuota || 0,
       earnedToDate,
       freeMonthAvail,
       freeMonthCarry,
@@ -996,6 +1013,7 @@ ${empName}`;
     monthlyHolidays,
     monthlyBreakdown,
     isEmployeeRole,
+    policyDefaultFreeQuota,
   ]);
 
   function openLeaveModal(presetType = "FREE", presetEmpId?: string) {
@@ -1305,8 +1323,44 @@ ${empName}`;
     [leaves, focusedEmployee]
   );
 
+  const focusedFreeQuota = useMemo(() => {
+    if (!focusedEmployee) return policyDefaultFreeQuota;
+    if (focusedEmployee.freeLeaveQuota !== undefined && focusedEmployee.freeLeaveQuota !== null) {
+      return Number(focusedEmployee.freeLeaveQuota) || 0;
+    }
+    const usage = focusedEmployee.leaveUsage;
+    if (usage) {
+      const derived =
+        Math.round(
+          ((usage.freeTotalEarnedToDate ?? 0) +
+            (usage.freeRemainingFutureToEarn ?? 0)) *
+            100
+        ) / 100;
+      if (derived > 0) return derived;
+    }
+    return policyDefaultFreeQuota;
+  }, [focusedEmployee, policyDefaultFreeQuota]);
+
+  const focusedCasualQuota = useMemo(() => {
+    if (!focusedEmployee) return 0;
+    if (focusedEmployee.casualLeaveQuota !== undefined && focusedEmployee.casualLeaveQuota !== null) {
+      return Number(focusedEmployee.casualLeaveQuota) || 0;
+    }
+    const usage = focusedEmployee.leaveUsage;
+    return usage ? (usage.casualRemaining ?? 0) + (usage.casualUsed ?? 0) : 0;
+  }, [focusedEmployee]);
+
+  const focusedSickQuota = useMemo(() => {
+    if (!focusedEmployee) return 0;
+    if (focusedEmployee.sickLeaveQuota !== undefined && focusedEmployee.sickLeaveQuota !== null) {
+      return Number(focusedEmployee.sickLeaveQuota) || 0;
+    }
+    const usage = focusedEmployee.leaveUsage;
+    return usage ? (usage.sickRemaining ?? 0) + (usage.sickUsed ?? 0) : 0;
+  }, [focusedEmployee]);
+
   return (
-    <div className="p-5 sm:p-8 max-w-7xl mx-auto space-y-6">
+    <div className="p-5 sm:p-8 max-w-7xl mx-auto space-y-6 min-w-0">
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
@@ -1325,17 +1379,17 @@ ${empName}`;
             <button
               type="button"
               onClick={() => openLeaveModal("FREE")}
-              className="px-3.5 py-2 rounded-xl border border-teal-200 bg-teal-50 hover:bg-teal-100 text-teal-800 text-xs sm:text-sm font-semibold flex items-center gap-1.5 transition cursor-pointer"
+              className="h-8 px-3 rounded-xl border border-teal-200 bg-teal-50 hover:bg-teal-100 text-teal-800 text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition cursor-pointer"
             >
-              <CalendarOff className="w-4 h-4" />
+              <CalendarOff className="w-3.5 h-3.5" />
               <span>+ Free Leave</span>
             </button>
             <button
               type="button"
               onClick={() => openLeaveModal("UNPAID")}
-              className="px-3.5 py-2 rounded-xl border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-800 text-xs sm:text-sm font-semibold flex items-center gap-1.5 transition cursor-pointer"
+              className="h-8 px-3 rounded-xl border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-800 text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition cursor-pointer"
             >
-              <IndianRupee className="w-4 h-4" />
+              <IndianRupee className="w-3.5 h-3.5" />
               <span>+ Unpaid Leave (Cut Salary)</span>
             </button>
           </div>
@@ -1507,7 +1561,7 @@ ${empName}`;
                   key={v.id}
                   type="button"
                   onClick={() => setAttSubView(v.id)}
-                  className={`px-3 py-1.5 rounded-xl text-xs font-semibold transition cursor-pointer ${
+                  className={`h-8 px-3 rounded-xl text-xs font-semibold inline-flex items-center whitespace-nowrap shrink-0 transition cursor-pointer ${
                     attSubView === v.id
                       ? "bg-slate-900 text-white shadow-2xs"
                       : "bg-slate-100 text-slate-600 hover:bg-slate-200"
@@ -1524,7 +1578,7 @@ ${empName}`;
                   type="month"
                   value={selectedMonth}
                   onChange={(e) => setSelectedMonth(e.target.value)}
-                  className="px-3 py-1.5 rounded-xl border border-slate-200 text-xs font-bold text-slate-800"
+                  className="h-8 px-3 rounded-xl border border-slate-200 text-xs font-bold text-slate-800"
                 />
               )}
               {canAdminManage && (
@@ -1556,7 +1610,7 @@ ${empName}`;
                         ]
                       )
                     }
-                    className="px-3 py-1.5 rounded-xl border border-indigo-200 bg-indigo-50/70 hover:bg-indigo-100 text-xs font-semibold text-indigo-700 flex items-center gap-1.5 cursor-pointer"
+                    className="h-8 px-3 rounded-xl border border-indigo-200 bg-indigo-50/70 hover:bg-indigo-100 text-xs font-semibold text-indigo-700 inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
                   >
                     <FileSpreadsheet className="w-3.5 h-3.5" />
                     <span>Download Sample CSV</span>
@@ -1571,7 +1625,7 @@ ${empName}`;
                   <button
                     type="button"
                     onClick={() => csvInputRef.current?.click()}
-                    className="px-3 py-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 flex items-center gap-1.5 cursor-pointer"
+                    className="h-8 px-3 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
                   >
                     <Upload className="w-3.5 h-3.5 text-indigo-600" />
                     <span>Import Attendance CSV</span>
@@ -1591,7 +1645,7 @@ ${empName}`;
 
           {/* SUB-VIEW A: ATTENDANCE TO VALIDATE */}
           {attSubView === "to-validate" && (
-            <div className="bg-white rounded-2xl border border-slate-200/80 shadow-2xs overflow-hidden">
+            <div className="bg-white rounded-2xl border border-slate-200/80 shadow-2xs overflow-hidden min-w-0 max-w-full">
               <div className="px-5 py-4 border-b border-slate-100 flex flex-wrap items-center justify-between gap-3">
                 <div>
                   <h2 className="font-bold text-slate-900 text-base flex items-center gap-2">
@@ -1613,7 +1667,7 @@ ${empName}`;
                         true
                       )
                     }
-                    className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                    className="h-8 px-3.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50"
                   >
                     <CheckCircle2 className="w-3.5 h-3.5" />
                     <span>
@@ -1622,7 +1676,7 @@ ${empName}`;
                   </button>
                 )}
               </div>
-              <div className="overflow-x-auto">
+              <div className="overflow-x-auto max-w-full">
                 <table className="w-full text-left border-collapse text-sm">
                   <thead>
                     <tr className="bg-slate-50/80 border-b border-slate-200/80 text-[11px] font-semibold uppercase text-slate-500">
@@ -1718,8 +1772,8 @@ ${empName}`;
 
           {/* SUB-VIEW B: OT ATTENDANCES */}
           {attSubView === "ot" && (
-            <div className="bg-white rounded-2xl border border-slate-200/80 shadow-2xs overflow-hidden">
-              <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between">
+            <div className="bg-white rounded-2xl border border-slate-200/80 shadow-2xs overflow-hidden min-w-0 max-w-full">
+              <div className="px-5 py-4 border-b border-slate-100 flex flex-wrap items-center justify-between gap-2">
                 <div>
                   <h2 className="font-bold text-slate-900 text-base flex items-center gap-2">
                     <Sparkles className="w-4 h-4 text-indigo-600" />
@@ -1738,7 +1792,7 @@ ${empName}`;
                   hrs
                 </span>
               </div>
-              <div className="overflow-x-auto">
+              <div className="overflow-x-auto max-w-full">
                 <table className="w-full text-left border-collapse text-sm">
                   <thead>
                     <tr className="bg-slate-50/80 border-b border-slate-200/80 text-[11px] font-semibold uppercase text-slate-500">
@@ -1825,7 +1879,7 @@ ${empName}`;
 
           {/* SUB-VIEW C: VALIDATED ACTIVITY LOG */}
           {attSubView === "activity" && (
-            <div className="bg-white rounded-2xl border border-slate-200/80 shadow-2xs overflow-hidden">
+            <div className="bg-white rounded-2xl border border-slate-200/80 shadow-2xs overflow-hidden min-w-0 max-w-full">
               <div className="px-5 py-4 border-b border-slate-100 flex flex-wrap items-center justify-between gap-3">
                 <div>
                   <h2 className="font-bold text-slate-900 text-base">
@@ -1849,7 +1903,7 @@ ${empName}`;
                   </div>
                 </div>
               </div>
-              <div className="overflow-x-auto">
+              <div className="overflow-x-auto max-w-full">
                 <table className="w-full text-left border-collapse text-sm">
                   <thead>
                     <tr className="bg-slate-50/80 border-b border-slate-200/80 text-[11px] font-semibold uppercase text-slate-500">
@@ -1946,7 +2000,7 @@ ${empName}`;
                   <button
                     type="button"
                     onClick={() => shiftDate(-1)}
-                    className="p-2 rounded-xl border border-slate-200 hover:bg-slate-50 cursor-pointer"
+                    className="h-8 w-8 rounded-xl border border-slate-200 hover:bg-slate-50 inline-flex items-center justify-center shrink-0 cursor-pointer"
                   >
                     <ChevronLeft className="w-4 h-4 text-slate-600" />
                   </button>
@@ -1954,19 +2008,19 @@ ${empName}`;
                     type="date"
                     value={selectedDate}
                     onChange={(e) => setSelectedDate(e.target.value)}
-                    className="px-3.5 py-2 rounded-xl border border-slate-200 text-sm font-semibold text-slate-900"
+                    className="h-8 px-3 rounded-xl border border-slate-200 text-xs sm:text-sm font-semibold text-slate-900"
                   />
                   <button
                     type="button"
                     onClick={() => shiftDate(1)}
-                    className="p-2 rounded-xl border border-slate-200 hover:bg-slate-50 cursor-pointer"
+                    className="h-8 w-8 rounded-xl border border-slate-200 hover:bg-slate-50 inline-flex items-center justify-center shrink-0 cursor-pointer"
                   >
                     <ChevronRight className="w-4 h-4 text-slate-600" />
                   </button>
                   <button
                     type="button"
                     onClick={() => setSelectedDate(getLocalToday())}
-                    className="px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-xs font-semibold text-slate-700 cursor-pointer"
+                    className="h-8 px-3 rounded-xl bg-slate-100 hover:bg-slate-200 text-xs font-semibold text-slate-700 inline-flex items-center whitespace-nowrap shrink-0 cursor-pointer"
                   >
                     Today
                   </button>
@@ -1993,7 +2047,7 @@ ${empName}`;
                       <button
                         type="button"
                         onClick={markAllUnmarkedPresent}
-                        className="px-3 py-2 rounded-xl border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
+                        className="h-8 px-3 rounded-xl border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
                       >
                         <CheckCircle2 className="w-3.5 h-3.5" />
                         <span>Mark Unmarked Present</span>
@@ -2003,9 +2057,9 @@ ${empName}`;
                       type="button"
                       disabled={savingDaily}
                       onClick={() => saveDailyAttendance()}
-                      className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 text-white text-sm font-semibold flex items-center gap-2 shadow-xs cursor-pointer"
+                      className="h-8 px-3.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 text-white text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 shadow-xs cursor-pointer"
                     >
-                      <Save className="w-4 h-4" />
+                      <Save className="w-3.5 h-3.5" />
                       <span>
                         {savingDaily ? "Saving..." : "Save Attendance Sheet"}
                       </span>
@@ -2061,7 +2115,7 @@ ${empName}`;
                 </div>
               )}
 
-              <div className="bg-white rounded-2xl border border-slate-200/80 shadow-2xs overflow-hidden">
+              <div className="bg-white rounded-2xl border border-slate-200/80 shadow-2xs overflow-hidden min-w-0 max-w-full">
                 {loadingDaily ? (
                   <div className="p-12 text-center text-sm text-slate-500">
                     Loading daily attendance sheet...
@@ -2074,11 +2128,13 @@ ${empName}`;
                     </div>
                   </div>
                 ) : (
-                  <div className="overflow-x-auto">
+                  <ScrollableTableWrapper className="max-w-full">
                     <table className="w-full text-left border-collapse">
                       <thead>
                         <tr className="bg-slate-50/80 border-b border-slate-200/80 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-                          <th className="py-3.5 px-4">Employee</th>
+                          <th className="py-3.5 px-4 sticky left-0 z-20 bg-slate-50 border-r border-slate-200/60">
+                            Employee
+                          </th>
                           <th className="py-3.5 px-4">Attendance Status</th>
                           <th className="py-3.5 px-4">Check-In & Check-Out</th>
                           <th className="py-3.5 px-4">Hours / OT</th>
@@ -2114,7 +2170,7 @@ ${empName}`;
                               key={emp.id}
                               className="hover:bg-slate-50/50 transition"
                             >
-                              <td className="py-3.5 px-4">
+                              <td className="py-3.5 px-4 sticky left-0 z-10 bg-white border-r border-slate-100">
                                 <div className="font-semibold text-slate-900">
                                   {emp.name}
                                 </div>
@@ -2371,7 +2427,7 @@ ${empName}`;
                         })}
                       </tbody>
                     </table>
-                  </div>
+                  </ScrollableTableWrapper>
                 )}
               </div>
             </>
@@ -2382,22 +2438,34 @@ ${empName}`;
       {/* 3. MY ATTENDANCES (SINGLE EMPLOYEE INSPECTOR & CLOCK IN/OUT) */}
       {activeTab === "my-attendances" && (
         <div className="space-y-5">
-          <div className="bg-white rounded-2xl border border-slate-200/80 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <SelfAttendanceCard
+            compact
+            showDesktopLink
+            onUpdated={() => {
+              loadMonthly(selectedMonth, true);
+              loadDaily(selectedDate, true);
+              loadMonthRecords(selectedMonth, true);
+            }}
+          />
+          <div
+            data-ro-keep="true"
+            className="bg-white rounded-2xl border border-slate-200/80 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
+          >
             <div className="flex flex-wrap items-center gap-3">
               <label className="text-xs font-semibold uppercase text-slate-500">
                 Employee:
               </label>
               {isEmployeeRole ? (
-                <div className="px-3.5 py-2 rounded-xl border border-slate-200 bg-slate-50 text-sm font-bold text-slate-900">
-                  {focusedEmployee
+                <div className="h-8 px-3 rounded-xl border border-slate-200 bg-slate-50 text-xs sm:text-sm font-bold text-slate-900 inline-flex items-center whitespace-nowrap">
+                  {focusedEmployee?.name
                     ? `${focusedEmployee.name} (${focusedEmployee.empCode})`
-                    : user?.name || "My Profile"}
+                    : user?.name || "Employee"}
                 </div>
               ) : (
                 <select
                   value={focusedEmployee?.id || ""}
                   onChange={(e) => setFocusEmpId(e.target.value)}
-                  className="px-3.5 py-2 rounded-xl border border-slate-200 bg-white text-sm font-bold text-slate-900"
+                  className="h-8 px-3 min-w-0 max-w-full rounded-xl border border-slate-200 bg-white text-xs sm:text-sm font-bold text-slate-900"
                 >
                   {employees.map((e) => (
                     <option key={e.id} value={e.id}>
@@ -2407,12 +2475,22 @@ ${empName}`;
                 </select>
               )}
 
-              <input
-                type="month"
-                value={selectedMonth}
-                onChange={(e) => setSelectedMonth(e.target.value)}
-                className="px-3.5 py-2 rounded-xl border border-slate-200 bg-white text-sm font-semibold"
-              />
+              <div className="flex items-center gap-2">
+                <label
+                  htmlFor="my-attendance-month"
+                  className="text-xs font-semibold uppercase text-slate-500"
+                >
+                  Month:
+                </label>
+                <input
+                  id="my-attendance-month"
+                  data-ro-keep="true"
+                  type="month"
+                  value={selectedMonth}
+                  onChange={(e) => setSelectedMonth(e.target.value)}
+                  className="h-8 px-3 rounded-xl border border-slate-200 bg-white text-xs sm:text-sm font-semibold text-slate-900"
+                />
+              </div>
             </div>
 
             {focusedMonthlyRow && (
@@ -2431,9 +2509,9 @@ ${empName}`;
           </div>
 
           <div className="bg-white rounded-2xl border border-slate-200/80 overflow-hidden">
-            <div className="px-5 py-4 border-b border-slate-100">
+            <div className="px-5 py-4 border-b border-slate-100 flex flex-wrap items-center justify-between gap-2">
               <h2 className="font-bold text-slate-900 text-base">
-                Attendance Log — {focusedEmployee?.name} ({selectedMonth})
+                Attendance Log — {focusedEmployee?.name || user?.name || "Employee"} ({selectedMonth})
               </h2>
             </div>
             <div className="overflow-x-auto">
@@ -2507,16 +2585,16 @@ ${empName}`;
                 Employee:
               </label>
               {isEmployeeRole ? (
-                <div className="px-3.5 py-2 rounded-xl border border-slate-200 bg-slate-50 text-sm font-bold text-slate-900">
-                  {focusedEmployee
+                <div className="h-8 px-3 rounded-xl border border-slate-200 bg-slate-50 text-xs sm:text-sm font-bold text-slate-900 inline-flex items-center whitespace-nowrap">
+                  {focusedEmployee?.name
                     ? `${focusedEmployee.name} (${focusedEmployee.empCode})`
-                    : user?.name || "My Profile"}
+                    : user?.name || "Employee"}
                 </div>
               ) : (
                 <select
                   value={focusedEmployee?.id || ""}
                   onChange={(e) => setFocusEmpId(e.target.value)}
-                  className="px-3.5 py-2 rounded-xl border border-slate-200 bg-white text-sm font-bold text-slate-900"
+                  className="h-8 px-3 min-w-0 max-w-full rounded-xl border border-slate-200 bg-white text-xs sm:text-sm font-bold text-slate-900"
                 >
                   {employees.map((e) => (
                     <option key={e.id} value={e.id}>
@@ -2536,9 +2614,9 @@ ${empName}`;
                     focusedEmployee?.id
                   )
                 }
-                className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer self-start sm:self-auto"
+                className="h-8 px-3.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer self-start sm:self-auto"
               >
-                <Plus className="w-4 h-4" />
+                <Plus className="w-3.5 h-3.5" />
                 <span>
                   {isEmployeeRole ? "Apply Leave Request" : "Apply / Record Leave"}
                 </span>
@@ -2552,7 +2630,7 @@ ${empName}`;
                 <div className="p-3 rounded-2xl bg-indigo-50/70 border border-indigo-200 text-xs text-indigo-950 flex flex-wrap items-center justify-between gap-2">
                   <span>
                     <b>Unified Yearly Free Leave Pool Active:</b> Your{" "}
-                    <b>{focusedEmployee.freeLeaveQuota}d/yr Allocated Free Leave</b>{" "}
+                    <b>{focusedFreeQuota}d/yr Allocated Free Leave</b>{" "}
                     (earned{" "}
                     <b>
                       {focusedEmployee.leaveUsage.freeEarnedPerMonth ?? 1}d/month
@@ -2564,7 +2642,7 @@ ${empName}`;
                     {focusedEmployee.leaveUsage.earnedTillToday ??
                       focusedEmployee.leaveUsage.freeTotalEarnedToDate ??
                       0}
-                    d / {focusedEmployee.freeLeaveQuota}d
+                    d / {focusedFreeQuota}d
                   </span>
                 </div>
               )}
@@ -2582,9 +2660,10 @@ ${empName}`;
                     border: "border-teal-200 bg-teal-50/40",
                     avail:
                       focusedEmployee.leaveUsage?.freeRemaining ??
-                      focusedEmployee.freeLeaveQuota,
+                      focusedFreeQuota ??
+                      0,
                     taken: focusedEmployee.leaveUsage?.freeUsed ?? 0,
-                    quota: focusedEmployee.freeLeaveQuota,
+                    quota: focusedFreeQuota ?? 0,
                     inUnifiedPool: false,
                   },
                   {
@@ -2595,12 +2674,13 @@ ${empName}`;
                     border: "border-slate-200 bg-white",
                     avail:
                       focusedEmployee.leaveUsage?.casualRemaining ??
-                      focusedEmployee.casualLeaveQuota,
+                      focusedCasualQuota ??
+                      0,
                     taken: focusedEmployee.leaveUsage?.casualUsed ?? 0,
                     quota: focusedEmployee.leaveUsage
                       ?.includeCasualAndSickInFreePool
-                      ? focusedEmployee.freeLeaveQuota
-                      : focusedEmployee.casualLeaveQuota,
+                      ? focusedFreeQuota ?? 0
+                      : focusedCasualQuota ?? 0,
                     inUnifiedPool: Boolean(
                       focusedEmployee.leaveUsage?.includeCasualAndSickInFreePool
                     ),
@@ -2613,12 +2693,13 @@ ${empName}`;
                     border: "border-slate-200 bg-white",
                     avail:
                       focusedEmployee.leaveUsage?.sickRemaining ??
-                      focusedEmployee.sickLeaveQuota,
+                      focusedSickQuota ??
+                      0,
                     taken: focusedEmployee.leaveUsage?.sickUsed ?? 0,
                     quota: focusedEmployee.leaveUsage
                       ?.includeCasualAndSickInFreePool
-                      ? focusedEmployee.freeLeaveQuota
-                      : focusedEmployee.sickLeaveQuota,
+                      ? focusedFreeQuota ?? 0
+                      : focusedSickQuota ?? 0,
                     inUnifiedPool: Boolean(
                       focusedEmployee.leaveUsage?.includeCasualAndSickInFreePool
                     ),
@@ -2670,7 +2751,7 @@ ${empName}`;
                       )}
                     {card.inUnifiedPool && (
                       <div className="mt-1 text-[10px] font-semibold text-indigo-700 truncate">
-                        Included in {focusedEmployee.freeLeaveQuota}d Yearly Free Pool
+                        Included in {focusedFreeQuota}d Yearly Free Pool
                       </div>
                     )}
                     <div className="mt-2.5 space-y-1 text-[11px] text-slate-600 border-t border-slate-200/70 pt-2">
@@ -2818,7 +2899,7 @@ ${empName}`;
                         </span>
                         <span className="text-xs font-medium text-slate-600">
                           earned till {earnedMonthShort} (of{" "}
-                          {focusedEmployee.freeLeaveQuota}d/yr)
+                          {focusedFreeQuota}d/yr)
                         </span>
                       </div>
                       <div className="mt-1 text-[10px] font-semibold text-violet-700 truncate">
@@ -2909,14 +2990,14 @@ ${empName}`;
           <div className="bg-white rounded-2xl border border-slate-200/80 overflow-hidden">
             <div className="px-5 py-4 border-b border-slate-100">
               <h2 className="font-bold text-slate-900 text-base">
-                Leave Requests — {focusedEmployee?.name}
+                Leave Requests — {focusedEmployee?.name || user?.name || "Employee"}
               </h2>
             </div>
             <div className="overflow-x-auto">
               <table className="w-full text-left border-collapse text-sm">
                 <thead>
                   <tr className="bg-slate-50/80 border-b border-slate-200/80 text-[11px] font-semibold uppercase text-slate-500">
-                    <th className="py-3 px-5">Leave Type</th>
+                    <th className="py-3 px-5 min-w-[140px] whitespace-nowrap">Leave Type</th>
                     <th className="py-3 px-4">Dates</th>
                     <th className="py-3 px-4">Days</th>
                     <th className="py-3 px-4">Salary Impact</th>
@@ -2937,7 +3018,7 @@ ${empName}`;
                   ) : (
                     focusedLeaves.map((lv) => (
                       <tr key={lv.id}>
-                        <td className="py-3.5 px-5 font-semibold">
+                        <td className="py-3.5 px-5 font-semibold min-w-[140px] whitespace-nowrap">
                           {(lv.paidPortionDays ?? 0) > 0 &&
                           (lv.unpaidPortionDays ?? 0) > 0 ? (
                             <div className="flex flex-wrap items-center gap-1">
@@ -3053,8 +3134,8 @@ ${empName}`;
         <div className="space-y-6">
           <LeaveExportPanel employees={employees} />
 
-          <div className="bg-white rounded-2xl border border-slate-200/80 shadow-2xs overflow-hidden">
-            <div className="px-5 py-4 border-b border-slate-100 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+          <div className="bg-white rounded-2xl border border-slate-200/80 shadow-2xs overflow-hidden min-w-0 max-w-full">
+            <div className="px-5 py-4 border-b border-slate-100 space-y-3">
               <div>
                 <h2 className="font-bold text-slate-900 text-base">
                   All Leave Requests, Clash Detection & Approvals
@@ -3064,79 +3145,84 @@ ${empName}`;
                   Just-Taken deductions & captures Rejection Reasons
                 </p>
               </div>
-              <div className="flex flex-wrap items-center gap-2">
-                <div className="relative">
-                  <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-                  <input
-                    type="text"
-                    placeholder="Search employee or dept..."
-                    value={leaveSearch}
-                    onChange={(e) => setLeaveSearch(e.target.value)}
-                    className="pl-8 pr-3 py-1.5 rounded-xl border border-slate-200 text-xs"
-                  />
-                </div>
-                {!isReadOnly && (
+              <MobileFilterBar
+                activeFilterCount={leaveFilter !== "ALL" ? 1 : 0}
+                searchSlot={
+                  <div className="relative flex-1 min-w-0 sm:max-w-xs">
+                    <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                    <input
+                      type="text"
+                      placeholder="Search employee or dept..."
+                      value={leaveSearch}
+                      onChange={(e) => setLeaveSearch(e.target.value)}
+                      className="w-full pl-8 pr-3 py-1.5 rounded-xl border border-slate-200 text-xs"
+                    />
+                  </div>
+                }
+                primaryActionSlot={
+                  !isReadOnly ? (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        openLeaveModal("CASUAL", focusedEmployee?.id)
+                      }
+                      className="h-8 px-3.5 rounded-xl bg-violet-600 hover:bg-violet-700 text-white text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      <span>
+                        {isEmployeeRole ? "Apply Leave Request" : "Record Leave"}
+                      </span>
+                    </button>
+                  ) : undefined
+                }
+              >
+                {(
+                  [
+                    { id: "ALL", label: `All (${leaves.length})` },
+                    {
+                      id: "PENDING",
+                      label: `Pending (${
+                        leaves.filter((l) => l.status === "PENDING").length
+                      })`,
+                    },
+                    {
+                      id: "CLASHED",
+                      label: `Clashed Leaves (${clashedLeavesCount})`,
+                    },
+                    {
+                      id: "REJECTED",
+                      label: `Rejected (${
+                        leaves.filter((l) => l.status === "REJECTED").length
+                      })`,
+                    },
+                  ] as const
+                ).map((f) => (
                   <button
+                    key={f.id}
                     type="button"
-                    onClick={() =>
-                      openLeaveModal("CASUAL", focusedEmployee?.id)
-                    }
-                    className="px-3.5 py-1.5 rounded-xl bg-violet-600 hover:bg-violet-700 text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
+                    onClick={() => setLeaveFilter(f.id)}
+                    className={`h-8 px-3 rounded-lg text-xs font-semibold inline-flex items-center whitespace-nowrap shrink-0 transition cursor-pointer ${
+                      leaveFilter === f.id
+                        ? f.id === "CLASHED"
+                          ? "bg-amber-600 text-white"
+                          : "bg-slate-900 text-white"
+                        : "bg-white border border-slate-200 text-slate-600 hover:bg-slate-100"
+                    }`}
                   >
-                    <Plus className="w-3.5 h-3.5" />
-                    <span>
-                      {isEmployeeRole ? "Apply Leave Request" : "Record Leave"}
-                    </span>
+                    {f.label}
                   </button>
-                )}
-              </div>
+                ))}
+              </MobileFilterBar>
             </div>
 
-            <div className="px-5 py-3 bg-slate-50/70 border-b border-slate-100 flex flex-wrap items-center gap-2">
-              {(
-                [
-                  { id: "ALL", label: `All (${leaves.length})` },
-                  {
-                    id: "PENDING",
-                    label: `Pending (${
-                      leaves.filter((l) => l.status === "PENDING").length
-                    })`,
-                  },
-                  {
-                    id: "CLASHED",
-                    label: `Clashed Leaves (${clashedLeavesCount})`,
-                  },
-                  {
-                    id: "REJECTED",
-                    label: `Rejected (${
-                      leaves.filter((l) => l.status === "REJECTED").length
-                    })`,
-                  },
-                ] as const
-              ).map((f) => (
-                <button
-                  key={f.id}
-                  type="button"
-                  onClick={() => setLeaveFilter(f.id)}
-                  className={`px-3 py-1 rounded-lg text-xs font-semibold transition cursor-pointer ${
-                    leaveFilter === f.id
-                      ? f.id === "CLASHED"
-                        ? "bg-amber-600 text-white"
-                        : "bg-slate-900 text-white"
-                      : "bg-white border border-slate-200 text-slate-600 hover:bg-slate-100"
-                  }`}
-                >
-                  {f.label}
-                </button>
-              ))}
-            </div>
-
-            <div className="overflow-x-auto">
+            <ScrollableTableWrapper>
               <table className="w-full text-left border-collapse">
                 <thead>
                   <tr className="bg-slate-50/80 border-b border-slate-200/80 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-                    <th className="py-3 px-4">Employee</th>
-                    <th className="py-3 px-4">Leave Type</th>
+                    <th className="py-3 px-4 sticky left-0 z-20 bg-slate-50 border-r border-slate-200/60">
+                      Employee
+                    </th>
+                    <th className="py-3 px-4 min-w-[140px] whitespace-nowrap">Leave Type</th>
                     <th className="py-3 px-4">Dates & Clash Check</th>
                     <th className="py-3 px-4">Days</th>
                     <th className="py-3 px-4">Salary Impact</th>
@@ -3169,7 +3255,7 @@ ${empName}`;
                             clashes.length > 0 ? "bg-amber-50/30" : ""
                           }`}
                         >
-                          <td className="py-3.5 px-4">
+                          <td className="py-3.5 px-4 sticky left-0 z-10 bg-white border-r border-slate-100">
                             <div className="font-semibold text-slate-900">
                               {lv.employee?.name}
                             </div>
@@ -3177,7 +3263,7 @@ ${empName}`;
                               {lv.employee?.empCode} • {lv.employee?.department}
                             </div>
                           </td>
-                          <td className="py-3.5 px-4">
+                          <td className="py-3.5 px-4 min-w-[140px] whitespace-nowrap">
                             {(lv.paidPortionDays ?? 0) > 0 &&
                             (lv.unpaidPortionDays ?? 0) > 0 ? (
                               <div className="flex flex-wrap items-center gap-1">
@@ -3198,7 +3284,7 @@ ${empName}`;
                               </div>
                             ) : (
                               <span
-                                className={`px-2.5 py-1 rounded-lg border text-xs font-semibold ${
+                                className={`inline-block whitespace-nowrap px-2.5 py-1 rounded-lg border text-xs font-semibold ${
                                   lv.leaveType === "FREE"
                                     ? "bg-teal-50 text-teal-800 border-teal-200"
                                     : lv.leaveType === "UNPAID"
@@ -3346,7 +3432,7 @@ ${empName}`;
                   )}
                 </tbody>
               </table>
-            </div>
+            </ScrollableTableWrapper>
           </div>
         </div>
       )}
@@ -3375,7 +3461,7 @@ ${empName}`;
               <button
                 type="button"
                 onClick={exportLateEarlyCSV}
-                className="px-3.5 py-2 rounded-xl border border-slate-200 hover:bg-slate-50 text-xs font-semibold text-slate-700 flex items-center gap-1.5 cursor-pointer"
+                className="h-8 px-3.5 rounded-xl border border-slate-200 hover:bg-slate-50 text-xs font-semibold text-slate-700 inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
               >
                 <Download className="w-3.5 h-3.5" />
                 <span>Export Exceptions CSV</span>
@@ -3473,7 +3559,7 @@ ${empName}`;
 
       {/* 8. MONTHLY ATTENDANCE SUMMARY */}
       {activeTab === "monthly-summary" && (
-        <div className="space-y-5">
+        <div className="space-y-5 min-w-0 max-w-full">
           <div className="bg-white rounded-2xl border border-slate-200/80 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div className="flex items-center gap-3">
               <label className="text-xs font-semibold uppercase tracking-wider text-slate-500">
@@ -3483,7 +3569,7 @@ ${empName}`;
                 type="month"
                 value={selectedMonth}
                 onChange={(e) => setSelectedMonth(e.target.value)}
-                className="px-3.5 py-2 rounded-xl border border-slate-200 text-sm font-semibold text-slate-900"
+                className="h-8 px-3 rounded-xl border border-slate-200 text-xs sm:text-sm font-semibold text-slate-900"
               />
             </div>
 
@@ -3492,17 +3578,17 @@ ${empName}`;
                 <button
                   type="button"
                   onClick={exportMonthlySummaryCSV}
-                  className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold flex items-center gap-1.5 shadow-2xs cursor-pointer"
+                  className="h-8 px-3.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 shadow-2xs cursor-pointer"
                 >
-                  <FileSpreadsheet className="w-4 h-4" />
+                  <FileSpreadsheet className="w-3.5 h-3.5" />
                   <span>Export Monthly Matrix CSV</span>
                 </button>
                 <button
                   type="button"
                   onClick={exportDetailedLogsCSV}
-                  className="px-3.5 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
+                  className="h-8 px-3.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
                 >
-                  <Clock className="w-4 h-4 text-indigo-600" />
+                  <Clock className="w-3.5 h-3.5 text-indigo-600" />
                   <span>Export Check-In/Out CSV</span>
                 </button>
               </div>
@@ -3541,7 +3627,7 @@ ${empName}`;
             </div>
           )}
 
-          <div className="bg-white rounded-2xl border border-slate-200/80 shadow-2xs overflow-hidden">
+          <div className="bg-white rounded-2xl border border-slate-200/80 shadow-2xs overflow-hidden min-w-0 max-w-full">
             <div className="px-5 py-3.5 border-b border-slate-100 flex flex-wrap items-center justify-between gap-2">
               <h3 className="font-bold text-slate-900 text-sm">
                 Monthly Attendance Matrix ({selectedMonth})
@@ -3576,11 +3662,11 @@ ${empName}`;
                 Generating monthly summary...
               </div>
             ) : (
-              <div className="overflow-x-auto">
+              <ScrollableTableWrapper className="max-w-full">
                 <table className="w-full text-left border-collapse text-xs">
                   <thead>
                     <tr className="bg-slate-50 border-b border-slate-200 text-[11px] text-slate-500">
-                      <th className="py-2.5 px-3 sticky left-0 bg-slate-50 z-10 min-w-[160px] border-r border-slate-200">
+                      <th className="py-2.5 px-3 sticky left-0 bg-slate-50 z-20 min-w-[160px] border-r border-slate-200">
                         Employee
                       </th>
                       {Array.from({ length: daysInMonth }, (_, idx) => {
@@ -3691,7 +3777,7 @@ ${empName}`;
                     ))}
                   </tbody>
                 </table>
-              </div>
+              </ScrollableTableWrapper>
             )}
           </div>
         </div>
@@ -3760,7 +3846,7 @@ ${empName}`;
       {/* Modal: Reject Leave with Reason */}
       {rejectModal && (
         <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl shadow-xl border border-slate-200 w-full max-w-md overflow-hidden">
+          <div className="bg-white rounded-2xl shadow-xl border border-slate-200 w-full max-w-md max-h-[90vh] overflow-y-auto">
             <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between">
               <h3 className="font-bold text-slate-900">
                 Reject Leave — {rejectModal.empName}
@@ -4102,7 +4188,7 @@ ${empName}`;
                       </span>
                     )}
                   </div>
-                  <div className="pt-2 border-t border-teal-200/80 grid grid-cols-3 gap-2 text-[11px]">
+                  <div className="pt-2 border-t border-teal-200/80 grid grid-cols-1 sm:grid-cols-3 gap-2 text-[11px]">
                     <div className="p-2 rounded-lg bg-white border border-slate-200">
                       <div className="text-slate-500">Requested</div>
                       <div className="font-extrabold text-slate-900 text-xs mt-0.5">

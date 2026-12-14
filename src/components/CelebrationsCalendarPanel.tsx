@@ -261,7 +261,7 @@ export default function CelebrationsCalendarPanel({
         }
         setCanManage(Boolean(data.canManage));
         setOrgName(String(data.activeOrganizationName || "Workspace"));
-        if (Array.isArray(data.workingDays)) {
+        if (Array.isArray(data.workingDays) && data.workingDays.length > 0) {
           setWorkingDays(data.workingDays);
         }
         setEvents(Array.isArray(data.events) ? data.events : []);
@@ -790,12 +790,32 @@ export default function CelebrationsCalendarPanel({
       type: ev.holidayType || "COMPANY",
       icon: ev.icon,
     });
+    const effectiveWorkingDays =
+      workingDays.length > 0 ? workingDays : [1, 2, 3, 4, 5, 6];
     const timing = getHolidayTimingMeta(
       ev.date,
-      workingDays,
+      effectiveWorkingDays,
       declaredHolidayDateSet
     );
     const pill = getSourcePillStyle(ev);
+    const nonHolidayDayStatus =
+      ev.source !== "PUBLIC_HOLIDAY"
+        ? declaredHolidayDateSet.has(ev.date)
+          ? {
+              label: "Official Off",
+              badgeClass: "bg-rose-50 text-rose-700 border border-rose-200",
+            }
+          : timing.fallsOnWeeklyOff
+          ? {
+              label: "Weekly Off",
+              badgeClass: "bg-amber-50 text-amber-800 border border-amber-200",
+            }
+          : {
+              label: "Working Day",
+              badgeClass:
+                "bg-emerald-50 text-emerald-700 border border-emerald-200",
+            }
+        : null;
 
     return (
       <div
@@ -832,12 +852,12 @@ export default function CelebrationsCalendarPanel({
               <div className="min-w-0">
                 <div className="flex flex-wrap items-center gap-1.5">
                   <span
-                    className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${pill.badgeClass}`}
+                    className={`px-2 py-0.5 rounded-full text-[10px] font-bold whitespace-nowrap ${pill.badgeClass}`}
                   >
                     {pill.label}
                   </span>
                   {ev.yearsCompleted != null && ev.yearsCompleted >= 1 && (
-                    <span className="px-2 py-0.5 rounded-full bg-white/90 text-indigo-800 border border-indigo-200 text-[10px] font-extrabold">
+                    <span className="px-2 py-0.5 rounded-full bg-white/90 text-indigo-800 border border-indigo-200 text-[10px] font-extrabold whitespace-nowrap">
                       {ev.originYear
                         ? `Est. ${ev.originYear} • ${formatOrdinal(
                             ev.yearsCompleted
@@ -846,7 +866,7 @@ export default function CelebrationsCalendarPanel({
                     </span>
                   )}
                   {ev.isWorkOff && (
-                    <span className="px-2 py-0.5 rounded-full bg-white/80 text-slate-600 border border-slate-200 text-[10px] font-semibold">
+                    <span className="px-2 py-0.5 rounded-full bg-white/80 text-slate-600 border border-slate-200 text-[10px] font-semibold whitespace-nowrap">
                       Official Off
                     </span>
                   )}
@@ -896,9 +916,17 @@ export default function CelebrationsCalendarPanel({
               </span>
             </div>
 
-            <div className="flex items-center gap-1.5">
+            <div className="flex flex-wrap items-center gap-1.5">
+              {nonHolidayDayStatus && (
+                <span
+                  data-testid="calendar-day-status-badge"
+                  className={`px-2 py-0.5 rounded-full text-[10px] font-bold whitespace-nowrap ${nonHolidayDayStatus.badgeClass}`}
+                >
+                  {nonHolidayDayStatus.label}
+                </span>
+              )}
               <span
-                className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                className={`px-2 py-0.5 rounded-full text-[10px] font-bold whitespace-nowrap ${
                   timing.status === "TODAY"
                     ? "bg-emerald-600 text-white"
                     : timing.status === "UPCOMING"
@@ -976,7 +1004,9 @@ export default function CelebrationsCalendarPanel({
                 Birthdays, Work Anniversaries, Company Milestones &amp; Holidays ({year})
               </h2>
               <p className="text-xs text-slate-600 mt-0.5 max-w-2xl">
-                Every team birthday, work anniversary, declared public holiday, and manually marked special day (like Company Founding Day) in one interactive calendar and full-year directory.
+                {canManage
+                  ? "Every team birthday, work anniversary, declared public holiday, and manually marked special day (like Company Founding Day) in one interactive calendar and full-year directory."
+                  : "Upcoming birthdays, work anniversaries, holidays and company milestones."}
               </p>
             </div>
           </div>
@@ -1185,8 +1215,8 @@ export default function CelebrationsCalendarPanel({
                 data-ro-keep="true"
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
-                placeholder="Search employee birthday, Founding Day, Diwali..."
-                className="w-full pl-8 pr-7 py-1.5 rounded-xl border border-slate-200 bg-slate-50/70 focus:bg-white text-xs text-slate-800"
+                placeholder="Search birthdays, holidays, milestones..."
+                className="h-8 w-full pl-8 pr-7 rounded-xl border border-slate-200 bg-slate-50/70 focus:bg-white text-xs text-slate-800"
               />
               {query && (
                 <button
@@ -1201,7 +1231,7 @@ export default function CelebrationsCalendarPanel({
               )}
             </div>
 
-            <div className="inline-flex rounded-xl border border-slate-200 bg-slate-50 p-0.5">
+            <div className="h-8 inline-flex items-center rounded-xl border border-slate-200 bg-slate-50 p-0.5 shrink-0">
               {(
                 [
                   {
@@ -1228,7 +1258,7 @@ export default function CelebrationsCalendarPanel({
                     type="button"
                     data-ro-keep="true"
                     onClick={() => setDisplayMode(tab.id)}
-                    className={`px-2.5 py-1 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 transition cursor-pointer ${
+                    className={`h-7 px-2.5 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition cursor-pointer ${
                       displayMode === tab.id
                         ? "bg-white text-slate-900 shadow-2xs"
                         : "text-slate-600 hover:text-slate-900"
@@ -1326,7 +1356,7 @@ export default function CelebrationsCalendarPanel({
                     type="button"
                     data-ro-keep="true"
                     onClick={jumpToToday}
-                    className="px-3 py-1.5 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-xs font-bold text-slate-700 cursor-pointer"
+                    className="h-8 px-3 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-xs font-bold text-slate-700 inline-flex items-center whitespace-nowrap shrink-0 cursor-pointer"
                   >
                     Today
                   </button>
@@ -1347,7 +1377,7 @@ export default function CelebrationsCalendarPanel({
                           origin: "calendar",
                         })
                       }
-                      className="px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold inline-flex items-center gap-1 cursor-pointer"
+                      className="h-8 px-3 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold inline-flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer"
                     >
                       <Plus className="w-3.5 h-3.5" />
                       <span>Add Day</span>
@@ -1359,7 +1389,7 @@ export default function CelebrationsCalendarPanel({
               {/* Month Jumper Strip */}
               <div
                 data-ro-keep="true"
-                className="grid grid-cols-6 sm:grid-cols-12 gap-1"
+                className="flex flex-wrap items-center gap-1.5"
               >
                 {SHORT_MONTH_NAMES.map((mName, mIdx) => {
                   const isActive = activeMonth === mIdx;
@@ -1375,7 +1405,7 @@ export default function CelebrationsCalendarPanel({
                           `${year}-${String(mIdx + 1).padStart(2, "0")}-01`
                         );
                       }}
-                      className={`py-1.5 px-1 rounded-xl text-[11px] font-bold flex flex-col items-center justify-center gap-0.5 transition cursor-pointer ${
+                      className={`h-8 px-2.5 rounded-xl text-[11px] font-bold inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 transition cursor-pointer ${
                         isActive
                           ? "bg-indigo-600 text-white shadow-2xs"
                           : "bg-slate-50 hover:bg-slate-100 text-slate-700 border border-slate-200/70"
@@ -1542,17 +1572,21 @@ export default function CelebrationsCalendarPanel({
                 </h3>
                 <div className="flex flex-wrap items-center gap-1.5 mt-1">
                   <span
-                    className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
-                      selectedDayTiming.fallsOnWeeklyOff
+                    className={`px-2 py-0.5 rounded-full text-[10px] font-bold whitespace-nowrap ${
+                      declaredHolidayDateSet.has(selectedDate)
+                        ? "bg-rose-50 text-rose-700 border border-rose-200"
+                        : selectedDayTiming.fallsOnWeeklyOff
                         ? "bg-amber-50 text-amber-800 border border-amber-200"
-                        : "bg-slate-100 text-slate-600"
+                        : "bg-emerald-50 text-emerald-700 border border-emerald-200"
                     }`}
                   >
-                    {selectedDayTiming.fallsOnWeeklyOff
+                    {declaredHolidayDateSet.has(selectedDate)
+                      ? "Official Off"
+                      : selectedDayTiming.fallsOnWeeklyOff
                       ? "Weekly Off Day"
                       : "Working Day"}
                   </span>
-                  <span className="px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200 text-[10px] font-bold">
+                  <span className="px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200 text-[10px] font-bold whitespace-nowrap">
                     {selectedDayEvents.length}{" "}
                     {selectedDayEvents.length === 1 ? "Event" : "Events"}
                   </span>
@@ -1589,7 +1623,9 @@ export default function CelebrationsCalendarPanel({
                   No holidays or celebrations on {formatDate(selectedDate)}
                 </div>
                 <p className="text-[11px] text-slate-500">
-                  Mark a Company Founding Day, Birthday, Anniversary, Milestone, or declare a Public Holiday right on this date.
+                  {canManage
+                    ? "Mark a Company Founding Day, Birthday, Anniversary, Milestone, or declare a Public Holiday right on this date."
+                    : "No company events, birthdays, or public holidays scheduled on this date."}
                 </p>
                 {canManage && (
                   <button
@@ -1637,7 +1673,9 @@ export default function CelebrationsCalendarPanel({
                   All Celebrations, Birthdays, Work Anniversaries &amp; Public Holidays Listed
                 </h3>
                 <p className="text-xs text-slate-500">
-                  Chronological directory with rich festive icons, founding/service milestone years, and direct add/edit controls
+                  {canManage
+                    ? "Chronological directory with rich festive icons, founding/service milestone years, and direct add/edit controls"
+                    : "Chronological directory of company milestones, birthdays, anniversaries & public holidays"}
                 </p>
               </div>
             </div>
@@ -1645,13 +1683,13 @@ export default function CelebrationsCalendarPanel({
             <div className="flex flex-wrap items-center gap-2">
               <div
                 data-ro-keep="true"
-                className="inline-flex rounded-xl border border-slate-200 bg-slate-50 p-0.5"
+                className="h-8 inline-flex items-center rounded-xl border border-slate-200 bg-slate-50 p-0.5 shrink-0"
               >
                 <button
                   type="button"
                   data-ro-keep="true"
                   onClick={() => setListScope("YEAR")}
-                  className={`px-3 py-1 rounded-lg text-xs font-semibold cursor-pointer ${
+                  className={`h-7 px-3 rounded-lg text-xs font-semibold inline-flex items-center whitespace-nowrap shrink-0 cursor-pointer ${
                     listScope === "YEAR"
                       ? "bg-white text-slate-900 shadow-2xs"
                       : "text-slate-600 hover:text-slate-900"
@@ -1663,7 +1701,7 @@ export default function CelebrationsCalendarPanel({
                   type="button"
                   data-ro-keep="true"
                   onClick={() => setListScope("MONTH")}
-                  className={`px-3 py-1 rounded-lg text-xs font-semibold cursor-pointer ${
+                  className={`h-7 px-3 rounded-lg text-xs font-semibold inline-flex items-center whitespace-nowrap shrink-0 cursor-pointer ${
                     listScope === "MONTH"
                       ? "bg-white text-slate-900 shadow-2xs"
                       : "text-slate-600 hover:text-slate-900"
@@ -1684,7 +1722,7 @@ export default function CelebrationsCalendarPanel({
                       origin: "list",
                     })
                   }
-                  className="px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                  className="h-8 px-3 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
                 >
                   <Plus className="w-3.5 h-3.5" />
                   <span>Add New Day</span>
@@ -1707,8 +1745,12 @@ export default function CelebrationsCalendarPanel({
               </div>
               <p className="text-xs text-slate-500">
                 {listScope === "MONTH"
-                  ? `Switch to Full Year (${year}) or mark a new special day in ${FULL_MONTH_NAMES[activeMonth]}.`
-                  : "Reset your search/filter or add a new special day or public holiday."}
+                  ? canManage
+                    ? `Switch to Full Year (${year}) or mark a new special day in ${FULL_MONTH_NAMES[activeMonth]}.`
+                    : `No events in ${FULL_MONTH_NAMES[activeMonth]} — switch to Full Year (${year}) to view all occasions.`
+                  : canManage
+                  ? "Reset your search/filter or add a new special day or public holiday."
+                  : "Reset your search or filter to view all company occasions."}
               </p>
               <div className="flex flex-wrap justify-center gap-2 pt-1">
                 {(filterScope !== "ALL" || query || listScope === "MONTH") && (

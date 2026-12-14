@@ -736,7 +736,7 @@ function ReportsContent() {
   );
 
   return (
-    <div className="p-5 sm:p-8 max-w-7xl mx-auto space-y-6">
+    <div className="p-5 sm:p-8 max-w-7xl mx-auto space-y-6 min-w-0">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <h1 className="text-2xl font-bold text-slate-900 tracking-tight">
@@ -782,7 +782,7 @@ function ReportsContent() {
                 key={d.id}
                 type="button"
                 onClick={() => setDomainFilter(d.id)}
-                className={`px-3.5 py-1.5 rounded-xl text-xs font-semibold transition cursor-pointer ${
+                className={`px-3.5 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap transition cursor-pointer ${
                   domainFilter === d.id
                     ? "bg-slate-900 text-white"
                     : "bg-slate-100 text-slate-600 hover:bg-slate-200"
@@ -843,9 +843,9 @@ function ReportsContent() {
                       type="button"
                       disabled={busyPrev}
                       onClick={() => runStandardReport(card.key, "preview")}
-                      className="py-2 px-3 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer"
+                      className="py-2 px-3 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer"
                     >
-                      <Eye className="w-3.5 h-3.5 text-indigo-600" />
+                      <Eye className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
                       <span>{busyPrev ? "Loading..." : "Live Preview"}</span>
                     </button>
                     {!isReadOnly && (
@@ -853,9 +853,9 @@ function ReportsContent() {
                         type="button"
                         disabled={busyCsv}
                         onClick={() => runStandardReport(card.key, "csv")}
-                        className="py-2 px-3 rounded-xl bg-slate-900 hover:bg-indigo-600 text-white text-xs font-semibold flex items-center justify-center gap-1.5 transition cursor-pointer"
+                        className="py-2 px-3 rounded-xl bg-slate-900 hover:bg-indigo-600 text-white text-xs font-semibold flex items-center justify-center gap-1.5 whitespace-nowrap transition cursor-pointer"
                       >
-                        <Download className="w-3.5 h-3.5" />
+                        <Download className="w-3.5 h-3.5 shrink-0" />
                         <span>{busyCsv ? "Saving..." : "Download CSV"}</span>
                       </button>
                     )}
@@ -869,7 +869,7 @@ function ReportsContent() {
 
       {/* 2. EXPLORER (WITH HORILLA GROUP-BY PIVOT) */}
       {activeTab === "explorer" && (
-        <div className="bg-white rounded-2xl border border-slate-200/80 shadow-2xs overflow-hidden">
+        <div className="bg-white rounded-2xl border border-slate-200/80 shadow-2xs overflow-hidden min-w-0 max-w-full">
           <div className="px-6 py-4 border-b border-slate-100 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
             <div className="flex flex-wrap items-center gap-2">
               {(
@@ -887,7 +887,7 @@ function ReportsContent() {
                   key={ds.id}
                   type="button"
                   onClick={() => setDataset(ds.id)}
-                  className={`px-3 py-1.5 rounded-xl text-xs font-semibold transition cursor-pointer ${
+                  className={`h-8 px-3 rounded-xl text-xs font-semibold inline-flex items-center whitespace-nowrap shrink-0 transition cursor-pointer ${
                     dataset === ds.id
                       ? "bg-indigo-600 text-white"
                       : "bg-slate-100 text-slate-700 hover:bg-slate-200"
@@ -900,11 +900,11 @@ function ReportsContent() {
 
             <div className="flex flex-wrap items-center gap-2">
               <div className="flex items-center gap-1.5">
-                <Layers className="w-3.5 h-3.5 text-slate-400" />
+                <Layers className="w-3.5 h-3.5 text-slate-400 shrink-0" />
                 <select
                   value={pivotColIndex}
                   onChange={(e) => setPivotColIndex(Number(e.target.value))}
-                  className="px-2.5 py-1.5 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-700"
+                  className="h-8 px-2.5 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-700 max-w-full"
                 >
                   <option value={-1}>Pivot Group By: None</option>
                   {explorerHeaders.map((h, i) => (
@@ -922,7 +922,7 @@ function ReportsContent() {
                   placeholder="Filter explorer rows..."
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
-                  className="pl-8 pr-3 py-1.5 rounded-xl border border-slate-200 text-xs"
+                  className="h-8 pl-8 pr-3 rounded-xl border border-slate-200 text-xs"
                 />
               </div>
 
@@ -936,7 +936,7 @@ function ReportsContent() {
                       filteredExplorerRows
                     )
                   }
-                  className="px-3.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
+                  className="h-8 px-3.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
                 >
                   <Download className="w-3.5 h-3.5" />
                   <span>Export View ({filteredExplorerRows.length})</span>
@@ -955,7 +955,7 @@ function ReportsContent() {
                   key={grp}
                   type="button"
                   onClick={() => setSearch(grp === "Unspecified" ? "" : grp)}
-                  className="px-2.5 py-1 rounded-lg bg-white border border-indigo-200 text-xs font-semibold text-slate-800 hover:border-indigo-400 cursor-pointer"
+                  className="h-7 px-2.5 rounded-lg bg-white border border-indigo-200 text-xs font-semibold text-slate-800 hover:border-indigo-400 inline-flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer"
                 >
                   {grp}: <b className="text-indigo-700">{count}</b>
                 </button>
@@ -963,12 +963,12 @@ function ReportsContent() {
             </div>
           )}
 
-          <div className="overflow-x-auto">
+          <div className="overflow-x-auto max-w-full">
             <table className="w-full text-left border-collapse text-sm">
               <thead>
                 <tr className="bg-slate-50/80 border-b border-slate-200/80 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
                   {explorerHeaders.map((h) => (
-                    <th key={h} className="py-3 px-5">
+                    <th key={h} className="py-3 px-4 whitespace-nowrap">
                       {h}
                     </th>
                   ))}
@@ -1041,9 +1041,9 @@ function ReportsContent() {
                         previewModal.rows
                       )
                     }
-                    className="px-3.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
+                    className="px-3.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
                   >
-                    <Download className="w-3.5 h-3.5" />
+                    <Download className="w-3.5 h-3.5 shrink-0" />
                     <span>Download CSV</span>
                   </button>
                 )}

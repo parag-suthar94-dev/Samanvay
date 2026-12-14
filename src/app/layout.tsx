@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import type React from "react";
 import { Inter, Montserrat, Plus_Jakarta_Sans } from "next/font/google";
 import { PersistentWorkspaceShell } from "@/components/AppShell";
@@ -29,6 +29,13 @@ const inter = Inter({
   display: "swap",
 });
 
+export const viewport: Viewport = {
+  width: "device-width",
+  initialScale: 1,
+  viewportFit: "cover",
+  themeColor: "#0F1035",
+};
+
 export async function generateMetadata(): Promise<Metadata> {
   try {
     await ensureBootstrapped();
@@ -47,6 +54,12 @@ export async function generateMetadata(): Promise<Metadata> {
       title: `${orgLabel} — ${tagline}`,
       description:
         "Samanvay Unified Operations Portal — Stock, HR, Attendance, Leaves, Payroll, Loans, Invoices & Document Vault",
+      manifest: "/manifest.json",
+      appleWebApp: {
+        capable: true,
+        statusBarStyle: "black-translucent",
+        title: "Samanvay",
+      },
       icons: {
         icon: faviconUrl,
         shortcut: faviconUrl,
@@ -58,6 +71,12 @@ export async function generateMetadata(): Promise<Metadata> {
       title: "Samanvay — Unified Operations Portal",
       description:
         "Samanvay Unified Operations Portal — Stock, HR, Attendance, Leaves, Payroll, Loans, Invoices & Document Vault",
+      manifest: "/manifest.json",
+      appleWebApp: {
+        capable: true,
+        statusBarStyle: "black-translucent",
+        title: "Samanvay",
+      },
       icons: {
         icon: "/api/favicon",
         shortcut: "/api/favicon",
@@ -79,10 +98,14 @@ export default async function RootLayout({
   return (
     <html
       lang="en"
+      suppressHydrationWarning
       className={`${montserrat.variable} ${plusJakartaSans.variable} ${inter.variable}`}
       style={initialThemeVars as React.CSSProperties}
     >
-      <body className="min-h-screen bg-[#F4F7FA] text-[#181240]">
+      <body
+        suppressHydrationWarning
+        className="min-h-screen bg-[#F4F7FA] text-[#181240]"
+      >
         <PersistentWorkspaceShell initialSession={initialSession}>
           {children}
         </PersistentWorkspaceShell>

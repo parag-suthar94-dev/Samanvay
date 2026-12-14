@@ -193,6 +193,17 @@ const LOAN_STATUS_LABEL: Record<string, string> = {
   REJECTED: "Rejected",
 };
 
+const EMPLOYEE_LOAN_FILTER_LABEL: Record<string, string> = {
+  REQUESTED: "In review",
+  PROPOSED: "Awaiting my decision",
+  AWAITING_ESIGN: "Awaiting my e-sign",
+  PENDING_DISBURSEMENT: "Approved \u2013 payout pending",
+  ACTIVE: "Active",
+  COMPLETED: "Completed",
+  CLOSED_BY_REQUESTER: "Closed",
+  REJECTED: "Declined",
+};
+
 const EMI_STATUS_STYLE: Record<string, string> = {
   PENDING: "bg-slate-100 text-slate-700 border-slate-200",
   COLLECTED: "bg-emerald-50 text-emerald-700 border-emerald-200",
@@ -1407,7 +1418,7 @@ export default function LoansAdvancesPanel({
                 type="button"
                 data-ro-keep="true"
                 onClick={() => setSubTab(tab.id)}
-                className={`px-3.5 py-2 rounded-xl text-xs font-semibold transition flex items-center gap-2 cursor-pointer ${
+                className={`h-8 px-3.5 rounded-xl text-xs font-semibold transition inline-flex items-center gap-2 whitespace-nowrap shrink-0 cursor-pointer ${
                   active
                     ? "bg-indigo-600 text-white shadow-xs"
                     : "text-slate-600 hover:bg-slate-100 hover:text-slate-900"
@@ -1437,6 +1448,7 @@ export default function LoansAdvancesPanel({
           category="FINE_DEDUCTION"
           heading="Asset Damage Fines & Recoveries"
           description="Record lost ID card fees, asset damage recoveries or disciplinary fines"
+          employeeDescription="Fines or recoveries recorded against you and their status"
           addButtonLabel="Record Fine / Recovery"
           titleLabel="Fine / Recovery Reason"
           subtitleLabel="Incident / Asset Reference"
@@ -1548,16 +1560,16 @@ export default function LoansAdvancesPanel({
                 </p>
               </div>
 
-              <div className="flex flex-wrap items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
                 {canManageLoans && (
                   <>
                     <button
                       type="button"
                       data-ro-keep="true"
                       onClick={handleDownloadSampleCsv}
-                      className="px-3 py-1.5 rounded-xl border border-indigo-200 bg-indigo-50/70 hover:bg-indigo-100 text-xs font-semibold text-indigo-700 flex items-center gap-1.5 cursor-pointer"
+                      className="h-9 px-3 rounded-xl border border-indigo-200 bg-indigo-50/70 hover:bg-indigo-100 text-xs font-semibold text-indigo-700 inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
                     >
-                      <FileSpreadsheet className="w-3.5 h-3.5" />
+                      <FileSpreadsheet className="w-3.5 h-3.5 shrink-0" />
                       <span>Sample CSV</span>
                     </button>
                     <input
@@ -1570,17 +1582,17 @@ export default function LoansAdvancesPanel({
                     <button
                       type="button"
                       onClick={() => csvInputRef.current?.click()}
-                      className="px-3 py-1.5 rounded-xl border border-slate-200 hover:bg-slate-50 text-xs font-semibold text-slate-700 flex items-center gap-1.5 cursor-pointer"
+                      className="h-9 px-3 rounded-xl border border-slate-200 hover:bg-slate-50 text-xs font-semibold text-slate-700 inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
                     >
-                      <Upload className="w-3.5 h-3.5" />
+                      <Upload className="w-3.5 h-3.5 shrink-0" />
                       <span>Import CSV</span>
                     </button>
                     <button
                       type="button"
                       onClick={handleExportCsv}
-                      className="px-3 py-1.5 rounded-xl border border-slate-200 hover:bg-slate-50 text-xs font-semibold text-slate-700 flex items-center gap-1.5 cursor-pointer"
+                      className="h-9 px-3 rounded-xl border border-slate-200 hover:bg-slate-50 text-xs font-semibold text-slate-700 inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
                     >
-                      <Download className="w-3.5 h-3.5" />
+                      <Download className="w-3.5 h-3.5 shrink-0" />
                       <span>Export CSV</span>
                     </button>
                   </>
@@ -1592,9 +1604,9 @@ export default function LoansAdvancesPanel({
                     data-ro-keep="true"
                     data-testid="request-or-propose-btn"
                     onClick={() => openNewFacilityModal(subTab)}
-                    className="px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold flex items-center gap-1.5 shadow-2xs cursor-pointer"
+                    className="h-9 px-3.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 shadow-2xs cursor-pointer"
                   >
-                    <Plus className="w-4 h-4" />
+                    <Plus className="w-4 h-4 shrink-0" />
                     <span>
                       {isAdminOrManager
                         ? subTab === "SALARY_ADVANCE"
@@ -1617,7 +1629,7 @@ export default function LoansAdvancesPanel({
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
                   placeholder="Search loan ref, employee, department or purpose..."
-                  className="w-full pl-9 pr-3 py-1.5 rounded-xl border border-slate-200 bg-white text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500/20"
+                  className="w-full h-8 pl-9 pr-3 rounded-xl border border-slate-200 bg-white text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500/20"
                 />
               </div>
 
@@ -1638,13 +1650,17 @@ export default function LoansAdvancesPanel({
                     type="button"
                     data-ro-keep="true"
                     onClick={() => setStatusFilter(st)}
-                    className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold transition cursor-pointer ${
+                    className={`h-8 px-2.5 rounded-lg text-[11px] font-semibold transition inline-flex items-center whitespace-nowrap shrink-0 cursor-pointer ${
                       statusFilter === st
                         ? "bg-slate-900 text-white"
                         : "bg-white border border-slate-200 text-slate-600 hover:bg-slate-100"
                     }`}
                   >
-                    {st === "ALL" ? "All" : LOAN_STATUS_LABEL[st] || st}
+                    {st === "ALL"
+                      ? "All"
+                      : (!canManageLoans && EMPLOYEE_LOAN_FILTER_LABEL[st]) ||
+                        LOAN_STATUS_LABEL[st] ||
+                        st}
                   </button>
                 ))}
               </div>
@@ -1849,9 +1865,9 @@ export default function LoansAdvancesPanel({
                                 data-testid={`review-propose-${loan.id}`}
                                 disabled={saving}
                                 onClick={() => openProposeModalForLoan(loan)}
-                                className="px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold flex items-center gap-1 cursor-pointer"
+                                className="h-8 px-3 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold inline-flex items-center gap-1 whitespace-nowrap cursor-pointer"
                               >
-                                <Send className="w-3.5 h-3.5" />
+                                <Send className="w-3.5 h-3.5 shrink-0" />
                                 <span>
                                   {stage === "PROPOSED"
                                     ? "Edit & Re-Propose"
@@ -1862,9 +1878,9 @@ export default function LoansAdvancesPanel({
                                 type="button"
                                 disabled={saving}
                                 onClick={() => handleAdminReject(loan)}
-                                className="px-3 py-1.5 rounded-xl border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-semibold flex items-center gap-1 cursor-pointer"
+                                className="h-8 px-3 rounded-xl border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-semibold inline-flex items-center gap-1 whitespace-nowrap cursor-pointer"
                               >
-                                <XCircle className="w-3.5 h-3.5" />
+                                <XCircle className="w-3.5 h-3.5 shrink-0" />
                                 <span>Reject</span>
                               </button>
                             </>
@@ -1883,9 +1899,9 @@ export default function LoansAdvancesPanel({
                                 setDenyReason("");
                                 setReviewProposalLoan(loan);
                               }}
-                              className="px-3 py-1.5 rounded-xl bg-violet-600 hover:bg-violet-700 text-white text-xs font-semibold flex items-center gap-1 cursor-pointer shadow-2xs"
+                              className="h-8 px-3 rounded-xl bg-violet-600 hover:bg-violet-700 text-white text-xs font-semibold inline-flex items-center gap-1 whitespace-nowrap cursor-pointer shadow-2xs"
                             >
-                              <CheckCircle2 className="w-3.5 h-3.5" />
+                              <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
                               <span>Review Proposal (Approve / Deny)</span>
                             </button>
                           )}
@@ -1901,9 +1917,9 @@ export default function LoansAdvancesPanel({
                               onClick={() =>
                                 handleApplicantApproveToSanctionLetter(loan)
                               }
-                              className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold flex items-center gap-1 cursor-pointer shadow-2xs"
+                              className="h-8 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold inline-flex items-center gap-1 whitespace-nowrap cursor-pointer shadow-2xs"
                             >
-                              <PenTool className="w-3.5 h-3.5" />
+                              <PenTool className="w-3.5 h-3.5 shrink-0" />
                               <span>Open Sanction Letter &amp; E-Sign</span>
                             </button>
                           )}
@@ -1923,9 +1939,9 @@ export default function LoansAdvancesPanel({
                               });
                               setDisburseModalLoan(loan);
                             }}
-                            className="px-3.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer shadow-xs"
+                            className="h-8 px-3.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer shadow-xs"
                           >
-                            <Banknote className="w-3.5 h-3.5" />
+                            <Banknote className="w-3.5 h-3.5 shrink-0" />
                             <span>Disbursement</span>
                           </button>
                         )}
@@ -1938,9 +1954,9 @@ export default function LoansAdvancesPanel({
                             setEmiActionRowId(null);
                             setSelectedLoanId(loan.id);
                           }}
-                          className="px-3 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
+                          className="h-8 px-3 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
                         >
-                          <Calendar className="w-3.5 h-3.5" />
+                          <Calendar className="w-3.5 h-3.5 shrink-0" />
                           <span>
                             {canManageLoans
                               ? "Live Schedule, EMI & Docs"
@@ -1953,7 +1969,7 @@ export default function LoansAdvancesPanel({
                             type="button"
                             onClick={() => handleDeleteLoan(loan)}
                             title="Delete Loan Record"
-                            className="p-2 rounded-xl border border-slate-200 hover:bg-rose-50 hover:border-rose-200 text-slate-400 hover:text-rose-600 cursor-pointer"
+                            className="h-8 w-8 rounded-xl border border-slate-200 hover:bg-rose-50 hover:border-rose-200 text-slate-400 hover:text-rose-600 inline-flex items-center justify-center shrink-0 cursor-pointer"
                           >
                             <Trash2 className="w-3.5 h-3.5" />
                           </button>

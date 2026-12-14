@@ -398,7 +398,7 @@ export async function ensureBootstrapped() {
         data: [
           {
             title: "Leave, Attendance & Sandwich Rule Policy",
-            category: "Leave & Attendance Policy",
+            category: "Leave & Attendance",
             version: "v2.1",
             effectiveDate: `${now.getFullYear()}-01-01`,
             summary:

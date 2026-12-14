@@ -603,8 +603,15 @@ export function calculateMonthlyEmployeePayroll(params: {
       Math.round((effectiveBaseSalary - basicEarned - hraEarned) * 100) / 100;
   }
 
+  const safeBonusAmount = Number.isFinite(bonusAmount)
+    ? Math.max(0, Math.round(bonusAmount * 100) / 100)
+    : 0;
+  const safeOtherDeduction = Number.isFinite(otherDeduction)
+    ? Math.max(0, Math.round(otherDeduction * 100) / 100)
+    : 0;
+
   const grossSalary =
-    Math.round((effectiveBaseSalary + bonusAmount) * 100) / 100;
+    Math.round((effectiveBaseSalary + safeBonusAmount) * 100) / 100;
 
   const perDayRate = calculatePerDaySalary(
     effectiveBaseSalary,
@@ -615,8 +622,24 @@ export function calculateMonthlyEmployeePayroll(params: {
   );
 
   const lopDeduction = Math.round(totalLopDays * perDayRate * 100) / 100;
-  const pfDeduction = onContract ? 0 : employee.pfDeduction || 0;
-  const ptDeduction = onContract ? 0 : employee.ptDeduction || 0;
+  const pfDeduction = onContract
+    ? 0
+    : Math.max(
+        0,
+        Math.round(
+          (Number.isFinite(employee.pfDeduction) ? employee.pfDeduction : 0) *
+            100
+        ) / 100
+      );
+  const ptDeduction = onContract
+    ? 0
+    : Math.max(
+        0,
+        Math.round(
+          (Number.isFinite(employee.ptDeduction) ? employee.ptDeduction : 0) *
+            100
+        ) / 100
+      );
   const tdsResolved = resolveTdsValues({
     monthlyCtc: effectiveBaseSalary,
     tdsMode: employee.tdsMode,
@@ -630,7 +653,7 @@ export function calculateMonthlyEmployeePayroll(params: {
         pfDeduction +
         ptDeduction +
         tdsDeduction +
-        otherDeduction) *
+        safeOtherDeduction) *
         100
     ) / 100;
   const netPayable = Math.max(
@@ -651,13 +674,13 @@ export function calculateMonthlyEmployeePayroll(params: {
     basicEarned,
     hraEarned,
     allowanceEarned,
-    bonusAmount,
+    bonusAmount: safeBonusAmount,
     grossSalary,
     lopDeduction,
     pfDeduction,
     ptDeduction,
     tdsDeduction,
-    otherDeduction,
+    otherDeduction: safeOtherDeduction,
     totalDeductions,
     netPayable,
     deductModeApplied: deductMode,

@@ -63,6 +63,35 @@ export interface PayslipPayrollData {
   paidDate?: string | null;
 }
 
+export interface PayslipMonthRevision {
+  id: string;
+  revisionType: "INCREMENT" | "DECREMENT" | "ADJUSTMENT";
+  effectiveDate: string; // YYYY-MM-DD
+  previousMonthlySalary: number;
+  newMonthlySalary: number;
+  deltaAmount: number; // positive for increment, negative for decrement
+  deltaPercent: number;
+  reason: string;
+  count?: number;
+}
+
+export interface PayslipRevisionLine {
+  label: string;
+  effectiveDate: string;
+  amount: number;
+  deltaPercent: number;
+  previousMonthlySalary: number;
+  newMonthlySalary: number;
+  reason: string;
+}
+
+export interface PayslipEarningsDisplay {
+  displayBasic: number;
+  displayHra: number;
+  displaySpecial: number;
+  revisionLine: PayslipRevisionLine | null;
+}
+
 export interface PayslipOrgData {
   companyName: string;
   companyTagline?: string;
@@ -82,6 +111,7 @@ export default function PayslipRenderer({
   month,
   pageBreakAfter = false,
   dateFormat,
+  earningsDisplay,
 }: {
   emp: PayslipEmployeeData;
   payroll: PayslipPayrollData;
@@ -90,6 +120,7 @@ export default function PayslipRenderer({
   month: string;
   pageBreakAfter?: boolean;
   dateFormat?: DateFormatPattern;
+  earningsDisplay?: PayslipEarningsDisplay;
 }) {
   const { dateFormat: sessionDateFormat } = useWorkspaceSession();
   const effectiveDateFormat =
@@ -377,18 +408,42 @@ export default function PayslipRenderer({
     });
 
   // Earnings rows
-  const earningRows: { label: string; amount: number; highlight?: boolean }[] = [];
-  if (f.basicSalary && (f.showZeroRows || p.basicEarned > 0)) {
-    earningRows.push({ label: "Basic Salary", amount: p.basicEarned });
+  const displayBasic = earningsDisplay ? earningsDisplay.displayBasic : p.basicEarned;
+  const displayHra = earningsDisplay ? earningsDisplay.displayHra : p.hraEarned;
+  const displaySpecial = earningsDisplay
+    ? earningsDisplay.displaySpecial
+    : p.allowanceEarned;
+  const revisionLine = earningsDisplay?.revisionLine ?? null;
+  const formattedRevisionDate = revisionLine?.effectiveDate
+    ? formatDateWithPattern(revisionLine.effectiveDate, effectiveDateFormat)
+    : "";
+
+  const earningRows: {
+    label: string;
+    amount: number;
+    highlight?: boolean;
+    tone?: "increment" | "decrement";
+    signed?: boolean;
+  }[] = [];
+  if (f.basicSalary && (f.showZeroRows || displayBasic > 0)) {
+    earningRows.push({ label: "Basic Salary", amount: displayBasic });
   }
-  if (f.hra && (f.showZeroRows || p.hraEarned > 0)) {
+  if (f.hra && (f.showZeroRows || displayHra > 0)) {
     earningRows.push({
       label: "House Rent Allowance (HRA)",
-      amount: p.hraEarned,
+      amount: displayHra,
     });
   }
-  if (f.specialAllowance && (f.showZeroRows || p.allowanceEarned > 0)) {
-    earningRows.push({ label: "Special Allowance", amount: p.allowanceEarned });
+  if (f.specialAllowance && (f.showZeroRows || displaySpecial > 0)) {
+    earningRows.push({ label: "Special Allowance", amount: displaySpecial });
+  }
+  if (revisionLine && revisionLine.amount !== 0) {
+    earningRows.push({
+      label: `${revisionLine.label} (w.e.f. ${formattedRevisionDate || revisionLine.effectiveDate})`,
+      amount: revisionLine.amount,
+      tone: revisionLine.amount > 0 ? "increment" : "decrement",
+      signed: true,
+    });
   }
   if (f.bonus && (f.showZeroRows || p.bonusAmount > 0)) {
     earningRows.push({
@@ -1003,26 +1058,49 @@ export default function PayslipRenderer({
                   Earnings lines hidden in customization
                 </div>
               ) : (
-                earningRows.map((row) => (
-                  <div
-                    key={row.label}
-                    className={`flex justify-between ${
-                      row.highlight ? "text-emerald-700" : ""
-                    }`}
-                  >
-                    <span
-                      className={row.highlight ? "" : "text-slate-600"}
-                    >
-                      {row.label}
-                    </span>
-                    <span className="font-semibold">
-                      {cur}
-                      {row.amount.toLocaleString("en-IN", {
+                earningRows.map((row) => {
+                  const isIncrement = row.tone === "increment";
+                  const isDecrement = row.tone === "decrement";
+                  const formattedAmount = row.signed
+                    ? `${row.amount > 0 ? "+" : "-"}${cur}${Math.abs(
+                        row.amount
+                      ).toLocaleString("en-IN", {
                         maximumFractionDigits: 2,
-                      })}
-                    </span>
-                  </div>
-                ))
+                      })}`
+                    : `${cur}${row.amount.toLocaleString("en-IN", {
+                        maximumFractionDigits: 2,
+                      })}`;
+                  return (
+                    <div
+                      key={row.label}
+                      style={
+                        isIncrement || isDecrement ? printExact : undefined
+                      }
+                      className={`flex justify-between gap-2 ${
+                        isIncrement
+                          ? "text-emerald-700 font-semibold bg-emerald-50/80 -mx-2 px-2 py-1 rounded-lg border border-emerald-200/70"
+                          : isDecrement
+                          ? "text-rose-700 font-semibold bg-rose-50/80 -mx-2 px-2 py-1 rounded-lg border border-rose-200/70"
+                          : row.highlight
+                          ? "text-emerald-700"
+                          : ""
+                      }`}
+                    >
+                      <span
+                        className={
+                          isIncrement || isDecrement || row.highlight
+                            ? ""
+                            : "text-slate-600"
+                        }
+                      >
+                        {row.label}
+                      </span>
+                      <span className="font-semibold whitespace-nowrap">
+                        {formattedAmount}
+                      </span>
+                    </div>
+                  );
+                })
               )}
             </div>
           </div>
@@ -1085,6 +1163,44 @@ export default function PayslipRenderer({
           </div>
         </div>
       </div>
+
+      {/* EFFECTIVE-MONTH SALARY REVISION BANNER */}
+      {revisionLine && revisionLine.amount !== 0 && (
+        <div
+          style={printExact}
+          className={`px-3.5 py-2 rounded-xl border text-[11px] font-medium mb-4 flex flex-wrap items-center justify-between gap-2 ${
+            revisionLine.amount > 0
+              ? "bg-emerald-50/80 border-emerald-200 text-emerald-900"
+              : "bg-rose-50/80 border-rose-200 text-rose-900"
+          }`}
+        >
+          <span>
+            Includes <b>{revisionLine.label}</b> of{" "}
+            <b>
+              {revisionLine.amount > 0 ? "+" : "-"}
+              {cur}
+              {Math.abs(revisionLine.amount).toLocaleString("en-IN", {
+                maximumFractionDigits: 2,
+              })}
+            </b>{" "}
+            (
+            {revisionLine.deltaPercent > 0 ? "+" : ""}
+            {revisionLine.deltaPercent}%) effective{" "}
+            <b>{formattedRevisionDate || revisionLine.effectiveDate}</b> ({cur}
+            {revisionLine.previousMonthlySalary.toLocaleString("en-IN", {
+              maximumFractionDigits: 2,
+            })}{" "}
+            → {cur}
+            {revisionLine.newMonthlySalary.toLocaleString("en-IN", {
+              maximumFractionDigits: 2,
+            })}
+            )
+          </span>
+          {revisionLine.reason && (
+            <span className="opacity-80">{revisionLine.reason}</span>
+          )}
+        </div>
+      )}
 
       {/* NET PAYABLE */}
       <div

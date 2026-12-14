@@ -1842,18 +1842,18 @@ export function FestiveHolidayCard({
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-1.5">
                 <span
-                  className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${catMeta.badgeClass}`}
+                  className={`px-2 py-0.5 rounded-full text-[10px] font-bold whitespace-nowrap ${catMeta.badgeClass}`}
                 >
                   {catMeta.label}
                 </span>
                 {timing.isLongWeekend && (
-                  <span className="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-bold inline-flex items-center gap-0.5">
+                  <span className="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-bold whitespace-nowrap inline-flex items-center gap-0.5">
                     <Sparkles className="w-2.5 h-2.5" />
                     <span>Long Weekend</span>
                   </span>
                 )}
                 {timing.fallsOnWeeklyOff && (
-                  <span className="px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 border border-slate-200 text-[10px] font-semibold">
+                  <span className="px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 border border-slate-200 text-[10px] font-semibold whitespace-nowrap">
                     Weekly Off
                   </span>
                 )}
@@ -1904,9 +1904,9 @@ export function FestiveHolidayCard({
             </span>
           </div>
 
-          <div className="flex items-center gap-1.5">
+          <div className="flex flex-wrap items-center gap-1.5">
             <span
-              className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+              className={`px-2 py-0.5 rounded-full text-[10px] font-bold whitespace-nowrap ${
                 timing.status === "TODAY"
                   ? "bg-emerald-600 text-white"
                   : timing.status === "UPCOMING"

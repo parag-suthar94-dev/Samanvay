@@ -355,6 +355,8 @@ export async function processVerifiedGoogleIdentity(params: {
   name: string;
   mode: "login" | "signup";
   origin: string;
+  /** true when Google itself verified the email (real OAuth); skips our extra confirmation email */
+  googleVerified?: boolean;
 }): Promise<
   | {
       signedIn: true;
@@ -397,7 +399,8 @@ export async function processVerifiedGoogleIdentity(params: {
   if (
     existing &&
     (existing.status === "ACTIVE" ||
-      (existing.status === "INVITED" && params.mode === "login"))
+      (existing.status === "INVITED" && params.mode === "login") ||
+      (params.googleVerified && existing.status === "INVITED"))
   ) {
     if (existing.status === "INVITED") {
       await prisma.user.update({
@@ -410,6 +413,42 @@ export async function processVerifiedGoogleIdentity(params: {
       });
     }
     const session = await finalizeUserLoginSession(existing.id);
+    return { signedIn: true, session };
+  }
+
+  if (!existing && params.mode === "login") {
+    return {
+      signedIn: false,
+      error: `No account found for ${email}. Please use the Sign Up tab to create one, or ask your administrator for an invite.`,
+      status: 404,
+    };
+  }
+
+  // Google already verified this email: activate without a second confirmation email
+  if (params.googleVerified) {
+    let userId: string;
+    if (existing) {
+      await prisma.user.update({
+        where: { id: existing.id },
+        data: { status: "ACTIVE", inviteToken: null, inviteExpiresAt: null },
+      });
+      userId = existing.id;
+    } else {
+      const resolved = await resolveAutoLinkAndRoleForSignup(email);
+      const created = await prisma.user.create({
+        data: {
+          name,
+          email,
+          passwordHash: "",
+          role: resolved.role,
+          status: "ACTIVE",
+          employeeId: resolved.employeeId,
+          organizationId: resolved.organizationId,
+        },
+      });
+      userId = created.id;
+    }
+    const session = await finalizeUserLoginSession(userId);
     return { signedIn: true, session };
   }
 

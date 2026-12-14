@@ -47,8 +47,8 @@ export function InfoTooltip({
         onFocus={() => setOpen(true)}
         onBlur={() => setOpen(false)}
         aria-label={title || body}
-        className={`inline-flex items-center justify-center rounded-full text-slate-400 hover:text-indigo-600 hover:bg-indigo-50 transition cursor-help focus:outline-none focus:ring-2 focus:ring-indigo-400 ${
-          size === "sm" ? "w-4 h-4" : "w-5 h-5"
+        className={`inline-flex items-center justify-center rounded-full text-slate-400 hover:text-indigo-600 hover:bg-indigo-50 transition cursor-help focus:outline-none focus:ring-2 focus:ring-indigo-400 shrink-0 ${
+          size === "sm" ? "w-7 h-7" : "w-8 h-8"
         }`}
       >
         <Info className={size === "sm" ? "w-3.5 h-3.5" : "w-4 h-4"} />

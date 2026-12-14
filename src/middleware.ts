@@ -45,15 +45,21 @@ export async function middleware(req: NextRequest) {
     return NextResponse.next();
   }
 
-  const token = req.cookies.get(AUTH_COOKIE)?.value;
+  const cookieToken = req.cookies.get(AUTH_COOKIE)?.value;
+  const authHeader = req.headers.get("authorization") || "";
+  const bearerMatch = authHeader.match(/^Bearer\s+(.+)$/i);
+  const bearerToken = bearerMatch?.[1]?.trim() || "";
+
   let isValid = false;
 
-  if (token) {
+  for (const candidate of [cookieToken, bearerToken]) {
+    if (!candidate) continue;
     try {
-      await jwtVerify(token, getSecretKey());
+      await jwtVerify(candidate, getSecretKey());
       isValid = true;
+      break;
     } catch {
-      isValid = false;
+      // Try next token source (cookie first, then Authorization Bearer header)
     }
   }
 

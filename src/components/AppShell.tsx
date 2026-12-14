@@ -43,6 +43,9 @@ import {
   syncBrowserFavicon,
   type PayslipConfig,
 } from "@/lib/payslip-config";
+import type { OrganizationContact } from "@/lib/organization-store";
+import CommandPalette, { CommandPaletteButton } from "@/components/CommandPalette";
+import QuickCheckInModal from "@/components/QuickCheckInModal";
 import { StyledBrandText } from "@/components/BrandTextColorEditor";
 import {
   buildPortalThemeCssVars,
@@ -64,22 +67,30 @@ import {
   BellRing,
   Boxes,
   Building2,
+  CalendarCheck,
+  CalendarClock,
   CalendarPlus,
   CheckCircle2,
   ChevronDown,
   ChevronRight,
   Clock,
+  Download,
   Eye,
   Laptop,
+  LayoutDashboard,
   Lock,
   LogOut,
   Menu,
+  PanelLeftClose,
+  PanelLeftOpen,
+  Plus,
   Power,
   ReceiptIndianRupee,
   RefreshCw,
   Settings,
   Shield,
   UserCircle2,
+  Wallet,
   X,
   XCircle,
 } from "lucide-react";
@@ -130,6 +141,10 @@ export interface OrganizationInfo {
   companyPhone: string;
   companyWebsite: string;
   companyTaxId: string;
+  companyGstin?: string;
+  companyTan?: string;
+  companyCin?: string;
+  companyContacts?: OrganizationContact[];
   payslipConfig: PayslipConfig;
   portalTheme?: PortalThemeConfig;
 }
@@ -284,8 +299,33 @@ function buildInitialSessionKey(snapshot: SessionSnapshot | null): string {
     String(snapshot.organizations?.length || 0),
     String(snapshot.demoEnabled !== false),
     String(Boolean(snapshot.isDemoOwner)),
+    snapshot.organization?.brandName || "",
+    snapshot.organization?.companyName || "",
+    snapshot.organization?.companyTagline || "",
+    resolveOrganizationFavicon(snapshot.organization),
     JSON.stringify(snapshot.organization?.portalTheme || {}),
   ].join("|");
+}
+
+function buildOrgBrowserChromeKey(org: OrganizationInfo): {
+  key: string;
+  faviconHref: string;
+  title: string;
+} {
+  const faviconHref = resolveOrganizationFavicon(org);
+  const titleSrc = org.payslipConfig?.sidebarTitleSource || "BRAND_NAME";
+  const orgTitle =
+    titleSrc === "COMPANY_NAME"
+      ? org.companyName?.trim() || "Samanvay Unified Operations"
+      : org.brandName?.trim() || "Samanvay";
+  const orgTag =
+    org.companyTagline?.trim() || "Unified Operations Portal";
+  const title = `${orgTitle} — ${orgTag}`;
+  return {
+    key: `${org.id || "default"}|${faviconHref}|${title}`,
+    faviconHref,
+    title,
+  };
 }
 
 function parseApiSessionSnapshot(
@@ -413,6 +453,85 @@ function WorkspaceTopBar() {
     formatDateTime,
   } = useWorkspaceSession();
   const [notifOpen, setNotifOpen] = useState<boolean>(false);
+  const [paletteOpen, setPaletteOpen] = useState<boolean>(false);
+  const [checkInModalOpen, setCheckInModalOpen] = useState<boolean>(false);
+  const [checkInModalMode, setCheckInModalMode] = useState<"checkin" | "request">("checkin");
+  const [requestMenuOpen, setRequestMenuOpen] = useState<boolean>(false);
+  const requestMenuRef = useRef<HTMLDivElement | null>(null);
+  const requestCloseTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const openedByHoverAtRef = useRef<number>(0);
+
+  const openRequestMenu = useCallback(() => {
+    if (requestCloseTimerRef.current) {
+      clearTimeout(requestCloseTimerRef.current);
+      requestCloseTimerRef.current = null;
+    }
+    setRequestMenuOpen(true);
+  }, []);
+
+  const scheduleCloseRequestMenu = useCallback(() => {
+    if (requestCloseTimerRef.current) {
+      clearTimeout(requestCloseTimerRef.current);
+    }
+    requestCloseTimerRef.current = setTimeout(() => {
+      setRequestMenuOpen(false);
+      requestCloseTimerRef.current = null;
+    }, 150);
+  }, []);
+
+  const closeRequestMenuImmediate = useCallback(() => {
+    if (requestCloseTimerRef.current) {
+      clearTimeout(requestCloseTimerRef.current);
+      requestCloseTimerRef.current = null;
+    }
+    setRequestMenuOpen(false);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (requestCloseTimerRef.current) {
+        clearTimeout(requestCloseTimerRef.current);
+      }
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!requestMenuOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        closeRequestMenuImmediate();
+      }
+    };
+    const onPointerDown = (e: MouseEvent | TouchEvent) => {
+      const target = e.target as Node | null;
+      if (
+        requestMenuRef.current &&
+        target &&
+        !requestMenuRef.current.contains(target)
+      ) {
+        closeRequestMenuImmediate();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    document.addEventListener("mousedown", onPointerDown);
+    document.addEventListener("touchstart", onPointerDown);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      document.removeEventListener("mousedown", onPointerDown);
+      document.removeEventListener("touchstart", onPointerDown);
+    };
+  }, [requestMenuOpen, closeRequestMenuImmediate]);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setPaletteOpen((v) => !v);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
   const unreadNotifs = useMemo(
     () => approvalNotifications.filter((n) => !n.requesterNotified),
     [approvalNotifications]
@@ -462,6 +581,10 @@ function WorkspaceTopBar() {
   const canAssetQuick = canRequestOnRoute(
     getSubItemAccess(moduleAccess, "assets", "requests-allocation", role)
   );
+  const hasAnyRequestItem = Boolean(
+    loaded &&
+      (canLeaveQuick || canReqQuick || canReimbQuick || user || canAssetQuick)
+  );
   const canReviewAnyApprovals =
     canManageAccess || hasAnyApprovalReviewAccess(moduleAccess, role);
 
@@ -490,15 +613,15 @@ function WorkspaceTopBar() {
   return (
     <div
       style={{ backgroundColor: "var(--org-topbar-bg, #ffffff)" }}
-      className="no-print workspace-theme-surface bg-white border-b border-slate-200/80 px-5 sm:px-8 py-2.5 flex flex-wrap items-center justify-between gap-3 sticky top-0 z-20"
+      className="no-print workspace-theme-surface bg-white border-b border-slate-200/80 px-4 sm:px-6 py-2.5 flex flex-col sm:flex-row sm:flex-wrap xl:flex-nowrap sm:items-center sm:justify-between gap-2 lg:sticky lg:top-0 z-20"
     >
       {/* Left: Dynamic Breadcrumb & Active Organization Switcher */}
-      <div className="flex items-center gap-1.5 text-xs text-slate-500 min-w-0 max-w-full">
+      <div className="flex items-center gap-1.5 text-xs text-slate-500 w-full sm:w-auto sm:flex-1 min-w-0 sm:min-w-[200px] xl:min-w-0 max-w-full overflow-hidden">
         {organizations.length > 1 ? (
           <div
             data-ro-keep="true"
             title={activeWorkspaceShortName}
-            className="relative inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border border-slate-200 bg-slate-50/90 hover:bg-slate-100 focus-within:ring-2 focus-within:ring-indigo-500/30 focus-within:border-indigo-400 transition max-w-[160px] sm:max-w-[200px] min-w-0 overflow-hidden shrink-0"
+            className="relative inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border border-slate-200 bg-slate-50/90 hover:bg-slate-100 focus-within:ring-2 focus-within:ring-indigo-500/30 focus-within:border-indigo-400 transition max-w-full sm:max-w-[200px] min-w-0 overflow-hidden shrink-0"
           >
             <span
               className="w-2.5 h-2.5 rounded-full shrink-0 border border-black/10"
@@ -550,7 +673,7 @@ function WorkspaceTopBar() {
           <div
             data-ro-keep="true"
             title={activeWorkspaceShortName}
-            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border border-slate-200 bg-slate-50/75 max-w-[160px] sm:max-w-[200px] min-w-0 overflow-hidden shrink-0"
+            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border border-slate-200 bg-slate-50/75 max-w-full sm:max-w-[200px] min-w-0 overflow-hidden shrink-0"
           >
             <span
               className="w-2.5 h-2.5 rounded-full shrink-0 border border-black/10"
@@ -585,7 +708,15 @@ function WorkspaceTopBar() {
           <>
             <ChevronRight className="w-3.5 h-3.5 text-slate-400 shrink-0" />
             <span className="font-semibold text-indigo-600 truncate">
-              Organization, Users & Role Access
+              Settings
+            </span>
+          </>
+        )}
+        {effectivePathname.startsWith("/downloads") && (
+          <>
+            <ChevronRight className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+            <span className="font-semibold text-indigo-600 truncate">
+              Download
             </span>
           </>
         )}
@@ -614,8 +745,155 @@ function WorkspaceTopBar() {
         )}
       </div>
 
-      {/* Right: Quick Actions & My Profile / Settings */}
-      <div className="flex flex-wrap items-center gap-1.5">
+      {/* Right: Quick Actions & Settings */}
+      <div className="flex flex-wrap xl:flex-nowrap items-center gap-1.5 w-full sm:w-auto max-w-full shrink-0">
+        {loaded && user && (
+          <>
+            <CommandPaletteButton onOpen={() => setPaletteOpen(true)} />
+            <CommandPalette
+              open={paletteOpen}
+              onClose={() => setPaletteOpen(false)}
+            />
+            <button
+              type="button"
+              data-ro-keep="true"
+              onClick={() => {
+                setCheckInModalMode("checkin");
+                setCheckInModalOpen(true);
+              }}
+              title="Quick Check-In / Check-Out"
+              className="h-7 px-2.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] font-semibold inline-flex items-center gap-1 whitespace-nowrap shrink-0 transition cursor-pointer"
+            >
+              <Clock className="w-3.5 h-3.5 shrink-0" />
+              <span>Check In</span>
+            </button>
+          </>
+        )}
+
+        {hasAnyRequestItem && (
+          <div
+            ref={requestMenuRef}
+            className="relative shrink-0"
+            onPointerEnter={(e) => {
+              if (e.pointerType === "mouse") {
+                if (!requestMenuOpen) {
+                  openedByHoverAtRef.current = Date.now();
+                }
+                openRequestMenu();
+              }
+            }}
+            onPointerLeave={(e) => {
+              if (e.pointerType === "mouse") {
+                scheduleCloseRequestMenu();
+              }
+            }}
+          >
+            <button
+              type="button"
+              data-ro-keep="true"
+              aria-haspopup="menu"
+              aria-expanded={requestMenuOpen}
+              onClick={() => {
+                if (requestCloseTimerRef.current) {
+                  clearTimeout(requestCloseTimerRef.current);
+                  requestCloseTimerRef.current = null;
+                }
+                if (
+                  requestMenuOpen &&
+                  Date.now() - openedByHoverAtRef.current < 350
+                ) {
+                  openedByHoverAtRef.current = 0;
+                  return;
+                }
+                openedByHoverAtRef.current = 0;
+                setRequestMenuOpen((v) => !v);
+              }}
+              title="Submit a Quick Request"
+              className={`h-7 px-2.5 rounded-lg border text-[11px] font-semibold inline-flex items-center gap-1 whitespace-nowrap shrink-0 transition cursor-pointer ${
+                requestMenuOpen
+                  ? "border-indigo-300 bg-indigo-50 text-indigo-700"
+                  : "border-slate-200 hover:border-indigo-300 hover:bg-indigo-50/50 hover:text-indigo-700 text-slate-700"
+              }`}
+            >
+              <Plus className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
+              <span>Request</span>
+              <ChevronDown
+                className={`w-3 h-3 text-slate-400 shrink-0 transition-transform ${
+                  requestMenuOpen ? "rotate-180 text-indigo-600" : ""
+                }`}
+              />
+            </button>
+
+            {requestMenuOpen && (
+              <div
+                role="menu"
+                data-ro-keep="true"
+                className="absolute right-0 top-full mt-1.5 w-56 rounded-xl bg-white border border-slate-200 shadow-xl py-1.5 z-50"
+              >
+                {canLeaveQuick && (
+                  <Link
+                    role="menuitem"
+                    href={leaveHref}
+                    onClick={closeRequestMenuImmediate}
+                    className="flex items-center gap-2.5 px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-indigo-50 hover:text-indigo-700 transition whitespace-nowrap"
+                  >
+                    <CalendarPlus className="w-4 h-4 text-indigo-600 shrink-0" />
+                    <span>Leave Request</span>
+                  </Link>
+                )}
+                {canReqQuick && (
+                  <Link
+                    role="menuitem"
+                    href="/employees?tab=requests"
+                    onClick={closeRequestMenuImmediate}
+                    className="flex items-center gap-2.5 px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-indigo-50 hover:text-indigo-700 transition whitespace-nowrap"
+                  >
+                    <RefreshCw className="w-4 h-4 text-indigo-600 shrink-0" />
+                    <span>Shift / Work Request</span>
+                  </Link>
+                )}
+                {canReimbQuick && (
+                  <Link
+                    role="menuitem"
+                    href="/payroll?tab=reimbursements"
+                    onClick={closeRequestMenuImmediate}
+                    className="flex items-center gap-2.5 px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-indigo-50 hover:text-indigo-700 transition whitespace-nowrap"
+                  >
+                    <ReceiptIndianRupee className="w-4 h-4 text-indigo-600 shrink-0" />
+                    <span>Reimbursement</span>
+                  </Link>
+                )}
+                {loaded && user && (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    data-ro-keep="true"
+                    onClick={() => {
+                      closeRequestMenuImmediate();
+                      setCheckInModalMode("request");
+                      setCheckInModalOpen(true);
+                    }}
+                    className="w-full flex items-center gap-2.5 px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-indigo-50 hover:text-indigo-700 transition whitespace-nowrap text-left cursor-pointer"
+                  >
+                    <CalendarClock className="w-4 h-4 text-indigo-600 shrink-0" />
+                    <span>Check-In Request</span>
+                  </button>
+                )}
+                {canAssetQuick && (
+                  <Link
+                    role="menuitem"
+                    href="/assets?tab=requests-allocation"
+                    onClick={closeRequestMenuImmediate}
+                    className="flex items-center gap-2.5 px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-indigo-50 hover:text-indigo-700 transition whitespace-nowrap"
+                  >
+                    <Laptop className="w-4 h-4 text-indigo-600 shrink-0" />
+                    <span>Asset Request</span>
+                  </Link>
+                )}
+              </div>
+            )}
+          </div>
+        )}
         {loaded && (canReviewAnyApprovals || pendingApprovalsCount > 0) && (
           <Link
             href="/dashboard#approvals"
@@ -624,18 +902,22 @@ function WorkspaceTopBar() {
                 ? "Review Pending Approval Requests"
                 : "View My Pending Change Approval Requests"
             }
-            className={`px-2.5 py-1 rounded-lg border text-[11px] font-semibold flex items-center gap-1.5 transition ${
+            className={`h-7 px-2 py-1 rounded-lg border text-[11px] font-semibold flex items-center gap-1 whitespace-nowrap shrink-0 transition ${
               pendingApprovalsCount > 0
                 ? "border-amber-300 bg-amber-50 text-amber-800 hover:bg-amber-100"
                 : "border-slate-200 hover:border-indigo-300 hover:bg-indigo-50/50 text-slate-700"
             }`}
           >
-            <BellRing className="w-3.5 h-3.5 text-amber-600" />
+            <BellRing
+              className={`w-3.5 h-3.5 shrink-0 ${
+                pendingApprovalsCount > 0 ? "text-amber-600" : "text-indigo-600"
+              }`}
+            />
             <span>
               {canReviewAnyApprovals ? "Approvals" : "My Requests"}
             </span>
             <span
-              className={`px-1.5 py-0.2 rounded-full text-[10px] font-bold ${
+              className={`px-1.5 py-0.5 leading-none rounded-full text-[10px] font-bold ${
                 pendingApprovalsCount > 0
                   ? "bg-amber-500 text-white"
                   : "bg-slate-100 text-slate-600"
@@ -648,12 +930,12 @@ function WorkspaceTopBar() {
 
         {/* Approval / Rejection Decision Notifications Dropdown */}
         {loaded && approvalNotifications.length > 0 && (
-          <div className="relative">
+          <div className="relative shrink-0">
             <button
               type="button"
               onClick={() => setNotifOpen((v) => !v)}
               title="Approval & Rejection Notifications"
-              className={`px-2.5 py-1 rounded-lg border text-[11px] font-semibold flex items-center gap-1.5 transition cursor-pointer ${
+              className={`h-7 px-2 py-1 rounded-lg border text-[11px] font-semibold flex items-center gap-1 whitespace-nowrap shrink-0 transition cursor-pointer ${
                 unreadNotifs.length > 0
                   ? unreadNotifs.some((u) => u.status === "REJECTED")
                     ? "border-rose-300 bg-rose-50 text-rose-800 hover:bg-rose-100"
@@ -661,11 +943,11 @@ function WorkspaceTopBar() {
                   : "border-slate-200 hover:border-indigo-300 text-slate-700"
               }`}
             >
-              <BellRing className="w-3.5 h-3.5" />
+              <BellRing className="w-3.5 h-3.5 shrink-0" />
               <span className="hidden sm:inline">Notifications</span>
               {unreadNotifs.length > 0 && (
                 <span
-                  className={`px-1.5 py-0.2 rounded-full text-[10px] font-bold text-white ${
+                  className={`px-1.5 py-0.5 leading-none rounded-full text-[10px] font-bold text-white ${
                     unreadNotifs.some((u) => u.status === "REJECTED")
                       ? "bg-rose-600"
                       : "bg-emerald-600"
@@ -677,7 +959,7 @@ function WorkspaceTopBar() {
             </button>
 
             {notifOpen && (
-              <div className="absolute right-0 mt-2 w-88 sm:w-96 bg-white rounded-2xl border border-slate-200 shadow-2xl z-50 overflow-hidden">
+              <div className="absolute right-0 mt-2 w-[min(22rem,calc(100vw-2rem))] sm:w-96 bg-white rounded-2xl border border-slate-200 shadow-2xl z-50 overflow-hidden">
                 <div className="px-4 py-3 bg-slate-50 border-b border-slate-200 flex items-center justify-between">
                   <div className="text-xs font-bold text-slate-900">
                     Request Decisions ({approvalNotifications.length})
@@ -770,36 +1052,23 @@ function WorkspaceTopBar() {
           </div>
         )}
 
-        <Link
-          href="/my-profile"
-          title="View or Edit My Employee Profile"
-          className={`px-2.5 py-1 rounded-lg border text-[11px] font-semibold flex items-center gap-1 transition ${
-            effectivePathname.startsWith("/my-profile")
-              ? "border-indigo-600 bg-indigo-50 text-indigo-700"
-              : "border-slate-200 hover:border-indigo-300 hover:bg-indigo-50/50 text-slate-700"
-          }`}
-        >
-          <UserCircle2 className="w-3.5 h-3.5 text-indigo-600" />
-          <span>My Profile</span>
-        </Link>
-
         {loaded && isDemoOwner && (
           <Link
             href="/demo-control"
             data-testid="header-demo-control-link"
             title="Live Web Demo ON / OFF Remote (GitHub Repo Owner Only)"
-            className={`px-2.5 py-1 rounded-lg border text-[11px] font-semibold flex items-center gap-1.5 transition ${
+            className={`h-7 px-2 py-1 rounded-lg border text-[11px] font-semibold flex items-center gap-1 whitespace-nowrap shrink-0 transition ${
               demoEnabled
                 ? "border-emerald-200 bg-emerald-50/70 hover:bg-emerald-100/80 text-emerald-800"
                 : "border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-800"
             }`}
           >
             <span
-              className={`w-2 h-2 rounded-full ${
+              className={`w-2 h-2 rounded-full shrink-0 ${
                 demoEnabled ? "bg-emerald-500" : "bg-rose-500"
               }`}
             />
-            <Power className="w-3 h-3" />
+            <Power className="w-3 h-3 shrink-0" />
             <span className="hidden sm:inline">
               {demoEnabled ? "Demo: ON" : "Demo: OFF"}
             </span>
@@ -810,60 +1079,258 @@ function WorkspaceTopBar() {
           <Link
             href="/settings"
             title="Organization Details, Multi-User Invites & Role Access"
-            className={`px-2.5 py-1 rounded-lg border text-[11px] font-semibold flex items-center gap-1 transition ${
+            className={`h-7 px-2 py-1 rounded-lg border text-[11px] font-semibold flex items-center gap-1 whitespace-nowrap shrink-0 transition ${
               effectivePathname.startsWith("/settings")
                 ? "border-indigo-600 bg-indigo-50 text-indigo-700"
-                : "border-slate-200 hover:border-indigo-300 hover:bg-indigo-50/50 text-slate-700"
+                : "border-slate-200 hover:border-indigo-300 hover:bg-indigo-50/50 hover:text-indigo-700 text-slate-700"
             }`}
           >
-            <Settings className="w-3.5 h-3.5 text-slate-600" />
-            <span className="hidden sm:inline">Access & Org</span>
+            <Settings className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
+            <span className="hidden sm:inline">Settings</span>
           </Link>
         )}
+      </div>
 
-        {loaded && canLeaveQuick && (
-          <Link
-            href={leaveHref}
-            title="Quick Leave Request"
-            className="px-2.5 py-1 rounded-lg border border-slate-200 hover:border-indigo-300 hover:bg-indigo-50/50 text-[11px] font-semibold text-slate-700 flex items-center gap-1 transition"
-          >
-            <CalendarPlus className="w-3.5 h-3.5 text-indigo-600" />
-            <span className="hidden md:inline">+ Leave</span>
-          </Link>
-        )}
+      {loaded && user && (
+        <QuickCheckInModal
+          open={checkInModalOpen}
+          initialMode={checkInModalMode}
+          onClose={() => setCheckInModalOpen(false)}
+        />
+      )}
+    </div>
+  );
+}
 
-        {loaded && canReqQuick && (
-          <Link
-            href="/employees?tab=requests"
-            title="Shift / Work Type Request"
-            className="px-2.5 py-1 rounded-lg border border-slate-200 hover:border-indigo-300 hover:bg-indigo-50/50 text-[11px] font-semibold text-slate-700 flex items-center gap-1 transition"
-          >
-            <RefreshCw className="w-3.5 h-3.5 text-teal-600" />
-            <span className="hidden xl:inline">+ Shift / Work Req</span>
-          </Link>
-        )}
+interface CollapsedFlyoutSubItem {
+  id: string;
+  label: string;
+  href: string;
+  active: boolean;
+  access: AccessLevel;
+}
 
-        {loaded && canReimbQuick && (
-          <Link
-            href="/payroll?tab=reimbursements"
-            title="Reimbursement / Encashment"
-            className="px-2.5 py-1 rounded-lg border border-slate-200 hover:border-indigo-300 hover:bg-indigo-50/50 text-[11px] font-semibold text-slate-700 flex items-center gap-1 transition"
-          >
-            <ReceiptIndianRupee className="w-3.5 h-3.5 text-amber-600" />
-            <span className="hidden xl:inline">+ Reimbursement</span>
-          </Link>
-        )}
+interface CollapsedFlyoutState {
+  id: string;
+  label: string;
+  href: string;
+  isSectionActive: boolean;
+  anchorTop: number;
+  anchorHeight: number;
+  badge?: string | number;
+  subItems?: CollapsedFlyoutSubItem[];
+}
 
-        {loaded && canAssetQuick && (
-          <Link
-            href="/assets?tab=requests-allocation"
-            title="Asset Request"
-            className="px-2.5 py-1 rounded-lg border border-slate-200 hover:border-indigo-300 hover:bg-indigo-50/50 text-[11px] font-semibold text-slate-700 flex items-center gap-1 transition"
-          >
-            <Laptop className="w-3.5 h-3.5 text-violet-600" />
-            <span className="hidden xl:inline">+ Asset</span>
-          </Link>
+type CollapsedFlyoutPayload = Omit<
+  CollapsedFlyoutState,
+  "anchorTop" | "anchorHeight"
+>;
+
+function CollapsedSidebarFlyout({
+  flyout,
+  isLightSidebar,
+  sidebarBg,
+  sidebarBorder,
+  sidebarText,
+  onMouseEnter,
+  onMouseLeave,
+  onClose,
+}: {
+  flyout: CollapsedFlyoutState;
+  isLightSidebar: boolean;
+  sidebarBg: string;
+  sidebarBorder: string;
+  sidebarText: string;
+  onMouseEnter: () => void;
+  onMouseLeave: () => void;
+  onClose: () => void;
+}) {
+  const router = useRouter();
+  const flyoutRef = useRef<HTMLDivElement | null>(null);
+  const hasSubs = Boolean(flyout.subItems && flyout.subItems.length > 0);
+
+  const computeInitialTop = useCallback(() => {
+    if (typeof window === "undefined") return flyout.anchorTop;
+    const margin = 8;
+    if (!hasSubs) {
+      const pillHeight = 36;
+      const centered =
+        flyout.anchorTop + flyout.anchorHeight / 2 - pillHeight / 2;
+      return Math.max(
+        margin,
+        Math.min(centered, window.innerHeight - pillHeight - margin)
+      );
+    }
+    const estHeight = Math.min(
+      window.innerHeight - margin * 2,
+      44 + (flyout.subItems?.length || 0) * 34 + 16
+    );
+    return Math.max(
+      margin,
+      Math.min(flyout.anchorTop, window.innerHeight - estHeight - margin)
+    );
+  }, [flyout.anchorTop, flyout.anchorHeight, flyout.subItems?.length, hasSubs]);
+
+  const [top, setTop] = useState<number>(computeInitialTop);
+
+  useLayoutEffect(() => {
+    const nextInitial = computeInitialTop();
+    const el = flyoutRef.current;
+    if (!el || typeof window === "undefined") {
+      setTop(nextInitial);
+      return;
+    }
+    const margin = 8;
+    const height = el.getBoundingClientRect().height;
+    if (!hasSubs) {
+      const centered = flyout.anchorTop + flyout.anchorHeight / 2 - height / 2;
+      setTop(
+        Math.max(margin, Math.min(centered, window.innerHeight - height - margin))
+      );
+    } else {
+      setTop(
+        Math.max(
+          margin,
+          Math.min(flyout.anchorTop, window.innerHeight - height - margin)
+        )
+      );
+    }
+  }, [computeInitialTop, flyout.id, flyout.anchorTop, flyout.anchorHeight, hasSubs]);
+
+  const handleBlur = (e: React.FocusEvent<HTMLDivElement>) => {
+    const next = e.relatedTarget as Node | null;
+    if (next && flyoutRef.current?.contains(next)) return;
+    onMouseLeave();
+  };
+
+  if (!hasSubs) {
+    return (
+      <div
+        ref={flyoutRef}
+        role="tooltip"
+        onMouseEnter={onMouseEnter}
+        onMouseLeave={onMouseLeave}
+        style={{
+          position: "fixed",
+          left: 76,
+          top,
+          backgroundColor: sidebarBg,
+          borderColor: sidebarBorder,
+          color: sidebarText,
+        }}
+        className={`no-print hidden lg:flex items-center gap-2 z-[70] px-3 py-1.5 rounded-xl border shadow-xl text-xs font-semibold whitespace-nowrap ${
+          isLightSidebar ? "text-slate-900" : "text-white"
+        }`}
+      >
+        <span>{flyout.label}</span>
+        {flyout.isSectionActive && (
+          <span className="w-1.5 h-1.5 rounded-full bg-indigo-400 shrink-0" />
         )}
+        {flyout.badge !== undefined && (
+          <span
+            className={`px-1.5 py-0.5 rounded text-[10px] leading-none font-bold ${
+              isLightSidebar
+                ? "bg-slate-200 text-slate-700"
+                : "bg-white/15 text-slate-100"
+            }`}
+          >
+            {flyout.badge}
+          </span>
+        )}
+      </div>
+    );
+  }
+
+  return (
+    <div
+      ref={flyoutRef}
+      role="menu"
+      aria-label={`${flyout.label} submenu`}
+      onMouseEnter={onMouseEnter}
+      onMouseLeave={onMouseLeave}
+      onFocus={onMouseEnter}
+      onBlur={handleBlur}
+      style={{
+        position: "fixed",
+        left: 76,
+        top,
+        maxHeight: "calc(100vh - 16px)",
+        backgroundColor: sidebarBg,
+        borderColor: sidebarBorder,
+        color: sidebarText,
+      }}
+      className="no-print hidden lg:flex flex-col z-[70] w-60 rounded-2xl border shadow-2xl overflow-hidden"
+    >
+      <div
+        style={{ borderBottomColor: sidebarBorder }}
+        className="px-3.5 py-2.5 border-b flex items-center justify-between gap-2 shrink-0"
+      >
+        <span
+          className={`text-xs font-bold tracking-wide truncate ${
+            isLightSidebar ? "text-slate-900" : "text-white"
+          }`}
+        >
+          {flyout.label}
+        </span>
+        {flyout.isSectionActive && (
+          <span className="w-2 h-2 rounded-full bg-indigo-400 shrink-0" />
+        )}
+      </div>
+      <div className="p-1.5 space-y-0.5 overflow-y-auto">
+        {flyout.subItems!.map((sub) => (
+          <Link
+            key={sub.id}
+            href={sub.href}
+            role="menuitem"
+            aria-current={sub.active ? "page" : undefined}
+            onMouseEnter={() => router.prefetch(sub.href)}
+            onFocus={() => router.prefetch(sub.href)}
+            onClick={onClose}
+            className={`flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl text-xs transition-colors duration-150 ${
+              sub.active
+                ? isLightSidebar
+                  ? "bg-indigo-50 text-indigo-700 font-semibold ring-1 ring-indigo-200/80"
+                  : "bg-indigo-600/90 text-white font-semibold shadow-2xs"
+                : isLightSidebar
+                ? "text-slate-700 hover:text-slate-950 hover:bg-slate-100"
+                : "text-slate-200/90 hover:text-white hover:bg-white/10"
+            }`}
+          >
+            <span className="truncate">{sub.label}</span>
+            {isReadOnlyAccess(sub.access) && (
+              <span
+                title={
+                  sub.access === "READ_ALL"
+                    ? "Read-Only (All Data)"
+                    : "Read-Only (Own Data)"
+                }
+                className={`text-[9px] uppercase px-1.5 py-0.5 rounded shrink-0 ${
+                  isLightSidebar
+                    ? sub.access === "READ_ALL"
+                      ? "bg-sky-100 text-sky-800"
+                      : "bg-amber-100 text-amber-800"
+                    : sub.access === "READ_ALL"
+                    ? "bg-sky-950/80 text-sky-300"
+                    : "bg-black/30 text-amber-300/90"
+                }`}
+              >
+                {sub.access === "READ_ALL" ? "RO All" : "RO"}
+              </span>
+            )}
+            {sub.access === "REQUEST" && (
+              <span
+                title="Read & Request Access"
+                className={`text-[9px] uppercase px-1.5 py-0.5 rounded shrink-0 ${
+                  isLightSidebar
+                    ? "bg-indigo-100 text-indigo-700"
+                    : "bg-indigo-950/90 text-indigo-300"
+                }`}
+              >
+                REQ
+              </span>
+            )}
+          </Link>
+        ))}
       </div>
     </div>
   );
@@ -872,9 +1339,20 @@ function WorkspaceTopBar() {
 function SidebarMenu({
   onNavigate,
   isLightSidebar = false,
+  collapsed = false,
+  onCollapsedItemEnter,
+  onCollapsedItemLeave,
+  onCollapsedFlyoutClose,
 }: {
   onNavigate?: () => void;
   isLightSidebar?: boolean;
+  collapsed?: boolean;
+  onCollapsedItemEnter?: (
+    item: CollapsedFlyoutPayload,
+    anchorEl: HTMLElement
+  ) => void;
+  onCollapsedItemLeave?: () => void;
+  onCollapsedFlyoutClose?: () => void;
 }) {
   const router = useRouter();
   const pathname = usePathname();
@@ -909,16 +1387,59 @@ function SidebarMenu({
     setExpanded((prev) => ({ ...prev, [id]: !prev[id] }));
   }
 
+  const isMyProfileActive = matchesSectionPath(effectivePathname, "/my-profile");
+  const isDownloadsActive = matchesSectionPath(effectivePathname, "/downloads");
+
   return (
-    <nav className="space-y-1">
+    <nav className="space-y-1 pb-1">
       {/* My Profile link always available at top for Employee self-service convenience */}
       <Link
         href="/my-profile"
-        onMouseEnter={() => router.prefetch("/my-profile")}
-        onFocus={() => router.prefetch("/my-profile")}
-        onClick={onNavigate}
-        className={`flex items-center gap-3 px-3 py-2.5 rounded-xl transition ${
-          effectivePathname.startsWith("/my-profile")
+        title={collapsed ? undefined : "My Profile"}
+        aria-label="My Profile"
+        aria-current={isMyProfileActive ? "page" : undefined}
+        onMouseEnter={(e) => {
+          router.prefetch("/my-profile");
+          if (collapsed) {
+            onCollapsedItemEnter?.(
+              {
+                id: "my-profile",
+                label: "My Profile",
+                href: "/my-profile",
+                isSectionActive: isMyProfileActive,
+              },
+              e.currentTarget
+            );
+          }
+        }}
+        onMouseLeave={() => {
+          if (collapsed) onCollapsedItemLeave?.();
+        }}
+        onFocus={(e) => {
+          router.prefetch("/my-profile");
+          if (collapsed) {
+            onCollapsedItemEnter?.(
+              {
+                id: "my-profile",
+                label: "My Profile",
+                href: "/my-profile",
+                isSectionActive: isMyProfileActive,
+              },
+              e.currentTarget
+            );
+          }
+        }}
+        onBlur={() => {
+          if (collapsed) onCollapsedItemLeave?.();
+        }}
+        onClick={() => {
+          onCollapsedFlyoutClose?.();
+          onNavigate?.();
+        }}
+        className={`group flex items-center gap-3 px-3 py-2.5 rounded-xl transition ${
+          collapsed ? "lg:justify-center lg:px-2" : ""
+        } ${
+          isMyProfileActive
             ? "bg-indigo-600/95 text-white shadow-xs"
             : isLightSidebar
             ? "text-slate-700 hover:bg-slate-100 hover:text-slate-900"
@@ -926,15 +1447,21 @@ function SidebarMenu({
         }`}
       >
         <UserCircle2
-          className={`w-4 h-4 shrink-0 ${
-            effectivePathname.startsWith("/my-profile")
+          className={`w-4 h-4 shrink-0 transition-colors ${
+            isMyProfileActive
               ? "text-white"
               : isLightSidebar
-              ? "text-indigo-600"
-              : "text-emerald-400"
+              ? "text-slate-500 group-hover:text-slate-700"
+              : "text-slate-400 group-hover:text-white"
           }`}
         />
-        <span className="text-sm font-semibold truncate">My Profile</span>
+        <span
+          className={`text-sm font-semibold truncate ${
+            collapsed ? "lg:hidden" : ""
+          }`}
+        >
+          My Profile
+        </span>
       </Link>
 
       {!loaded ? (
@@ -942,7 +1469,9 @@ function SidebarMenu({
           {[0, 1, 2, 3, 4, 5].map((idx) => (
             <div
               key={idx}
-              className="h-9 rounded-xl bg-white/5 animate-pulse"
+              className={`h-9 rounded-xl animate-pulse ${
+                isLightSidebar ? "bg-slate-200/70" : "bg-white/5"
+              }`}
             />
           ))}
         </div>
@@ -989,7 +1518,7 @@ function SidebarMenu({
         return (
           <div key={sec.id}>
             <div
-              className={`flex items-center justify-between rounded-xl transition ${
+              className={`group flex items-center justify-between rounded-xl transition ${
                 isSectionActive
                   ? "bg-indigo-600/95 text-white shadow-xs"
                   : isLightSidebar
@@ -999,27 +1528,96 @@ function SidebarMenu({
             >
               <Link
                 href={firstHref}
+                title={collapsed ? undefined : sec.label}
+                aria-label={sec.label}
                 aria-current={isSectionActive && !hasSub ? "page" : undefined}
-                onMouseEnter={() => router.prefetch(firstHref)}
-                onFocus={() => router.prefetch(firstHref)}
+                onMouseEnter={(e) => {
+                  router.prefetch(firstHref);
+                  if (collapsed) {
+                    onCollapsedItemEnter?.(
+                      {
+                        id: sec.id,
+                        label: sec.label,
+                        href: firstHref,
+                        isSectionActive,
+                        subItems: allowedSubItems
+                          ? allowedSubItems.map((sub) => ({
+                              id: sub.id,
+                              label: sub.label,
+                              href: sub.href,
+                              active: isSectionActive && sub.id === activeSubId,
+                              access: getSubItemAccess(
+                                moduleAccess,
+                                sec.id,
+                                sub.id,
+                                role
+                              ),
+                            }))
+                          : undefined,
+                      },
+                      e.currentTarget
+                    );
+                  }
+                }}
+                onMouseLeave={() => {
+                  if (collapsed) onCollapsedItemLeave?.();
+                }}
+                onFocus={(e) => {
+                  router.prefetch(firstHref);
+                  if (collapsed) {
+                    onCollapsedItemEnter?.(
+                      {
+                        id: sec.id,
+                        label: sec.label,
+                        href: firstHref,
+                        isSectionActive,
+                        subItems: allowedSubItems
+                          ? allowedSubItems.map((sub) => ({
+                              id: sub.id,
+                              label: sub.label,
+                              href: sub.href,
+                              active: isSectionActive && sub.id === activeSubId,
+                              access: getSubItemAccess(
+                                moduleAccess,
+                                sec.id,
+                                sub.id,
+                                role
+                              ),
+                            }))
+                          : undefined,
+                      },
+                      e.currentTarget
+                    );
+                  }
+                }}
+                onBlur={() => {
+                  if (collapsed) onCollapsedItemLeave?.();
+                }}
                 onClick={() => {
+                  onCollapsedFlyoutClose?.();
                   if (hasSub) {
                     setExpanded((prev) => ({ ...prev, [sec.id]: true }));
                   }
                   onNavigate?.();
                 }}
-                className="flex items-center gap-3 px-3 py-2.5 flex-1 min-w-0"
+                className={`flex items-center gap-3 px-3 py-2.5 flex-1 min-w-0 ${
+                  collapsed ? "lg:justify-center lg:px-2" : ""
+                }`}
               >
                 <Icon
-                  className={`w-4 h-4 shrink-0 ${
+                  className={`w-4 h-4 shrink-0 transition-colors ${
                     isSectionActive
                       ? "text-white"
                       : isLightSidebar
-                      ? "text-slate-500"
-                      : "text-slate-400"
+                      ? "text-slate-500 group-hover:text-slate-700"
+                      : "text-slate-400 group-hover:text-white"
                   }`}
                 />
-                <span className="text-sm font-semibold truncate">
+                <span
+                  className={`text-sm font-semibold truncate ${
+                    collapsed ? "lg:hidden" : ""
+                  }`}
+                >
                   {sec.label}
                 </span>
               </Link>
@@ -1029,6 +1627,8 @@ function SidebarMenu({
                   type="button"
                   onClick={() => toggleExpand(sec.id)}
                   className={`p-2.5 cursor-pointer ${
+                    collapsed ? "lg:hidden" : ""
+                  } ${
                     isSectionActive
                       ? "text-white/90 hover:text-white"
                       : isLightSidebar
@@ -1049,6 +1649,8 @@ function SidebarMenu({
             {hasSub && (
               <div
                 className={`grid transition-[grid-template-rows,opacity,margin] duration-200 ease-out ${
+                  collapsed ? "lg:hidden" : ""
+                } ${
                   isOpen
                     ? "grid-rows-[1fr] opacity-100 mt-1"
                     : "grid-rows-[0fr] opacity-0 mt-0 pointer-events-none"
@@ -1056,7 +1658,7 @@ function SidebarMenu({
               >
                 <div className="overflow-hidden">
                   <div
-                    className={`ml-4 pl-3 border-l space-y-0.5 ${
+                    className={`ml-3.5 pl-2.5 border-l space-y-0.5 ${
                       isLightSidebar ? "border-slate-200" : "border-white/15"
                     }`}
                   >
@@ -1078,7 +1680,7 @@ function SidebarMenu({
                           onMouseEnter={() => router.prefetch(sub.href)}
                           onFocus={() => router.prefetch(sub.href)}
                           onClick={onNavigate}
-                          className={`flex items-center justify-between px-3 py-1.5 rounded-lg text-xs transition-colors duration-150 ${
+                          className={`flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs transition-colors duration-150 ${
                             subActive
                               ? isLightSidebar
                                 ? "bg-indigo-50 text-indigo-700 font-semibold ring-1 ring-indigo-200/80"
@@ -1132,6 +1734,78 @@ function SidebarMenu({
         );
       })
       )}
+
+      {/* Download link visible to all logged-in roles (Desktop Check-In Companion & Mobile App) */}
+      <Link
+        href="/downloads"
+        title={collapsed ? undefined : "Download"}
+        aria-label="Download"
+        aria-current={isDownloadsActive ? "page" : undefined}
+        onMouseEnter={(e) => {
+          router.prefetch("/downloads");
+          if (collapsed) {
+            onCollapsedItemEnter?.(
+              {
+                id: "downloads",
+                label: "Download",
+                href: "/downloads",
+                isSectionActive: isDownloadsActive,
+              },
+              e.currentTarget
+            );
+          }
+        }}
+        onMouseLeave={() => {
+          if (collapsed) onCollapsedItemLeave?.();
+        }}
+        onFocus={(e) => {
+          router.prefetch("/downloads");
+          if (collapsed) {
+            onCollapsedItemEnter?.(
+              {
+                id: "downloads",
+                label: "Download",
+                href: "/downloads",
+                isSectionActive: isDownloadsActive,
+              },
+              e.currentTarget
+            );
+          }
+        }}
+        onBlur={() => {
+          if (collapsed) onCollapsedItemLeave?.();
+        }}
+        onClick={() => {
+          onCollapsedFlyoutClose?.();
+          onNavigate?.();
+        }}
+        className={`group flex items-center gap-3 px-3 py-2.5 rounded-xl transition ${
+          collapsed ? "lg:justify-center lg:px-2" : ""
+        } ${
+          isDownloadsActive
+            ? "bg-indigo-600/95 text-white shadow-xs"
+            : isLightSidebar
+            ? "text-slate-700 hover:bg-slate-100 hover:text-slate-900"
+            : "text-slate-300 hover:bg-white/5 hover:text-white"
+        }`}
+      >
+        <Download
+          className={`w-4 h-4 shrink-0 transition-colors ${
+            isDownloadsActive
+              ? "text-white"
+              : isLightSidebar
+              ? "text-slate-500 group-hover:text-slate-700"
+              : "text-slate-400 group-hover:text-white"
+          }`}
+        />
+        <span
+          className={`text-sm font-semibold truncate ${
+            collapsed ? "lg:hidden" : ""
+          }`}
+        >
+          Download
+        </span>
+      </Link>
     </nav>
   );
 }
@@ -1140,135 +1814,277 @@ function SidebarSettingsLinks({
   userCount,
   isLightSidebar,
   onNavigate,
+  collapsed = false,
+  onCollapsedItemEnter,
+  onCollapsedItemLeave,
+  onCollapsedFlyoutClose,
 }: {
   userCount: number;
   isLightSidebar: boolean;
   onNavigate?: () => void;
+  collapsed?: boolean;
+  onCollapsedItemEnter?: (
+    item: CollapsedFlyoutPayload,
+    anchorEl: HTMLElement
+  ) => void;
+  onCollapsedItemLeave?: () => void;
+  onCollapsedFlyoutClose?: () => void;
 }) {
   const router = useRouter();
   const pathname = usePathname();
-  const searchParams = useSearchParams();
-  const currentTab = searchParams.get("tab");
   const {
     canManageAccess,
     hasPendingNav,
     optimisticPathname,
-    optimisticTab,
   } = useWorkspaceSession();
 
   if (!canManageAccess) return null;
 
   const effectivePathname = hasPendingNav ? optimisticPathname : pathname;
-  const effectiveTab = hasPendingNav ? optimisticTab : currentTab;
   const isSettingsSection = matchesSectionPath(effectivePathname, "/settings");
-  const activeSettingsSub = isSettingsSection
-    ? effectiveTab || (searchParams.get("inviteEmpId") ? "users" : "organization")
-    : null;
-  const isOrgActive = activeSettingsSub === "organization";
-  const isDatetimeActive = activeSettingsSub === "datetime";
 
   return (
-    <>
-      <Link
-        href="/settings"
-        aria-current={
-          isSettingsSection && !isOrgActive && !isDatetimeActive
-            ? "page"
-            : undefined
+    <Link
+      href="/settings"
+      aria-current={isSettingsSection ? "page" : undefined}
+      aria-label="Settings"
+      title={
+        collapsed
+          ? undefined
+          : "Settings — Organization, Date & Time, Users & Role Access"
+      }
+      onMouseEnter={(e) => {
+        router.prefetch("/settings");
+        if (collapsed) {
+          onCollapsedItemEnter?.(
+            {
+              id: "settings",
+              label: "Settings",
+              href: "/settings",
+              isSectionActive: isSettingsSection,
+              badge: userCount,
+            },
+            e.currentTarget
+          );
         }
-        onMouseEnter={() => router.prefetch("/settings")}
-        onClick={onNavigate}
-        className={`w-full flex items-center justify-between px-3 py-2 rounded-xl text-xs font-medium transition ${
-          isSettingsSection
-            ? "bg-indigo-600 text-white"
-            : isLightSidebar
-            ? "bg-slate-100 hover:bg-slate-200 text-slate-700"
-            : "bg-white/10 hover:bg-white/15 text-slate-200"
-        }`}
-      >
-        <span className="flex items-center gap-2 truncate">
-          <Shield
-            className={`w-4 h-4 shrink-0 ${
-              isSettingsSection
-                ? "text-white"
-                : isLightSidebar
-                ? "text-indigo-600"
-                : "text-indigo-300"
-            }`}
-          />
-          <span className="truncate">Org, Users & Role Access</span>
-        </span>
-        <span
-          className={`px-1.5 py-0.5 rounded text-[10px] shrink-0 ${
+      }}
+      onMouseLeave={() => {
+        if (collapsed) onCollapsedItemLeave?.();
+      }}
+      onFocus={(e) => {
+        router.prefetch("/settings");
+        if (collapsed) {
+          onCollapsedItemEnter?.(
+            {
+              id: "settings",
+              label: "Settings",
+              href: "/settings",
+              isSectionActive: isSettingsSection,
+              badge: userCount,
+            },
+            e.currentTarget
+          );
+        }
+      }}
+      onBlur={() => {
+        if (collapsed) onCollapsedItemLeave?.();
+      }}
+      onClick={() => {
+        onCollapsedFlyoutClose?.();
+        onNavigate?.();
+      }}
+      className={`w-full flex items-center justify-between px-3 py-2 rounded-xl text-xs font-medium transition ${
+        collapsed ? "lg:justify-center lg:px-0 lg:py-2.5" : ""
+      } ${
+        isSettingsSection
+          ? "bg-indigo-600 text-white"
+          : isLightSidebar
+          ? "bg-slate-100 hover:bg-slate-200 text-slate-700"
+          : "bg-white/10 hover:bg-white/15 text-slate-200"
+      }`}
+    >
+      <span className="flex items-center gap-2 truncate">
+        <Settings
+          className={`w-4 h-4 shrink-0 ${
             isSettingsSection
-              ? "bg-white/20 text-white"
-              : isLightSidebar
-              ? "bg-slate-200 text-slate-700"
-              : "bg-black/30 text-slate-200"
-          }`}
-        >
-          {userCount}
-        </span>
-      </Link>
-
-      <Link
-        href="/settings?tab=organization"
-        aria-current={isOrgActive ? "page" : undefined}
-        onMouseEnter={() => router.prefetch("/settings?tab=organization")}
-        onClick={onNavigate}
-        className={`w-full flex items-center gap-2 px-3 py-1.5 rounded-xl text-[11px] transition ${
-          isOrgActive
-            ? isLightSidebar
-              ? "bg-indigo-50 text-indigo-700 font-semibold ring-1 ring-indigo-200/80"
-              : "bg-white/15 text-white font-semibold shadow-2xs"
-            : isLightSidebar
-            ? "bg-slate-50 hover:bg-slate-100 text-slate-600 hover:text-slate-900"
-            : "bg-white/5 hover:bg-white/10 text-slate-300/80 hover:text-white"
-        }`}
-      >
-        <Building2
-          className={`w-3.5 h-3.5 shrink-0 ${
-            isOrgActive
-              ? isLightSidebar
-                ? "text-indigo-600"
-                : "text-teal-300"
-              : isLightSidebar
-              ? "text-teal-600"
-              : "text-teal-400"
-          }`}
-        />
-        <span className="truncate">Organization Details & Theme</span>
-      </Link>
-
-      <Link
-        href="/settings?tab=datetime"
-        aria-current={isDatetimeActive ? "page" : undefined}
-        onMouseEnter={() => router.prefetch("/settings?tab=datetime")}
-        onClick={onNavigate}
-        className={`w-full flex items-center gap-2 px-3 py-1.5 rounded-xl text-[11px] transition ${
-          isDatetimeActive
-            ? isLightSidebar
-              ? "bg-indigo-50 text-indigo-700 font-semibold ring-1 ring-indigo-200/80"
-              : "bg-white/15 text-white font-semibold shadow-2xs"
-            : isLightSidebar
-            ? "bg-slate-50 hover:bg-slate-100 text-slate-600 hover:text-slate-900"
-            : "bg-white/5 hover:bg-white/10 text-slate-300/80 hover:text-white"
-        }`}
-      >
-        <Clock
-          className={`w-3.5 h-3.5 shrink-0 ${
-            isDatetimeActive
-              ? isLightSidebar
-                ? "text-indigo-600"
-                : "text-indigo-200"
+              ? "text-white"
               : isLightSidebar
               ? "text-indigo-600"
               : "text-indigo-300"
           }`}
         />
-        <span className="truncate">Date &amp; Time Format</span>
-      </Link>
-    </>
+        <span className={`truncate ${collapsed ? "lg:hidden" : ""}`}>
+          Settings
+        </span>
+      </span>
+      <span
+        className={`px-1.5 py-0.5 rounded text-[10px] shrink-0 ${
+          collapsed ? "lg:hidden" : ""
+        } ${
+          isSettingsSection
+            ? "bg-white/20 text-white"
+            : isLightSidebar
+            ? "bg-slate-200 text-slate-700"
+            : "bg-black/30 text-slate-200"
+        }`}
+      >
+        {userCount}
+      </span>
+    </Link>
+  );
+}
+
+function MobileBottomNav({
+  mobileMenuOpen,
+  onToggleMenu,
+  onCloseMenu,
+}: {
+  mobileMenuOpen: boolean;
+  onToggleMenu: () => void;
+  onCloseMenu: () => void;
+}) {
+  const pathname = usePathname();
+  const {
+    user,
+    moduleAccess,
+    policyAccess,
+    documentAccess,
+    hasPendingNav,
+    optimisticPathname,
+  } = useWorkspaceSession();
+  const role = user?.role;
+  const effectivePathname = hasPendingNav ? optimisticPathname : pathname;
+
+  const dashboardMod = MODULE_REGISTRY.find((m) => m.id === "dashboard");
+  const canDashboard = dashboardMod
+    ? getEffectiveSectionAccess(
+        moduleAccess,
+        dashboardMod,
+        role,
+        policyAccess,
+        documentAccess
+      ) !== "NONE"
+    : true;
+  const dashboardHref = canDashboard
+    ? "/dashboard"
+    : getFirstAllowedHref(moduleAccess, role);
+
+  const attendanceSec = SIDEBAR_NAVIGATION.find((s) => s.id === "attendance");
+  const allowedAttendanceSubs = attendanceSec?.subItems
+    ? attendanceSec.subItems.filter(
+        (sub) => getSubItemAccess(moduleAccess, "attendance", sub.id, role) !== "NONE"
+      )
+    : [];
+  const attendanceHref =
+    allowedAttendanceSubs.length > 0
+      ? allowedAttendanceSubs[0].href
+      : "/attendance";
+
+  const payrollSec = SIDEBAR_NAVIGATION.find((s) => s.id === "payroll");
+  const allowedPayrollSubs = payrollSec?.subItems
+    ? payrollSec.subItems.filter(
+        (sub) => getSubItemAccess(moduleAccess, "payroll", sub.id, role) !== "NONE"
+      )
+    : [];
+  const canMonthlyPayroll =
+    getSubItemAccess(moduleAccess, "payroll", "monthly-payroll", role) !== "NONE";
+  const payrollLabel = canMonthlyPayroll ? "Payroll" : "Slips";
+  const payrollHref =
+    allowedPayrollSubs.length > 0
+      ? canMonthlyPayroll
+        ? allowedPayrollSubs.find((s) => s.id === "monthly-payroll")?.href ||
+          allowedPayrollSubs[0].href
+        : allowedPayrollSubs[0].href
+      : "/payroll";
+
+  const isDashboardActive =
+    !mobileMenuOpen && matchesSectionPath(effectivePathname, "/dashboard");
+  const isAttendanceActive =
+    !mobileMenuOpen && matchesSectionPath(effectivePathname, "/attendance");
+  const isPayrollActive =
+    !mobileMenuOpen && matchesSectionPath(effectivePathname, "/payroll");
+  const isProfileActive =
+    !mobileMenuOpen && matchesSectionPath(effectivePathname, "/my-profile");
+
+  return (
+    <nav
+      aria-label="Mobile quick navigation"
+      style={{ backgroundColor: "var(--org-topbar-bg, #ffffff)" }}
+      className="lg:hidden workspace-theme-surface fixed bottom-0 inset-x-0 z-30 bg-white/95 backdrop-blur border-t border-slate-200 no-print pb-[env(safe-area-inset-bottom)]"
+    >
+      <div className="grid grid-cols-5 h-15 px-1">
+        <Link
+          href={dashboardHref}
+          onClick={onCloseMenu}
+          className={`flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold transition min-w-0 ${
+            isDashboardActive
+              ? "text-indigo-600"
+              : "text-slate-500 hover:text-indigo-600"
+          }`}
+        >
+          <LayoutDashboard className="w-5 h-5 shrink-0" />
+          <span className="truncate max-w-full">Dashboard</span>
+        </Link>
+
+        <Link
+          href={attendanceHref}
+          onClick={onCloseMenu}
+          className={`flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold transition min-w-0 ${
+            isAttendanceActive
+              ? "text-indigo-600"
+              : "text-slate-500 hover:text-indigo-600"
+          }`}
+        >
+          <CalendarCheck className="w-5 h-5 shrink-0" />
+          <span className="truncate max-w-full">Attendance</span>
+        </Link>
+
+        <Link
+          href={payrollHref}
+          onClick={onCloseMenu}
+          className={`flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold transition min-w-0 ${
+            isPayrollActive
+              ? "text-indigo-600"
+              : "text-slate-500 hover:text-indigo-600"
+          }`}
+        >
+          <Wallet className="w-5 h-5 shrink-0" />
+          <span className="truncate max-w-full">{payrollLabel}</span>
+        </Link>
+
+        <Link
+          href="/my-profile"
+          onClick={onCloseMenu}
+          className={`flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold transition min-w-0 ${
+            isProfileActive
+              ? "text-indigo-600"
+              : "text-slate-500 hover:text-indigo-600"
+          }`}
+        >
+          <UserCircle2 className="w-5 h-5 shrink-0" />
+          <span className="truncate max-w-full">Profile</span>
+        </Link>
+
+        <button
+          type="button"
+          onClick={onToggleMenu}
+          aria-label={mobileMenuOpen ? "Close navigation menu" : "Open navigation menu"}
+          aria-expanded={mobileMenuOpen}
+          className={`flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold transition min-w-0 cursor-pointer ${
+            mobileMenuOpen
+              ? "text-indigo-600"
+              : "text-slate-500 hover:text-indigo-600"
+          }`}
+        >
+          {mobileMenuOpen ? (
+            <X className="w-5 h-5 shrink-0" />
+          ) : (
+            <Menu className="w-5 h-5 shrink-0" />
+          )}
+          <span className="truncate max-w-full">Menu</span>
+        </button>
+      </div>
+    </nav>
   );
 }
 
@@ -1588,7 +2404,7 @@ function RouteAccessGuard({
         }
         onSubmitCapture={handleReadOnlyCapture}
         onClickCapture={handleReadOnlyClickCapture}
-        className="flex-1 min-w-0 flex flex-col"
+        className="flex-1 min-w-0 max-w-full overflow-x-hidden flex flex-col"
       >
         {loaded && isReadOnlyLevel && (
           <div
@@ -1645,7 +2461,7 @@ function RouteAccessGuard({
         )}
         <main
           ref={mainRef}
-          className={`flex-1 min-w-0 min-h-[calc(100vh-3.25rem)] opspulse-page-enter ${
+          className={`flex-1 min-w-0 max-w-full overflow-x-hidden min-h-[calc(100vh-3.25rem)] pb-20 lg:pb-0 opspulse-page-enter ${
             isSwitchingOrg ? "opspulse-org-switching" : ""
           }`}
         >
@@ -1749,7 +2565,9 @@ export function PersistentWorkspaceShell({
     pathname === "/verify-email" ||
     pathname.startsWith("/verify-email/") ||
     pathname === "/reset-password" ||
-    pathname.startsWith("/reset-password/");
+    pathname.startsWith("/reset-password/") ||
+    pathname === "/desktop-checkin" ||
+    pathname.startsWith("/desktop-checkin/");
 
   useEffect(() => {
     if (isStandaloneRoute) {
@@ -1845,7 +2663,112 @@ function AppShellContainer({
     () => Boolean(seedSnapshot?.isDemoOwner)
   );
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [isSwitchingOrg, setIsSwitchingOrg] = useState(false);
+  const [collapsedFlyout, setCollapsedFlyout] =
+    useState<CollapsedFlyoutState | null>(null);
+  const flyoutCloseTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const cancelFlyoutClose = useCallback(() => {
+    if (flyoutCloseTimerRef.current) {
+      clearTimeout(flyoutCloseTimerRef.current);
+      flyoutCloseTimerRef.current = null;
+    }
+  }, []);
+
+  const closeFlyoutImmediately = useCallback(() => {
+    cancelFlyoutClose();
+    setCollapsedFlyout(null);
+  }, [cancelFlyoutClose]);
+
+  const scheduleFlyoutClose = useCallback(() => {
+    cancelFlyoutClose();
+    flyoutCloseTimerRef.current = setTimeout(() => {
+      setCollapsedFlyout(null);
+      flyoutCloseTimerRef.current = null;
+    }, 140);
+  }, [cancelFlyoutClose]);
+
+  const openCollapsedFlyout = useCallback(
+    (item: CollapsedFlyoutPayload, anchorEl: HTMLElement) => {
+      if (!sidebarCollapsed) return;
+      if (typeof window !== "undefined" && window.innerWidth < 1024) return;
+      cancelFlyoutClose();
+      const rect = anchorEl.getBoundingClientRect();
+      setCollapsedFlyout({
+        ...item,
+        anchorTop: rect.top,
+        anchorHeight: rect.height,
+      });
+    },
+    [sidebarCollapsed, cancelFlyoutClose]
+  );
+
+  useEffect(() => {
+    if (!sidebarCollapsed) {
+      closeFlyoutImmediately();
+    }
+  }, [sidebarCollapsed, closeFlyoutImmediately]);
+
+  useEffect(() => {
+    closeFlyoutImmediately();
+  }, [pathname, closeFlyoutImmediately]);
+
+  useEffect(() => {
+    if (!collapsedFlyout) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        closeFlyoutImmediately();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [collapsedFlyout, closeFlyoutImmediately]);
+
+  useEffect(() => {
+    return () => {
+      if (flyoutCloseTimerRef.current) {
+        clearTimeout(flyoutCloseTimerRef.current);
+      }
+    };
+  }, []);
+
+  useEffect(() => {
+    try {
+      const saved = window.localStorage.getItem("samanvay_sidebar_collapsed");
+      if (saved === "1" || saved === "true") {
+        setSidebarCollapsed(true);
+      }
+    } catch {
+      // ignore storage errors
+    }
+  }, []);
+
+  const toggleSidebarCollapsed = useCallback(() => {
+    setSidebarCollapsed((prev) => {
+      const next = !prev;
+      try {
+        window.localStorage.setItem(
+          "samanvay_sidebar_collapsed",
+          next ? "1" : "0"
+        );
+      } catch {
+        // ignore storage errors
+      }
+      return next;
+    });
+  }, []);
+
+  useEffect(() => {
+    if (!mobileMenuOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setMobileMenuOpen(false);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [mobileMenuOpen]);
   const [pendingNav, setPendingNav] = useState<{
     pathname: string;
     tab: string | null;
@@ -1853,6 +2776,19 @@ function AppShellContainer({
   const skipNextSelfRefreshRef = useRef(false);
   const prevInitialSnapshotKeyRef = useRef<string>(
     buildInitialSessionKey(initialSession)
+  );
+  const lastSyncedChromeKeyRef = useRef<string>("");
+
+  const syncOrgBrowserChrome = useCallback(
+    (org: OrganizationInfo, force = false) => {
+      if (typeof document === "undefined") return;
+      const { key, faviconHref, title } = buildOrgBrowserChromeKey(org);
+      if (!force && lastSyncedChromeKeyRef.current === key) return;
+      lastSyncedChromeKeyRef.current = key;
+      syncBrowserFavicon(faviconHref);
+      document.title = title;
+    },
+    []
   );
 
   const clearNavigating = useCallback(() => {
@@ -1976,6 +2912,7 @@ function AppShellContainer({
       setActiveOrganizationId(cleanId);
       if (optimisticTarget) {
         setOrganization(optimisticTarget);
+        syncOrgBrowserChrome(optimisticTarget, true);
       }
       setIsSwitchingOrg(true);
 
@@ -1988,6 +2925,7 @@ function AppShellContainer({
         if (!res.ok) {
           setActiveOrganizationId(prevOrgId);
           setOrganization(prevOrg);
+          syncOrgBrowserChrome(prevOrg, true);
           return false;
         }
         const data = await res.json();
@@ -2011,6 +2949,7 @@ function AppShellContainer({
         setOrganization(nextOrg);
         setOrganizations(nextOrgs);
         setActiveOrganizationId(nextActiveOrgId);
+        syncOrgBrowserChrome(nextOrg, !optimisticTarget);
 
         if (cachedSessionSnapshot) {
           cachedSessionSnapshot = {
@@ -2030,12 +2969,13 @@ function AppShellContainer({
       } catch {
         setActiveOrganizationId(prevOrgId);
         setOrganization(prevOrg);
+        syncOrgBrowserChrome(prevOrg, true);
         return false;
       } finally {
         setIsSwitchingOrg(false);
       }
     },
-    [activeOrganizationId, organization, organizations]
+    [activeOrganizationId, organization, organizations, syncOrgBrowserChrome]
   );
 
   const dismissNotification = useCallback(
@@ -2097,6 +3037,9 @@ function AppShellContainer({
     const candidates: string[] = [];
     if (!prefetchedHrefs.has("/my-profile")) {
       candidates.push("/my-profile");
+    }
+    if (!prefetchedHrefs.has("/downloads")) {
+      candidates.push("/downloads");
     }
     for (const sec of SIDEBAR_NAVIGATION) {
       const regMod = MODULE_REGISTRY.find((m) => m.id === sec.id);
@@ -2198,18 +3141,8 @@ function AppShellContainer({
   }, [themeCssVars]);
 
   useEffect(() => {
-    if (typeof document === "undefined") return;
-    syncBrowserFavicon(resolveOrganizationFavicon(organization));
-    const titleSrc =
-      organization.payslipConfig?.sidebarTitleSource || "BRAND_NAME";
-    const orgTitle =
-      titleSrc === "COMPANY_NAME"
-        ? organization.companyName?.trim() || "Samanvay Unified Operations"
-        : organization.brandName?.trim() || "Samanvay";
-    const orgTag =
-      organization.companyTagline?.trim() || "Unified Operations Portal";
-    document.title = `${orgTitle} — ${orgTag}`;
-  }, [organization]);
+    syncOrgBrowserChrome(organization);
+  }, [organization, syncOrgBrowserChrome]);
 
   const hasPendingNav = pendingNav !== null;
   const optimisticPathname = pendingNav ? pendingNav.pathname : pathname;
@@ -2279,6 +3212,15 @@ function AppShellContainer({
     ]
   );
 
+  const userInitials = useMemo(() => {
+    const raw = (currentUser?.name || currentUser?.email || "U").trim();
+    const parts = raw.split(/\s+/).filter(Boolean);
+    if (parts.length >= 2) {
+      return `${parts[0][0]}${parts[1][0]}`.toUpperCase();
+    }
+    return raw.slice(0, 2).toUpperCase();
+  }, [currentUser?.name, currentUser?.email]);
+
   const resolvedLogo =
     organization.companyLogo?.trim() || "/brand/samanvay-icon.png";
   const resolvedBrandName = organization.brandName?.trim() || "Samanvay";
@@ -2319,7 +3261,7 @@ function AppShellContainer({
             ...(themeCssVars as React.CSSProperties),
             backgroundColor: activeTheme.canvasBg,
           }}
-          className="workspace-shell-root min-h-screen lg:h-screen lg:overflow-hidden flex flex-col lg:flex-row bg-slate-50"
+          className="workspace-shell-root max-w-full overflow-x-hidden min-h-screen lg:h-screen lg:overflow-hidden flex flex-col lg:flex-row bg-slate-50"
         >
           {/* Smooth Top Route & Org Switch Transition Progress Bar */}
           {(isNavigating || isSwitchingOrg) && (
@@ -2338,7 +3280,7 @@ function AppShellContainer({
             color: activeTheme.sidebarText,
             borderBottomColor: activeTheme.sidebarBorder,
           }}
-          className="no-print workspace-theme-surface lg:hidden px-4 py-3 flex items-center justify-between sticky top-0 z-30 border-b"
+          className="no-print workspace-theme-surface lg:hidden px-4 py-3 pt-[max(0.75rem,env(safe-area-inset-top))] flex items-center sticky top-0 z-30 border-b"
         >
           <div className="flex items-center gap-2.5 min-w-0">
             <div className="w-9 h-9 rounded-xl bg-white/95 p-1 flex items-center justify-center shrink-0 shadow-xs">
@@ -2374,32 +3316,39 @@ function AppShellContainer({
               )}
             </div>
           </div>
-          <button
-            type="button"
-            onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
-            className={`p-2 rounded-lg ${
-              isLightSidebar ? "hover:bg-slate-100" : "hover:bg-white/10"
-            }`}
-          >
-            <Menu className="w-5 h-5" />
-          </button>
         </header>
 
-        {/* Sidebar */}
+        {/* Mobile Slide-Over Backdrop */}
+        {mobileMenuOpen && (
+          <div
+            aria-hidden="true"
+            onClick={() => setMobileMenuOpen(false)}
+            className="no-print lg:hidden fixed inset-0 z-40 bg-slate-900/50 backdrop-blur-xs transition-opacity"
+          />
+        )}
+
+        {/* Sidebar (Fixed Slide-Over Drawer on Mobile, Collapsible Sticky Rail on Desktop) */}
         <aside
           style={{
             backgroundColor: activeTheme.sidebarBg,
             color: activeTheme.sidebarText,
             borderColor: activeTheme.sidebarBorder,
           }}
-          className={`no-print workspace-theme-surface ${
-            mobileMenuOpen ? "block" : "hidden"
-          } lg:flex lg:w-68 lg:shrink-0 flex-col justify-between lg:h-screen lg:sticky lg:top-0 border-r`}
+          className={`no-print workspace-theme-surface fixed inset-y-0 left-0 z-50 w-[85vw] max-w-[300px] shadow-2xl flex flex-col justify-between transition-all duration-200 ease-out border-r ${
+            mobileMenuOpen
+              ? "translate-x-0 visible"
+              : "-translate-x-full invisible pointer-events-none lg:visible lg:pointer-events-auto"
+          } lg:translate-x-0 lg:sticky lg:top-0 lg:h-screen lg:shadow-none lg:z-auto lg:shrink-0 lg:max-w-none ${
+            sidebarCollapsed ? "lg:w-[72px]" : "lg:w-72"
+          }`}
         >
-          <div className="p-4 overflow-y-auto flex-1">
-            {/* Dynamic Organization / Samanvay Default Masthead */}
-            <div className="hidden lg:flex items-center gap-3 px-2 pt-1 pb-3">
-              <div className="w-10 h-10 rounded-xl bg-white p-1 flex items-center justify-center shadow-md shrink-0">
+          {/* Mobile Slide-Over Drawer Header */}
+          <div
+            style={{ borderBottomColor: activeTheme.sidebarBorder }}
+            className="flex lg:hidden items-center justify-between gap-2.5 px-4 py-3 pt-[max(0.75rem,env(safe-area-inset-top))] border-b shrink-0"
+          >
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div className="w-9 h-9 rounded-xl bg-white p-1 flex items-center justify-center shadow-sm shrink-0">
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img
                   src={resolvedLogo}
@@ -2409,10 +3358,9 @@ function AppShellContainer({
               </div>
               <div className="min-w-0">
                 <div
-                  className={`font-samanvay-heading font-extrabold text-base leading-tight truncate ${
+                  className={`font-samanvay-heading font-extrabold text-sm leading-tight truncate ${
                     showPrimaryUppercase ? "uppercase" : ""
                   } ${isLightSidebar ? "text-[#181240]" : "text-white"}`}
-                  title={primaryTitleText}
                 >
                   <StyledBrandText
                     text={primaryTitleText}
@@ -2424,7 +3372,6 @@ function AppShellContainer({
                     className={`font-samanvay-tagline text-[9px] font-semibold uppercase mt-0.5 truncate ${
                       isLightSidebar ? "text-[#1A5E63]" : "text-[#1CA39E]"
                     }`}
-                    title={resolvedTagline}
                   >
                     <StyledBrandText
                       text={resolvedTagline}
@@ -2432,24 +3379,130 @@ function AppShellContainer({
                     />
                   </div>
                 )}
-                {showSecondaryCompanyLine && (
-                  <div
-                    className={`text-[10.5px] font-medium mt-0.5 truncate ${
-                      isLightSidebar ? "text-slate-500" : "text-slate-300/80"
-                    }`}
-                    title={resolvedCompanyName}
-                  >
-                    <StyledBrandText
-                      text={resolvedCompanyName}
-                      config={organization.payslipConfig?.companyNameColor}
-                    />
-                  </div>
-                )}
               </div>
             </div>
+            <button
+              type="button"
+              onClick={() => setMobileMenuOpen(false)}
+              aria-label="Close navigation menu"
+              className={`p-2 rounded-lg transition cursor-pointer shrink-0 ${
+                isLightSidebar
+                  ? "text-slate-600 hover:bg-slate-100"
+                  : "text-slate-200 hover:bg-white/10"
+              }`}
+            >
+              <X className="w-5 h-5" />
+            </button>
+          </div>
+
+          <div
+            onScroll={() => {
+              if (collapsedFlyout) closeFlyoutImmediately();
+            }}
+            className={`p-3.5 overflow-y-auto flex-1 ${
+              sidebarCollapsed ? "lg:px-2" : ""
+            }`}
+          >
+            {/* Dynamic Organization / Samanvay Default Masthead */}
+            {sidebarCollapsed ? (
+              <div className="hidden lg:flex flex-col items-center gap-2 pt-1 pb-3">
+                <div
+                  className="w-10 h-10 rounded-xl bg-white p-1 flex items-center justify-center shadow-md shrink-0"
+                  title={`${primaryTitleText}${showSidebarTagline ? ` — ${resolvedTagline}` : ""}`}
+                >
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src={resolvedLogo}
+                    alt={resolvedCompanyName}
+                    className="max-h-full max-w-full object-contain"
+                  />
+                </div>
+                <button
+                  type="button"
+                  onClick={toggleSidebarCollapsed}
+                  aria-label="Expand sidebar"
+                  title="Expand sidebar"
+                  className={`p-1.5 rounded-lg transition cursor-pointer shrink-0 ${
+                    isLightSidebar
+                      ? "text-slate-500 hover:text-slate-900 hover:bg-slate-100"
+                      : "text-slate-300/80 hover:text-white hover:bg-white/10"
+                  }`}
+                >
+                  <PanelLeftOpen className="w-4 h-4" />
+                </button>
+              </div>
+            ) : (
+              <div className="hidden lg:flex items-center justify-between gap-2 px-2 pt-1 pb-3">
+                <div className="flex items-center gap-3 min-w-0 flex-1">
+                  <div className="w-10 h-10 rounded-xl bg-white p-1 flex items-center justify-center shadow-md shrink-0">
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img
+                      src={resolvedLogo}
+                      alt={resolvedCompanyName}
+                      className="max-h-full max-w-full object-contain"
+                    />
+                  </div>
+                  <div className="min-w-0">
+                    <div
+                      className={`font-samanvay-heading font-extrabold text-base leading-tight truncate ${
+                        showPrimaryUppercase ? "uppercase" : ""
+                      } ${isLightSidebar ? "text-[#181240]" : "text-white"}`}
+                      title={primaryTitleText}
+                    >
+                      <StyledBrandText
+                        text={primaryTitleText}
+                        config={primaryTitleColorConfig}
+                      />
+                    </div>
+                    {showSidebarTagline && (
+                      <div
+                        className={`font-samanvay-tagline text-[9px] font-semibold uppercase mt-0.5 truncate ${
+                          isLightSidebar ? "text-[#1A5E63]" : "text-[#1CA39E]"
+                        }`}
+                        title={resolvedTagline}
+                      >
+                        <StyledBrandText
+                          text={resolvedTagline}
+                          config={organization.payslipConfig?.taglineColor}
+                        />
+                      </div>
+                    )}
+                    {showSecondaryCompanyLine && (
+                      <div
+                        className={`text-[10.5px] font-medium mt-0.5 truncate ${
+                          isLightSidebar ? "text-slate-500" : "text-slate-300/80"
+                        }`}
+                        title={resolvedCompanyName}
+                      >
+                        <StyledBrandText
+                          text={resolvedCompanyName}
+                          config={organization.payslipConfig?.companyNameColor}
+                        />
+                      </div>
+                    )}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={toggleSidebarCollapsed}
+                  aria-label="Collapse sidebar"
+                  title="Collapse sidebar"
+                  className={`p-1.5 rounded-lg transition cursor-pointer shrink-0 ${
+                    isLightSidebar
+                      ? "text-slate-500 hover:text-slate-900 hover:bg-slate-100"
+                      : "text-slate-300/80 hover:text-white hover:bg-white/10"
+                  }`}
+                >
+                  <PanelLeftClose className="w-4 h-4" />
+                </button>
+              </div>
+            )}
 
             {organizations.length > 0 && (
-              <div className="px-1.5 pb-4" data-ro-keep="true">
+              <div
+                className={`px-1.5 pb-4 ${sidebarCollapsed ? "lg:hidden" : ""}`}
+                data-ro-keep="true"
+              >
                 <label
                   className={`block text-[10px] uppercase tracking-wider font-semibold px-1 mb-1 ${
                     isLightSidebar ? "text-slate-500" : "text-slate-300/75"
@@ -2495,9 +3548,10 @@ function AppShellContainer({
                           <option
                             key={orgId}
                             value={orgId}
+                            title={`${org.brandName} — ${org.companyName}`}
                             className="bg-slate-900 text-slate-100"
                           >
-                            {org.brandName} — {org.companyName}
+                            {org.brandName}
                             {org.isDefault ? " ★" : ""}
                           </option>
                         );
@@ -2527,6 +3581,10 @@ function AppShellContainer({
               <SidebarMenu
                 onNavigate={() => setMobileMenuOpen(false)}
                 isLightSidebar={isLightSidebar}
+                collapsed={sidebarCollapsed}
+                onCollapsedItemEnter={openCollapsedFlyout}
+                onCollapsedItemLeave={scheduleFlyoutClose}
+                onCollapsedFlyoutClose={closeFlyoutImmediately}
               />
             </Suspense>
           </div>
@@ -2537,20 +3595,51 @@ function AppShellContainer({
               backgroundColor: activeTheme.sidebarBg,
               borderTopColor: activeTheme.sidebarBorder,
             }}
-            className="workspace-theme-surface p-3.5 border-t space-y-2 shrink-0"
+            className={`workspace-theme-surface p-3 border-t space-y-2 shrink-0 ${
+              sidebarCollapsed ? "lg:px-2" : ""
+            }`}
           >
-            <Suspense fallback={null}>
-              <SidebarSettingsLinks
-                userCount={userCount}
-                isLightSidebar={isLightSidebar}
-                onNavigate={() => setMobileMenuOpen(false)}
-              />
-            </Suspense>
+            <div className="pb-1">
+              <Suspense fallback={null}>
+                <SidebarSettingsLinks
+                  userCount={userCount}
+                  isLightSidebar={isLightSidebar}
+                  onNavigate={() => setMobileMenuOpen(false)}
+                  collapsed={sidebarCollapsed}
+                  onCollapsedItemEnter={openCollapsedFlyout}
+                  onCollapsedItemLeave={scheduleFlyoutClose}
+                  onCollapsedFlyoutClose={closeFlyoutImmediately}
+                />
+              </Suspense>
+            </div>
 
-            <div className="flex items-center justify-between px-2 pt-0.5">
+            <div
+              className={`flex items-center justify-between gap-2 px-1.5 pt-0.5 ${
+                sidebarCollapsed ? "lg:flex-col lg:items-center lg:px-0" : ""
+              }`}
+            >
+              {sidebarCollapsed && (
+                <Link
+                  href="/my-profile"
+                  onClick={() => setMobileMenuOpen(false)}
+                  title={`${currentUser?.name || "Signed In"}${
+                    currentUser?.role ? ` (${currentUser.role})` : ""
+                  } — Open My Profile`}
+                  className={`hidden lg:flex w-9 h-9 rounded-xl items-center justify-center text-xs font-bold transition shrink-0 ${
+                    isLightSidebar
+                      ? "bg-indigo-100 text-indigo-700 hover:bg-indigo-200"
+                      : "bg-indigo-500/25 text-indigo-200 hover:bg-indigo-500/35"
+                  }`}
+                >
+                  {userInitials}
+                </Link>
+              )}
               <Link
                 href="/my-profile"
-                className="min-w-0 group flex-1"
+                onClick={() => setMobileMenuOpen(false)}
+                className={`min-w-0 group flex-1 ${
+                  sidebarCollapsed ? "lg:hidden" : ""
+                }`}
                 title="Open My Profile"
               >
                 <div
@@ -2587,6 +3676,7 @@ function AppShellContainer({
                 type="button"
                 onClick={handleLogout}
                 title="Sign out"
+                aria-label="Sign out"
                 className={`p-2 rounded-lg transition cursor-pointer shrink-0 ${
                   isLightSidebar
                     ? "text-slate-500 hover:text-rose-600 hover:bg-rose-50"
@@ -2599,10 +3689,23 @@ function AppShellContainer({
           </div>
         </aside>
 
+        {sidebarCollapsed && collapsedFlyout && (
+          <CollapsedSidebarFlyout
+            flyout={collapsedFlyout}
+            isLightSidebar={isLightSidebar}
+            sidebarBg={activeTheme.sidebarBg}
+            sidebarBorder={activeTheme.sidebarBorder}
+            sidebarText={activeTheme.sidebarText}
+            onMouseEnter={cancelFlyoutClose}
+            onMouseLeave={scheduleFlyoutClose}
+            onClose={closeFlyoutImmediately}
+          />
+        )}
+
           {/* Main Content Area */}
           <div
             ref={scrollContainerRef}
-            className="workspace-main-scroll flex-1 min-w-0 flex flex-col lg:h-screen lg:overflow-y-auto"
+            className="workspace-main-scroll flex-1 min-w-0 flex flex-col lg:h-screen lg:overflow-y-auto overflow-x-hidden"
           >
             <Suspense fallback={null}>
               <WorkspaceTopBar />
@@ -2610,7 +3713,7 @@ function AppShellContainer({
             <ApprovalDecisionNotificationBanner />
             <Suspense
               fallback={
-                <main className="flex-1 min-w-0 min-h-[calc(100vh-3.25rem)]">
+                <main className="flex-1 min-w-0 max-w-full overflow-x-hidden min-h-[calc(100vh-3.25rem)] pb-20 lg:pb-0">
                   {children}
                 </main>
               }
@@ -2623,6 +3726,14 @@ function AppShellContainer({
               </RouteAccessGuard>
             </Suspense>
           </div>
+
+          <Suspense fallback={null}>
+            <MobileBottomNav
+              mobileMenuOpen={mobileMenuOpen}
+              onToggleMenu={() => setMobileMenuOpen((v) => !v)}
+              onCloseMenu={() => setMobileMenuOpen(false)}
+            />
+          </Suspense>
         </div>
       </WorkspaceSessionContext.Provider>
     </InsideAppShellContext.Provider>

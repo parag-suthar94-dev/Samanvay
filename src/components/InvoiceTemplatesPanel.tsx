@@ -5,6 +5,7 @@ import {
   Building2,
   Copy,
   Edit3,
+  Eye,
   Image as ImageIcon,
   Layers,
   Plus,
@@ -15,9 +16,12 @@ import {
 } from "lucide-react";
 import { useWorkspaceSession, type OrganizationInfo } from "@/components/AppShell";
 import { canWriteOnRoute } from "@/lib/rbac";
+import A4ScaledPreview from "@/components/A4ScaledPreview";
 import InfoTooltip from "@/components/InfoTooltip";
 import InvoiceStyleCustomizer from "@/components/InvoiceStyleCustomizer";
 import InvoiceSheetPreview from "@/components/InvoiceSheetPreview";
+import ResponsiveModal from "@/components/ResponsiveModal";
+import { extractGstinFromTaxId } from "@/lib/gst-invoice-engine";
 import {
   DEFAULT_INVOICE_STYLE,
   parseStyleConfig,
@@ -95,6 +99,23 @@ function readImageAsDataUrl(file: File, maxDim = 480): Promise<string> {
   });
 }
 
+function resolveCleanOrgGstin(org?: OrganizationInfo | null): string {
+  if (!org) return "";
+  const direct = String(org.companyGstin || "").trim().toUpperCase();
+  if (direct) {
+    return extractGstinFromTaxId(direct) || (!/CIN:|PAN:|TAN:/i.test(direct) ? direct : "");
+  }
+  return extractGstinFromTaxId(org.companyTaxId) || "";
+}
+
+function sanitizeStoredGstin(raw?: string | null): string {
+  const val = String(raw || "").trim().toUpperCase();
+  if (!val) return "";
+  const extracted = extractGstinFromTaxId(val);
+  if (extracted) return extracted;
+  return /CIN:|PAN:|TAN:|GST:/i.test(val) ? "" : val;
+}
+
 export default function InvoiceTemplatesPanel() {
   const {
     isFullAccess,
@@ -116,6 +137,7 @@ export default function InvoiceTemplatesPanel() {
   const [orgFilter, setOrgFilter] = useState<string>("ALL");
   const [loading, setLoading] = useState(true);
   const [notice, setNotice] = useState("");
+  const [listError, setListError] = useState("");
   const [errorMsg, setErrorMsg] = useState("");
 
   const [showStudio, setShowStudio] = useState(false);
@@ -124,6 +146,13 @@ export default function InvoiceTemplatesPanel() {
   const [studioTab, setStudioTab] = useState<"BRAND" | "BANK_SIGN" | "DESIGN">(
     "BRAND"
   );
+  const [studioMobilePane, setStudioMobilePane] = useState<"EDIT" | "PREVIEW">(
+    "EDIT"
+  );
+  const [deleteTarget, setDeleteTarget] = useState<InvoiceTemplateItem | null>(
+    null
+  );
+  const [deleting, setDeleting] = useState(false);
 
   const [form, setForm] = useState({
     name: "",
@@ -213,6 +242,8 @@ export default function InvoiceTemplatesPanel() {
   function openNew() {
     setEditing(null);
     setStudioTab("BRAND");
+    setStudioMobilePane("EDIT");
+    setErrorMsg("");
     const defaultTargetOrgId = activeOrganizationId || "";
     const targetOrgObj = getOrgInfo(defaultTargetOrgId);
     const hasOrgDefaultAlready = templates.some(
@@ -230,7 +261,7 @@ export default function InvoiceTemplatesPanel() {
       companyEmail: targetOrgObj?.companyEmail || "",
       companyPhone: targetOrgObj?.companyPhone || "",
       companyWebsite: targetOrgObj?.companyWebsite || "",
-      gstin: targetOrgObj?.companyTaxId || "",
+      gstin: resolveCleanOrgGstin(targetOrgObj),
       cin: "",
       pan: "",
       bankName: "",
@@ -255,6 +286,8 @@ export default function InvoiceTemplatesPanel() {
   function openEdit(t: InvoiceTemplateItem) {
     setEditing(t);
     setStudioTab("BRAND");
+    setStudioMobilePane("EDIT");
+    setErrorMsg("");
     setForm({
       name: t.name,
       description: t.description || "",
@@ -267,7 +300,7 @@ export default function InvoiceTemplatesPanel() {
       companyEmail: t.companyEmail || "",
       companyPhone: t.companyPhone || "",
       companyWebsite: t.companyWebsite || "",
-      gstin: t.gstin || "",
+      gstin: sanitizeStoredGstin(t.gstin),
       cin: t.cin || "",
       pan: t.pan || "",
       bankName: t.bankName || "",
@@ -289,32 +322,66 @@ export default function InvoiceTemplatesPanel() {
   }
 
   async function handleDuplicate(t: InvoiceTemplateItem) {
-    const res = await fetch("/api/invoices/templates", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        ...t,
-        organizationId: t.organizationId || null,
-        name: `${t.name} (Copy)`,
-        isDefault: false,
-      }),
-    });
-    if (res.ok) {
+    setListError("");
+    setNotice("");
+    try {
+      const res = await fetch("/api/invoices/templates", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          ...t,
+          organizationId: t.organizationId || null,
+          name: `${t.name} (Copy)`,
+          isDefault: false,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.status === 202) {
+        setListError(
+          data.message ||
+            data.error ||
+            `Duplicate request for "${t.name}" was queued for approval and not applied immediately.`
+        );
+        return;
+      }
+      if (!res.ok) {
+        setListError(data.error || `Failed to duplicate template "${t.name}".`);
+        return;
+      }
       setNotice(`Duplicated template "${t.name}".`);
       await loadTemplates();
+    } catch {
+      setListError(`Network error duplicating template "${t.name}".`);
     }
   }
 
   async function handleSetDefault(t: InvoiceTemplateItem) {
-    const res = await fetch(`/api/invoices/templates/${t.id}`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        isDefault: true,
-        organizationId: t.organizationId || null,
-      }),
-    });
-    if (res.ok) {
+    setListError("");
+    setNotice("");
+    try {
+      const res = await fetch(`/api/invoices/templates/${t.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          isDefault: true,
+          organizationId: t.organizationId || null,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.status === 202) {
+        setListError(
+          data.message ||
+            data.error ||
+            `Request to set "${t.name}" as default was queued for approval and not applied immediately.`
+        );
+        return;
+      }
+      if (!res.ok) {
+        setListError(
+          data.error || `Failed to set "${t.name}" as default template.`
+        );
+        return;
+      }
       const taggedOrg = getOrgInfo(t.organizationId);
       setNotice(
         taggedOrg
@@ -322,17 +389,49 @@ export default function InvoiceTemplatesPanel() {
           : `"${t.name}" set as global fallback default invoice template.`
       );
       await loadTemplates();
+    } catch {
+      setListError(`Network error setting "${t.name}" as default template.`);
     }
   }
 
-  async function handleDelete(t: InvoiceTemplateItem) {
-    if (!confirm(`Delete template "${t.name}"?`)) return;
-    const res = await fetch(`/api/invoices/templates/${t.id}`, {
-      method: "DELETE",
-    });
-    if (res.ok) {
+  function handleDelete(t: InvoiceTemplateItem) {
+    setListError("");
+    setDeleteTarget(t);
+  }
+
+  async function confirmDeleteTemplate() {
+    if (!deleteTarget) return;
+    const t = deleteTarget;
+    setDeleting(true);
+    setListError("");
+    setNotice("");
+    try {
+      const res = await fetch(`/api/invoices/templates/${t.id}`, {
+        method: "DELETE",
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.status === 202) {
+        setDeleteTarget(null);
+        setListError(
+          data.message ||
+            data.error ||
+            `Delete request for "${t.name}" was queued for approval and not applied immediately.`
+        );
+        return;
+      }
+      if (!res.ok) {
+        setDeleteTarget(null);
+        setListError(data.error || `Failed to delete template "${t.name}".`);
+        return;
+      }
+      setDeleteTarget(null);
       setNotice(`Deleted template "${t.name}".`);
       await loadTemplates();
+    } catch {
+      setDeleteTarget(null);
+      setListError(`Network error deleting template "${t.name}".`);
+    } finally {
+      setDeleting(false);
     }
   }
 
@@ -409,6 +508,7 @@ export default function InvoiceTemplatesPanel() {
     amountPaid: 0,
     bankDetailsJson: JSON.stringify({
       bankName: form.bankName,
+      accountName: form.companyName,
       accountNo: form.bankAccountNo,
       ifsc: form.bankIfsc,
       branch: form.bankBranch,
@@ -439,13 +539,13 @@ export default function InvoiceTemplatesPanel() {
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap sm:flex-nowrap items-center gap-2">
           {effectiveOrgs.length > 0 && (
             <select
               value={orgFilter}
               onChange={(e) => setOrgFilter(e.target.value)}
               aria-label="Filter invoice templates by organization"
-              className="px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-700"
+              className="h-9 px-3 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-700 whitespace-nowrap max-w-[260px]"
             >
               <option value="ALL">
                 All Organizations ({templates.length})
@@ -465,9 +565,9 @@ export default function InvoiceTemplatesPanel() {
             <button
               type="button"
               onClick={openNew}
-              className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold flex items-center gap-1.5 shadow-xs cursor-pointer"
+              className="h-9 px-4 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 shadow-xs cursor-pointer whitespace-nowrap shrink-0"
             >
-              <Plus className="w-4 h-4" />
+              <Plus className="w-4 h-4 shrink-0" />
               <span>Create Invoice Template</span>
             </button>
           )}
@@ -475,12 +575,25 @@ export default function InvoiceTemplatesPanel() {
       </div>
 
       {notice && (
-        <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-semibold flex items-center justify-between">
+        <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-semibold flex items-center justify-between gap-3">
           <span>{notice}</span>
           <button
             type="button"
             onClick={() => setNotice("")}
-            className="hover:underline cursor-pointer"
+            className="hover:underline cursor-pointer whitespace-nowrap shrink-0"
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
+
+      {listError && (
+        <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs font-semibold flex items-center justify-between gap-3">
+          <span>{listError}</span>
+          <button
+            type="button"
+            onClick={() => setListError("")}
+            className="hover:underline cursor-pointer whitespace-nowrap shrink-0"
           >
             Dismiss
           </button>
@@ -526,18 +639,18 @@ export default function InvoiceTemplatesPanel() {
                             {t.name}
                           </h3>
                           {taggedOrg ? (
-                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200 text-[10px] font-bold">
-                              <Building2 className="w-2.5 h-2.5" />
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200 text-[10px] font-bold whitespace-nowrap">
+                              <Building2 className="w-2.5 h-2.5 shrink-0" />
                               <span>{taggedOrg.brandName}</span>
                             </span>
                           ) : (
-                            <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 border border-slate-200 text-[10px] font-semibold">
+                            <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 border border-slate-200 text-[10px] font-semibold whitespace-nowrap">
                               Global Fallback
                             </span>
                           )}
                           {(isActiveOrgDef || t.isDefault) && (
-                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-200 text-[10px] font-bold">
-                              <Star className="w-3 h-3 fill-amber-500 text-amber-500" />
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-200 text-[10px] font-bold whitespace-nowrap">
+                              <Star className="w-3 h-3 fill-amber-500 text-amber-500 shrink-0" />
                               <span>
                                 {isActiveOrgDef
                                   ? "Active Org Default"
@@ -564,7 +677,7 @@ export default function InvoiceTemplatesPanel() {
                         color: st.headerTextColor,
                         borderColor: st.primaryColor,
                       }}
-                      className="px-2 py-0.5 rounded-md border text-[10px] font-bold shrink-0"
+                      className="px-2 py-0.5 rounded-md border text-[10px] font-bold shrink-0 whitespace-nowrap"
                     >
                       {st.layoutPreset.replace(/_/g, " ")}
                     </span>
@@ -598,13 +711,13 @@ export default function InvoiceTemplatesPanel() {
                       <button
                         type="button"
                         onClick={() => handleSetDefault(t)}
-                        className="text-xs font-semibold text-slate-600 hover:text-amber-700 flex items-center gap-1 cursor-pointer"
+                        className="h-8 text-xs font-semibold text-slate-600 hover:text-amber-700 inline-flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0"
                       >
-                        <Star className="w-3.5 h-3.5" />
+                        <Star className="w-3.5 h-3.5 shrink-0" />
                         <span>Set Default</span>
                       </button>
                     ) : (
-                      <span className="text-[11px] font-semibold text-emerald-700">
+                      <span className="text-[11px] font-semibold text-emerald-700 whitespace-nowrap">
                         {isActiveOrgDef
                           ? "Active Org Default"
                           : taggedOrg
@@ -612,27 +725,28 @@ export default function InvoiceTemplatesPanel() {
                           : "Global Default"}
                       </span>
                     )}
-                    <div className="flex items-center gap-1.5">
+                    <div className="flex items-center gap-1.5 shrink-0">
                       <button
                         type="button"
                         onClick={() => handleDuplicate(t)}
-                        className="px-2.5 py-1.5 rounded-lg border border-slate-200 hover:bg-slate-50 text-xs font-semibold text-slate-700 flex items-center gap-1 cursor-pointer"
+                        className="h-8 px-2.5 rounded-lg border border-slate-200 hover:bg-slate-50 text-xs font-semibold text-slate-700 inline-flex items-center justify-center gap-1 cursor-pointer whitespace-nowrap shrink-0"
                       >
-                        <Copy className="w-3.5 h-3.5" />
+                        <Copy className="w-3.5 h-3.5 shrink-0" />
                         <span>Clone</span>
                       </button>
                       <button
                         type="button"
                         onClick={() => openEdit(t)}
-                        className="px-2.5 py-1.5 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-xs font-bold flex items-center gap-1 cursor-pointer"
+                        className="h-8 px-2.5 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-xs font-bold inline-flex items-center justify-center gap-1 cursor-pointer whitespace-nowrap shrink-0"
                       >
-                        <Edit3 className="w-3.5 h-3.5" />
+                        <Edit3 className="w-3.5 h-3.5 shrink-0" />
                         <span>Customize</span>
                       </button>
                       <button
                         type="button"
                         onClick={() => handleDelete(t)}
-                        className="p-1.5 rounded-lg text-slate-400 hover:bg-rose-50 hover:text-rose-600 cursor-pointer"
+                        aria-label={`Delete ${t.name}`}
+                        className="h-8 w-8 rounded-lg text-slate-400 hover:bg-rose-50 hover:text-rose-600 inline-flex items-center justify-center cursor-pointer shrink-0"
                       >
                         <Trash2 className="w-4 h-4" />
                       </button>
@@ -649,43 +763,91 @@ export default function InvoiceTemplatesPanel() {
       {showStudio && (
         <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5">
           <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-7xl h-[92vh] flex flex-col overflow-hidden">
-            <div className="px-6 py-3.5 border-b border-slate-100 flex items-center justify-between bg-slate-50 shrink-0">
-              <div>
-                <h3 className="text-base font-bold text-slate-900">
+            <div className="px-4 sm:px-6 py-3.5 border-b border-slate-100 flex items-center justify-between gap-3 bg-slate-50 shrink-0">
+              <div className="min-w-0">
+                <h3 className="text-sm sm:text-base font-bold text-slate-900 truncate">
                   {editing
                     ? `Customize Template: ${editing.name}`
                     : "New Independent Brand Invoice Template"}
                 </h3>
-                <p className="text-xs text-slate-500">
-                  Configure completely separate logo, company legal details, bank/UPI &amp; A4 visual theme
+                <p className="text-xs text-slate-500 hidden sm:block">
+                  Configure top-to-bottom: Header &amp; Brand, Body &amp; Layout Design, and Footer Bank/Signatory/Terms
                 </p>
               </div>
               <button
                 type="button"
                 onClick={() => setShowStudio(false)}
-                className="p-1.5 rounded-lg text-slate-400 hover:bg-slate-200 cursor-pointer"
+                aria-label="Close studio"
+                className="p-1.5 rounded-lg text-slate-400 hover:bg-slate-200 cursor-pointer shrink-0"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
 
+            {/* Mobile & Tablet (< lg) Segmented Switcher */}
+            <div className="lg:hidden px-3 sm:px-4 py-2 border-b border-slate-200 bg-white shrink-0">
+              <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-slate-100">
+                <button
+                  type="button"
+                  onClick={() => setStudioMobilePane("EDIT")}
+                  className={`h-8 rounded-lg text-xs font-bold transition cursor-pointer inline-flex items-center justify-center gap-1.5 ${
+                    studioMobilePane === "EDIT"
+                      ? "bg-white text-indigo-700 shadow-2xs"
+                      : "text-slate-600 hover:text-slate-900"
+                  }`}
+                >
+                  <Edit3 className="w-3.5 h-3.5 shrink-0" />
+                  <span>Edit Template</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setStudioMobilePane("PREVIEW")}
+                  className={`h-8 rounded-lg text-xs font-bold transition cursor-pointer inline-flex items-center justify-center gap-1.5 ${
+                    studioMobilePane === "PREVIEW"
+                      ? "bg-white text-indigo-700 shadow-2xs"
+                      : "text-slate-600 hover:text-slate-900"
+                  }`}
+                >
+                  <Eye className="w-3.5 h-3.5 shrink-0" />
+                  <span>Live A4 Preview</span>
+                </button>
+              </div>
+            </div>
+
             <form
               onSubmit={handleSave}
-              className="flex-1 grid grid-cols-1 lg:grid-cols-12 overflow-hidden"
+              className="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-12 overflow-hidden"
             >
               {/* Left Editor Pane */}
-              <div className="lg:col-span-5 border-r border-slate-200 flex flex-col overflow-hidden bg-white">
-                <div className="p-3 border-b border-slate-100 grid grid-cols-3 gap-1.5 bg-slate-50/70 shrink-0">
+              <div
+                className={`${
+                  studioMobilePane === "EDIT" ? "flex" : "hidden lg:flex"
+                } lg:col-span-5 lg:border-r border-slate-200 flex-col min-h-0 overflow-hidden bg-white`}
+              >
+                <div className="px-3 py-2.5 border-b border-slate-100 grid grid-cols-3 gap-1.5 bg-slate-50/70 shrink-0">
                   {[
-                    { id: "BRAND" as const, label: "1. Brand & Logo" },
-                    { id: "BANK_SIGN" as const, label: "2. Bank & Sign" },
-                    { id: "DESIGN" as const, label: "3. Mega Layout" },
+                    {
+                      id: "BRAND" as const,
+                      label: "1. Header",
+                      title: "1. Header & Brand",
+                    },
+                    {
+                      id: "DESIGN" as const,
+                      label: "2. Body",
+                      title: "2. Body & Layout Design",
+                    },
+                    {
+                      id: "BANK_SIGN" as const,
+                      label: "3. Footer",
+                      title: "3. Footer: Bank, Signatory & Terms",
+                    },
                   ].map((tab) => (
                     <button
                       key={tab.id}
                       type="button"
+                      title={tab.title}
                       onClick={() => setStudioTab(tab.id)}
-                      className={`py-2 px-2 rounded-xl text-xs font-bold transition cursor-pointer ${
+                      className={`h-9 px-2 rounded-xl text-[11px] font-bold transition cursor-pointer whitespace-nowrap inline-flex items-center justify-center min-w-0 ${
                         studioTab === tab.id
                           ? "bg-indigo-600 text-white shadow-xs"
                           : "bg-white border border-slate-200 text-slate-700 hover:bg-slate-50"
@@ -703,7 +865,7 @@ export default function InvoiceTemplatesPanel() {
                       <div className="p-3.5 rounded-xl bg-indigo-50/70 border border-indigo-200/80 space-y-2.5">
                         <div className="flex items-center justify-between gap-2">
                           <label className="text-xs font-bold text-indigo-950 flex items-center gap-1.5">
-                            <Building2 className="w-3.5 h-3.5 text-indigo-600" />
+                            <Building2 className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
                             <span>Tag to Created Organization</span>
                           </label>
                           {form.organizationId && (
@@ -731,12 +893,12 @@ export default function InvoiceTemplatesPanel() {
                                   companyWebsite:
                                     picked.companyWebsite ||
                                     prev.companyWebsite,
-                                  gstin: picked.companyTaxId || prev.gstin,
+                                  gstin: resolveCleanOrgGstin(picked) || prev.gstin,
                                 }));
                               }}
-                              className="px-2.5 py-1 rounded-lg bg-white border border-indigo-200 text-[11px] font-semibold text-indigo-700 hover:bg-indigo-100 inline-flex items-center gap-1 cursor-pointer"
+                              className="h-7 px-2.5 rounded-lg bg-white border border-indigo-200 text-[11px] font-semibold text-indigo-700 hover:bg-indigo-100 inline-flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0"
                             >
-                              <RefreshCw className="w-3 h-3" />
+                              <RefreshCw className="w-3 h-3 shrink-0" />
                               <span>Pull Org Details</span>
                             </button>
                           )}
@@ -746,7 +908,8 @@ export default function InvoiceTemplatesPanel() {
                           onChange={(e) =>
                             setForm({ ...form, organizationId: e.target.value })
                           }
-                          className="w-full px-3 py-2 rounded-xl border border-indigo-200 bg-white text-xs font-semibold text-slate-800"
+                          aria-label="Tag to Created Organization"
+                          className="w-full h-9 px-3 rounded-xl border border-indigo-200 bg-white text-xs font-semibold text-slate-800"
                         >
                           <option value="">
                             -- Global / All Organizations (Fallback) --
@@ -783,7 +946,7 @@ export default function InvoiceTemplatesPanel() {
                               setForm({ ...form, name: e.target.value })
                             }
                             placeholder="e.g. Samanvay Consulting LLP"
-                            className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm"
+                            className="w-full h-9 px-3 rounded-xl border border-slate-200 text-sm"
                           />
                         </div>
                         <div className="sm:col-span-2">
@@ -797,7 +960,8 @@ export default function InvoiceTemplatesPanel() {
                             onChange={(e) =>
                               setForm({ ...form, companyName: e.target.value })
                             }
-                            className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm font-semibold"
+                            placeholder="e.g. Samanvay Operations Pvt. Ltd."
+                            className="w-full h-9 px-3 rounded-xl border border-slate-200 text-sm font-semibold"
                           />
                         </div>
                         <div className="sm:col-span-2">
@@ -813,7 +977,8 @@ export default function InvoiceTemplatesPanel() {
                                 companyTagline: e.target.value,
                               })
                             }
-                            className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs"
+                            placeholder="e.g. Enterprise Consulting & Operations"
+                            className="w-full h-9 px-3 rounded-xl border border-slate-200 text-xs"
                           />
                         </div>
                         <div>
@@ -829,7 +994,8 @@ export default function InvoiceTemplatesPanel() {
                                 invoicePrefix: e.target.value,
                               })
                             }
-                            className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-mono"
+                            placeholder="INV/26-27/"
+                            className="w-full h-9 px-3 rounded-xl border border-slate-200 text-xs font-mono"
                           />
                         </div>
                         <div>
@@ -844,7 +1010,7 @@ export default function InvoiceTemplatesPanel() {
                                 defaultCurrency: e.target.value,
                               })
                             }
-                            className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-semibold"
+                            className="w-full h-9 px-3 rounded-xl border border-slate-200 text-xs font-semibold bg-white"
                           >
                             <option value="INR">INR (₹)</option>
                             <option value="USD">USD ($)</option>
@@ -858,9 +1024,9 @@ export default function InvoiceTemplatesPanel() {
                         <label className="block text-xs font-semibold text-slate-700 mb-1">
                           Template Brand Logo (Independent per Template)
                         </label>
-                        <div className="flex items-center gap-3">
-                          <label className="px-3 py-2 rounded-xl border border-dashed border-indigo-300 bg-indigo-50/40 text-xs font-semibold text-indigo-700 flex items-center gap-1.5 cursor-pointer">
-                            <ImageIcon className="w-4 h-4" />
+                        <div className="flex items-center gap-3 flex-wrap">
+                          <label className="h-9 px-3 rounded-xl border border-dashed border-indigo-300 bg-indigo-50/40 text-xs font-semibold text-indigo-700 inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0">
+                            <ImageIcon className="w-4 h-4 shrink-0" />
                             <span>
                               {form.companyLogo ? "Change Logo" : "Upload Logo"}
                             </span>
@@ -886,14 +1052,14 @@ export default function InvoiceTemplatesPanel() {
                               <img
                                 src={form.companyLogo}
                                 alt="Logo"
-                                className="h-10 w-auto object-contain rounded border border-slate-200"
+                                className="h-9 w-auto object-contain rounded border border-slate-200 bg-white px-1"
                               />
                               <button
                                 type="button"
                                 onClick={() =>
                                   setForm({ ...form, companyLogo: "" })
                                 }
-                                className="text-xs text-rose-600 hover:underline cursor-pointer"
+                                className="text-xs font-semibold text-rose-600 hover:underline cursor-pointer whitespace-nowrap shrink-0"
                               >
                                 Remove
                               </button>
@@ -903,80 +1069,115 @@ export default function InvoiceTemplatesPanel() {
                       </div>
 
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                        <input
-                          type="email"
-                          placeholder="Email"
-                          value={form.companyEmail}
-                          onChange={(e) =>
-                            setForm({ ...form, companyEmail: e.target.value })
-                          }
-                          className="px-3 py-2 rounded-xl border border-slate-200 text-xs"
-                        />
-                        <input
-                          type="text"
-                          placeholder="Phone"
-                          value={form.companyPhone}
-                          onChange={(e) =>
-                            setForm({ ...form, companyPhone: e.target.value })
-                          }
-                          className="px-3 py-2 rounded-xl border border-slate-200 text-xs"
-                        />
-                        <input
-                          type="text"
-                          placeholder="Website"
-                          value={form.companyWebsite}
-                          onChange={(e) =>
-                            setForm({ ...form, companyWebsite: e.target.value })
-                          }
-                          className="px-3 py-2 rounded-xl border border-slate-200 text-xs"
-                        />
-                        <input
-                          type="text"
-                          placeholder="GSTIN"
-                          value={form.gstin}
-                          onChange={(e) =>
-                            setForm({
-                              ...form,
-                              gstin: e.target.value.toUpperCase(),
-                            })
-                          }
-                          className="px-3 py-2 rounded-xl border border-slate-200 text-xs font-mono"
-                        />
-                        <input
-                          type="text"
-                          placeholder="CIN"
-                          value={form.cin}
-                          onChange={(e) =>
-                            setForm({
-                              ...form,
-                              cin: e.target.value.toUpperCase(),
-                            })
-                          }
-                          className="px-3 py-2 rounded-xl border border-slate-200 text-xs font-mono"
-                        />
-                        <input
-                          type="text"
-                          placeholder="PAN"
-                          value={form.pan}
-                          onChange={(e) =>
-                            setForm({
-                              ...form,
-                              pan: e.target.value.toUpperCase(),
-                            })
-                          }
-                          className="px-3 py-2 rounded-xl border border-slate-200 text-xs font-mono"
-                        />
+                        <div>
+                          <label className="block text-xs font-semibold text-slate-700 mb-1">
+                            Email
+                          </label>
+                          <input
+                            type="email"
+                            placeholder="billing@company.com"
+                            value={form.companyEmail}
+                            onChange={(e) =>
+                              setForm({ ...form, companyEmail: e.target.value })
+                            }
+                            className="w-full h-9 px-3 rounded-xl border border-slate-200 text-xs"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-xs font-semibold text-slate-700 mb-1">
+                            Phone
+                          </label>
+                          <input
+                            type="text"
+                            placeholder="+91 98765 43210"
+                            value={form.companyPhone}
+                            onChange={(e) =>
+                              setForm({ ...form, companyPhone: e.target.value })
+                            }
+                            className="w-full h-9 px-3 rounded-xl border border-slate-200 text-xs"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-xs font-semibold text-slate-700 mb-1">
+                            Website
+                          </label>
+                          <input
+                            type="text"
+                            placeholder="https://company.com"
+                            value={form.companyWebsite}
+                            onChange={(e) =>
+                              setForm({ ...form, companyWebsite: e.target.value })
+                            }
+                            className="w-full h-9 px-3 rounded-xl border border-slate-200 text-xs"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-xs font-semibold text-slate-700 mb-1">
+                            GSTIN
+                          </label>
+                          <input
+                            type="text"
+                            placeholder="e.g. 27AABCU9603R1ZM"
+                            value={form.gstin}
+                            onChange={(e) =>
+                              setForm({
+                                ...form,
+                                gstin: e.target.value.toUpperCase(),
+                              })
+                            }
+                            className="w-full h-9 px-3 rounded-xl border border-slate-200 text-xs font-mono"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-xs font-semibold text-slate-700 mb-1">
+                            CIN
+                          </label>
+                          <input
+                            type="text"
+                            placeholder="e.g. U72900MH2020PTC123456"
+                            value={form.cin}
+                            onChange={(e) =>
+                              setForm({
+                                ...form,
+                                cin: e.target.value.toUpperCase(),
+                              })
+                            }
+                            className="w-full h-9 px-3 rounded-xl border border-slate-200 text-xs font-mono"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-xs font-semibold text-slate-700 mb-1">
+                            PAN
+                          </label>
+                          <input
+                            type="text"
+                            placeholder="e.g. AABCU9603R"
+                            value={form.pan}
+                            onChange={(e) =>
+                              setForm({
+                                ...form,
+                                pan: e.target.value.toUpperCase(),
+                              })
+                            }
+                            className="w-full h-9 px-3 rounded-xl border border-slate-200 text-xs font-mono"
+                          />
+                        </div>
                       </div>
 
-                      <textarea
-                        rows={2}
-                        placeholder="Registered Office Address"
-                        value={form.companyAddress}
-                        onChange={(e) =>
-                          setForm({ ...form, companyAddress: e.target.value })
-                        }
-                        className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs"
-                      />
+                      <div>
+                        <label className="block text-xs font-semibold text-slate-700 mb-1">
+                          Registered Office Address
+                        </label>
+                        <textarea
+                          rows={2}
+                          placeholder="Registered office street, city, state, PIN code"
+                          value={form.companyAddress}
+                          onChange={(e) =>
+                            setForm({ ...form, companyAddress: e.target.value })
+                          }
+                          className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs"
+                        />
+                      </div>
 
                       <label className="flex items-center gap-2 text-xs font-semibold text-slate-700 cursor-pointer">
                         <input
@@ -985,7 +1186,7 @@ export default function InvoiceTemplatesPanel() {
                           onChange={(e) =>
                             setForm({ ...form, isDefault: e.target.checked })
                           }
-                          className="rounded border-slate-300 text-indigo-600"
+                          className="rounded border-slate-300 text-indigo-600 shrink-0"
                         />
                         <span>
                           {form.organizationId
@@ -999,115 +1200,215 @@ export default function InvoiceTemplatesPanel() {
                     </>
                   )}
 
+                  {studioTab === "DESIGN" && (
+                    <InvoiceStyleCustomizer
+                      style={styleConfig}
+                      onChange={setStyleConfig}
+                    />
+                  )}
+
                   {studioTab === "BANK_SIGN" && (
                     <>
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                        <input
-                          type="text"
-                          placeholder="Bank Name"
-                          value={form.bankName}
-                          onChange={(e) =>
-                            setForm({ ...form, bankName: e.target.value })
-                          }
-                          className="px-3 py-2 rounded-xl border border-slate-200 text-xs"
-                        />
-                        <input
-                          type="text"
-                          placeholder="Account Number"
-                          value={form.bankAccountNo}
-                          onChange={(e) =>
-                            setForm({ ...form, bankAccountNo: e.target.value })
-                          }
-                          className="px-3 py-2 rounded-xl border border-slate-200 text-xs font-mono"
-                        />
-                        <input
-                          type="text"
-                          placeholder="IFSC Code"
-                          value={form.bankIfsc}
-                          onChange={(e) =>
-                            setForm({
-                              ...form,
-                              bankIfsc: e.target.value.toUpperCase(),
-                            })
-                          }
-                          className="px-3 py-2 rounded-xl border border-slate-200 text-xs font-mono"
-                        />
-                        <input
-                          type="text"
-                          placeholder="Bank Branch"
-                          value={form.bankBranch}
-                          onChange={(e) =>
-                            setForm({ ...form, bankBranch: e.target.value })
-                          }
-                          className="px-3 py-2 rounded-xl border border-slate-200 text-xs"
-                        />
-                        <input
-                          type="text"
-                          placeholder="UPI ID (e.g. brand@icici)"
-                          value={form.upiId}
-                          onChange={(e) =>
-                            setForm({ ...form, upiId: e.target.value })
-                          }
-                          className="sm:col-span-2 px-3 py-2 rounded-xl border border-slate-200 text-xs font-mono"
-                        />
+                        <div>
+                          <label className="block text-xs font-semibold text-slate-700 mb-1">
+                            Bank Name
+                          </label>
+                          <input
+                            type="text"
+                            placeholder="e.g. HDFC Bank"
+                            value={form.bankName}
+                            onChange={(e) =>
+                              setForm({ ...form, bankName: e.target.value })
+                            }
+                            className="w-full h-9 px-3 rounded-xl border border-slate-200 text-xs"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-xs font-semibold text-slate-700 mb-1">
+                            Account Holder Name
+                          </label>
+                          <input
+                            type="text"
+                            readOnly
+                            value={form.companyName}
+                            placeholder="Derived from Company Name"
+                            title="Account Holder Name defaults to Brand / Biller Company Name"
+                            className="w-full h-9 px-3 rounded-xl border border-slate-200 bg-slate-50 text-xs text-slate-600"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-xs font-semibold text-slate-700 mb-1">
+                            Account Number
+                          </label>
+                          <input
+                            type="text"
+                            placeholder="e.g. 50200012345678"
+                            value={form.bankAccountNo}
+                            onChange={(e) =>
+                              setForm({ ...form, bankAccountNo: e.target.value })
+                            }
+                            className="w-full h-9 px-3 rounded-xl border border-slate-200 text-xs font-mono"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-xs font-semibold text-slate-700 mb-1">
+                            IFSC Code
+                          </label>
+                          <input
+                            type="text"
+                            placeholder="e.g. HDFC0000123"
+                            value={form.bankIfsc}
+                            onChange={(e) =>
+                              setForm({
+                                ...form,
+                                bankIfsc: e.target.value.toUpperCase(),
+                              })
+                            }
+                            className="w-full h-9 px-3 rounded-xl border border-slate-200 text-xs font-mono"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-xs font-semibold text-slate-700 mb-1">
+                            Bank Branch
+                          </label>
+                          <input
+                            type="text"
+                            placeholder="e.g. Nariman Point, Mumbai"
+                            value={form.bankBranch}
+                            onChange={(e) =>
+                              setForm({ ...form, bankBranch: e.target.value })
+                            }
+                            className="w-full h-9 px-3 rounded-xl border border-slate-200 text-xs"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-xs font-semibold text-slate-700 mb-1">
+                            UPI ID
+                          </label>
+                          <input
+                            type="text"
+                            placeholder="e.g. brand@icici"
+                            value={form.upiId}
+                            onChange={(e) =>
+                              setForm({ ...form, upiId: e.target.value })
+                            }
+                            className="w-full h-9 px-3 rounded-xl border border-slate-200 text-xs font-mono"
+                          />
+                        </div>
                       </div>
 
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 border-t border-slate-100">
-                        <input
-                          type="text"
-                          placeholder="Signatory Name"
-                          value={form.signatoryName}
-                          onChange={(e) =>
-                            setForm({ ...form, signatoryName: e.target.value })
-                          }
-                          className="px-3 py-2 rounded-xl border border-slate-200 text-xs"
-                        />
-                        <input
-                          type="text"
-                          placeholder="Signatory Designation"
-                          value={form.signatoryDesignation}
-                          onChange={(e) =>
-                            setForm({
-                              ...form,
-                              signatoryDesignation: e.target.value,
-                            })
-                          }
-                          className="px-3 py-2 rounded-xl border border-slate-200 text-xs"
-                        />
-                        <label className="px-3 py-2 rounded-xl border border-dashed border-slate-300 bg-slate-50 text-xs font-semibold text-slate-700 cursor-pointer text-center">
-                          {form.signatureUrl
-                            ? "Replace Signature Image"
-                            : "Upload Signature Image"}
+                        <div>
+                          <label className="block text-xs font-semibold text-slate-700 mb-1">
+                            Signatory Name
+                          </label>
                           <input
-                            type="file"
-                            accept="image/*"
-                            onChange={async (e) => {
-                              const f = e.target.files?.[0];
-                              e.target.value = "";
-                              if (!f) return;
-                              const u = await readImageAsDataUrl(f, 400);
-                              setForm((prev) => ({ ...prev, signatureUrl: u }));
-                            }}
-                            className="hidden"
+                            type="text"
+                            placeholder="e.g. Authorized Signatory"
+                            value={form.signatoryName}
+                            onChange={(e) =>
+                              setForm({ ...form, signatoryName: e.target.value })
+                            }
+                            className="w-full h-9 px-3 rounded-xl border border-slate-200 text-xs"
                           />
-                        </label>
-                        <label className="px-3 py-2 rounded-xl border border-dashed border-slate-300 bg-slate-50 text-xs font-semibold text-slate-700 cursor-pointer text-center">
-                          {form.stampUrl
-                            ? "Replace Seal / Stamp"
-                            : "Upload Seal / Stamp"}
+                        </div>
+                        <div>
+                          <label className="block text-xs font-semibold text-slate-700 mb-1">
+                            Signatory Designation
+                          </label>
                           <input
-                            type="file"
-                            accept="image/*"
-                            onChange={async (e) => {
-                              const f = e.target.files?.[0];
-                              e.target.value = "";
-                              if (!f) return;
-                              const u = await readImageAsDataUrl(f, 400);
-                              setForm((prev) => ({ ...prev, stampUrl: u }));
-                            }}
-                            className="hidden"
+                            type="text"
+                            placeholder="e.g. Director / Finance"
+                            value={form.signatoryDesignation}
+                            onChange={(e) =>
+                              setForm({
+                                ...form,
+                                signatoryDesignation: e.target.value,
+                              })
+                            }
+                            className="w-full h-9 px-3 rounded-xl border border-slate-200 text-xs"
                           />
-                        </label>
+                        </div>
+
+                        <div>
+                          <label className="block text-xs font-semibold text-slate-700 mb-1">
+                            Signature Image
+                          </label>
+                          <div className="flex items-center gap-2">
+                            <label className="flex-1 h-9 px-3 rounded-xl border border-dashed border-slate-300 bg-slate-50 hover:bg-slate-100 text-xs font-semibold text-slate-700 cursor-pointer inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0">
+                              <ImageIcon className="w-3.5 h-3.5 shrink-0" />
+                              <span>
+                                {form.signatureUrl
+                                  ? "Replace Signature"
+                                  : "Upload Signature"}
+                              </span>
+                              <input
+                                type="file"
+                                accept="image/*"
+                                onChange={async (e) => {
+                                  const f = e.target.files?.[0];
+                                  e.target.value = "";
+                                  if (!f) return;
+                                  const u = await readImageAsDataUrl(f, 400);
+                                  setForm((prev) => ({
+                                    ...prev,
+                                    signatureUrl: u,
+                                  }));
+                                }}
+                                className="hidden"
+                              />
+                            </label>
+                            {form.signatureUrl && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setForm({ ...form, signatureUrl: "" })
+                                }
+                                className="h-9 px-2.5 rounded-xl border border-rose-200 text-xs font-semibold text-rose-600 hover:bg-rose-50 cursor-pointer whitespace-nowrap shrink-0"
+                              >
+                                Clear
+                              </button>
+                            )}
+                          </div>
+                        </div>
+
+                        <div>
+                          <label className="block text-xs font-semibold text-slate-700 mb-1">
+                            Company Seal / Stamp
+                          </label>
+                          <div className="flex items-center gap-2">
+                            <label className="flex-1 h-9 px-3 rounded-xl border border-dashed border-slate-300 bg-slate-50 hover:bg-slate-100 text-xs font-semibold text-slate-700 cursor-pointer inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0">
+                              <ImageIcon className="w-3.5 h-3.5 shrink-0" />
+                              <span>
+                                {form.stampUrl ? "Replace Stamp" : "Upload Stamp"}
+                              </span>
+                              <input
+                                type="file"
+                                accept="image/*"
+                                onChange={async (e) => {
+                                  const f = e.target.files?.[0];
+                                  e.target.value = "";
+                                  if (!f) return;
+                                  const u = await readImageAsDataUrl(f, 400);
+                                  setForm((prev) => ({ ...prev, stampUrl: u }));
+                                }}
+                                className="hidden"
+                              />
+                            </label>
+                            {form.stampUrl && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setForm({ ...form, stampUrl: "" })
+                                }
+                                className="h-9 px-2.5 rounded-xl border border-rose-200 text-xs font-semibold text-rose-600 hover:bg-rose-50 cursor-pointer whitespace-nowrap shrink-0"
+                              >
+                                Clear
+                              </button>
+                            )}
+                          </div>
+                        </div>
                       </div>
 
                       <div>
@@ -1116,6 +1417,7 @@ export default function InvoiceTemplatesPanel() {
                         </label>
                         <textarea
                           rows={2}
+                          placeholder="Thank you note or remittance instruction"
                           value={form.defaultNotes}
                           onChange={(e) =>
                             setForm({ ...form, defaultNotes: e.target.value })
@@ -1129,6 +1431,7 @@ export default function InvoiceTemplatesPanel() {
                         </label>
                         <textarea
                           rows={3}
+                          placeholder="Payment due terms, late fees, jurisdiction, etc."
                           value={form.defaultTerms}
                           onChange={(e) =>
                             setForm({ ...form, defaultTerms: e.target.value })
@@ -1137,13 +1440,6 @@ export default function InvoiceTemplatesPanel() {
                         />
                       </div>
                     </>
-                  )}
-
-                  {studioTab === "DESIGN" && (
-                    <InvoiceStyleCustomizer
-                      style={styleConfig}
-                      onChange={setStyleConfig}
-                    />
                   )}
                 </div>
 
@@ -1157,14 +1453,14 @@ export default function InvoiceTemplatesPanel() {
                   <button
                     type="button"
                     onClick={() => setShowStudio(false)}
-                    className="px-4 py-2 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-700 cursor-pointer"
+                    className="h-9 px-4 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-700 cursor-pointer whitespace-nowrap shrink-0 inline-flex items-center justify-center"
                   >
                     Cancel
                   </button>
                   <button
                     type="submit"
                     disabled={saving}
-                    className="px-5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold cursor-pointer disabled:opacity-50"
+                    className="h-9 px-5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold cursor-pointer disabled:opacity-50 whitespace-nowrap shrink-0 inline-flex items-center justify-center"
                   >
                     {saving ? "Saving Template..." : "Save Brand Template"}
                   </button>
@@ -1172,19 +1468,68 @@ export default function InvoiceTemplatesPanel() {
               </div>
 
               {/* Right Live A4 Preview Pane */}
-              <div className="lg:col-span-7 bg-slate-200/80 overflow-auto p-6 flex justify-center items-start">
-                <div className="origin-top scale-[0.68] sm:scale-[0.76] xl:scale-[0.82] mb-[-180px]">
+              <div
+                className={`${
+                  studioMobilePane === "PREVIEW" ? "flex" : "hidden lg:flex"
+                } lg:col-span-7 bg-slate-200/80 overflow-y-auto overflow-x-hidden p-3 sm:p-5 lg:p-6 flex-col items-center min-h-0`}
+              >
+                <A4ScaledPreview maxScale={0.86} showPageGuides={false}>
                   <InvoiceSheetPreview
                     invoice={previewInvoice}
                     companyTagline={form.companyTagline}
                     companyWebsite={form.companyWebsite}
                   />
-                </div>
+                </A4ScaledPreview>
               </div>
             </form>
           </div>
         </div>
       )}
+
+      {/* Styled Delete Confirmation Modal */}
+      <ResponsiveModal
+        open={Boolean(deleteTarget)}
+        onClose={() => {
+          if (!deleting) setDeleteTarget(null);
+        }}
+        title="Delete Invoice Template"
+        subtitle={
+          deleteTarget
+            ? `Remove "${deleteTarget.name}" from saved templates`
+            : undefined
+        }
+        size="sm"
+        footer={
+          <>
+            <button
+              type="button"
+              disabled={deleting}
+              onClick={() => setDeleteTarget(null)}
+              className="h-9 px-4 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer disabled:opacity-50"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              disabled={deleting}
+              onClick={confirmDeleteTemplate}
+              className="h-9 px-4 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold cursor-pointer disabled:opacity-50 inline-flex items-center gap-1.5"
+            >
+              <Trash2 className="w-3.5 h-3.5 shrink-0" />
+              <span>{deleting ? "Deleting..." : "Delete Template"}</span>
+            </button>
+          </>
+        }
+      >
+        <p className="text-xs text-slate-600 leading-relaxed">
+          Are you sure you want to delete invoice template{" "}
+          <span className="font-bold text-slate-900">
+            &ldquo;{deleteTarget?.name}&rdquo;
+          </span>
+          ? Existing generated invoices will not be affected, but this brand
+          layout will no longer be available for new invoices.
+        </p>
+      </ResponsiveModal>
     </div>
   );
 }

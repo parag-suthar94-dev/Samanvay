@@ -48,6 +48,7 @@ export const SIDEBAR_NAVIGATION: NavSection[] = [
       { id: "inventory", label: "Stock Inventory", href: "/stock?tab=inventory" },
       { id: "history", label: "Stock In/Out History", href: "/stock?tab=history" },
       { id: "vendors", label: "Vendors & Bills", href: "/stock?tab=vendors" },
+      { id: "expenses", label: "Expense Manager", href: "/stock?tab=expenses" },
     ],
   },
   {
@@ -61,6 +62,7 @@ export const SIDEBAR_NAVIGATION: NavSection[] = [
       { id: "rent", label: "Rent", href: "/invoices?tab=rent" },
       { id: "templates", label: "Invoice Templates", href: "/invoices?tab=templates" },
       { id: "clients", label: "Clients", href: "/invoices?tab=clients" },
+      { id: "agencies", label: "Agency", href: "/invoices?tab=agencies" },
     ],
   },
   {
@@ -160,6 +162,11 @@ export const SIDEBAR_NAVIGATION: NavSection[] = [
     subItems: [
       { id: "dashboard", label: "Dashboard", href: "/payroll?tab=dashboard" },
       {
+        id: "revisions",
+        label: "Increments & Revisions",
+        href: "/payroll?tab=revisions",
+      },
+      {
         id: "loans-advances",
         label: "Loans & Salary Advances",
         href: "/payroll?tab=loans-advances",
@@ -219,7 +226,7 @@ export const SIDEBAR_NAVIGATION: NavSection[] = [
       },
       {
         id: "vault",
-        label: "Employee Vault",
+        label: "Company Document Vault",
         href: "/documents?tab=vault",
       },
       {
@@ -372,6 +379,11 @@ export const SIDEBAR_NAVIGATION: NavSection[] = [
         label: "Onboarding Tasks",
         href: "/onboarding?tab=tasks",
       },
+      {
+        id: "documents",
+        label: "Documents Checklist",
+        href: "/onboarding?tab=documents",
+      },
     ],
   },
   {
@@ -389,6 +401,11 @@ export const SIDEBAR_NAVIGATION: NavSection[] = [
         id: "exit-process",
         label: "Exit Process",
         href: "/offboarding?tab=exit-process",
+      },
+      {
+        id: "documents",
+        label: "Documents & Clearance",
+        href: "/offboarding?tab=documents",
       },
     ],
   },

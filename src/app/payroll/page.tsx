@@ -9,12 +9,13 @@ import React, {
 } from "react";
 import dynamic from "next/dynamic";
 import Link from "next/link";
-import { useSearchParams } from "next/navigation";
 import AppShell, { useWorkspaceSession } from "@/components/AppShell";
 import SectionSubTabs, {
   useResolvedSubTab,
 } from "@/components/SectionSubTabs";
 import { WorkspacePanelSkeleton } from "@/components/WorkspaceRouteSkeleton";
+import ScrollableTableWrapper from "@/components/ScrollableTableWrapper";
+import { useUrlQueryState } from "@/hooks/useUrlQueryState";
 import type { HrRecordItem } from "@/components/HrRecordsManager";
 
 const HrRecordsManager = dynamic(
@@ -31,6 +32,10 @@ const LoansAdvancesPanel = dynamic(
 );
 const RentPayrollPanel = dynamic(
   () => import("@/components/RentPayrollPanel"),
+  { loading: () => <WorkspacePanelSkeleton /> }
+);
+const SalaryRevisionsPanel = dynamic(
+  () => import("@/components/SalaryRevisionsPanel"),
   { loading: () => <WorkspacePanelSkeleton /> }
 );
 import {
@@ -61,6 +66,18 @@ import {
   Wallet,
   X,
 } from "lucide-react";
+
+interface PayrollMonthRevision {
+  id: string;
+  revisionType: "INCREMENT" | "DECREMENT" | "ADJUSTMENT";
+  effectiveDate: string; // YYYY-MM-DD
+  previousMonthlySalary: number;
+  newMonthlySalary: number;
+  deltaAmount: number; // positive for increment, negative for decrement
+  deltaPercent: number;
+  reason: string;
+  count?: number;
+}
 
 interface PayrollRow {
   employee: {
@@ -104,6 +121,7 @@ interface PayrollRow {
     paidDate: string | null;
     remarks: string;
   };
+  monthRevision?: PayrollMonthRevision | null;
 }
 
 function getLocalMonth(): string {
@@ -120,17 +138,12 @@ function getLocalDateISO(): string {
 }
 
 function PayrollSectionContent() {
-  const searchParams = useSearchParams();
   const activeTab = useResolvedSubTab("payroll", "dashboard");
   const { currentRouteAccess, formatDate } = useWorkspaceSession();
   const isReadOnly = !canWriteOnRoute(currentRouteAccess);
 
-  const initialMonthParam = searchParams.get("month") || "";
-  const [month, setMonth] = useState<string>(() =>
-    /^\d{4}-\d{2}$/.test(initialMonthParam)
-      ? initialMonthParam
-      : getLocalMonth()
-  );
+  const [rawMonth, setMonth] = useUrlQueryState("month", getLocalMonth());
+  const month = /^\d{4}-\d{2}$/.test(rawMonth) ? rawMonth : getLocalMonth();
   const [deductMode, setDeductMode] = useState<
     "POLICY" | "JUST_TAKEN" | "SANDWICH"
   >("POLICY");
@@ -878,27 +891,28 @@ function PayrollSectionContent() {
             Payroll
           </h1>
           <p className="text-sm text-slate-500 mt-0.5">
-            Monthly payroll run, Payslip Pipeline, Loans & Salary Advances,
-            Encashments & Reimbursements, 2-way Contracts & Statutory Rules
+            {isReadOnly
+              ? "View your monthly salary breakdown, loans & advances, reimbursements, and statutory payroll rules"
+              : "Monthly payroll run, Payslip Pipeline, Loans & Salary Advances, Encashments & Reimbursements, 2-way Contracts & Statutory Rules"}
           </p>
         </div>
 
         {activeTab === "dashboard" && (
-          <div className="flex flex-wrap items-center gap-2.5">
+          <div className="flex flex-wrap items-center gap-2">
             <input
               type="month"
               value={month}
               onChange={(e) => setMonth(e.target.value)}
-              className="px-3.5 py-2 rounded-xl border border-slate-200 bg-white text-sm font-bold text-slate-900"
+              className="h-8 px-3 rounded-xl border border-slate-200 bg-white text-xs sm:text-sm font-bold text-slate-900"
             />
             {!isReadOnly && (
               <>
                 <button
                   type="button"
                   onClick={exportPayrollCSV}
-                  className="px-3.5 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 flex items-center gap-1.5 cursor-pointer"
+                  className="h-8 px-3 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
                 >
-                  <Download className="w-4 h-4" />
+                  <Download className="w-3.5 h-3.5 shrink-0" />
                   <span>Export Bank CSV</span>
                 </button>
                 <button
@@ -911,11 +925,11 @@ function PayrollSectionContent() {
                   onClick={() => bulkProcessPayroll("FINALIZED")}
                   className={
                     allEmployeesPaid && !unlockAllPaidEdit
-                      ? "px-4 py-2 rounded-xl bg-slate-200 border border-slate-300 text-slate-500 grayscale text-xs font-semibold flex items-center gap-1.5 cursor-not-allowed select-none"
-                      : "px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
+                      ? "h-8 px-3.5 rounded-xl bg-slate-200 border border-slate-300 text-slate-500 grayscale text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-not-allowed select-none"
+                      : "h-8 px-3.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
                   }
                 >
-                  <Save className="w-4 h-4" />
+                  <Save className="w-3.5 h-3.5 shrink-0" />
                   <span>Finalize {month}</span>
                 </button>
                 <button
@@ -926,12 +940,12 @@ function PayrollSectionContent() {
                   }
                   className={
                     isDashboardFullyPaid
-                      ? "px-4 py-2 rounded-xl bg-slate-200 border border-slate-300 text-slate-500 grayscale text-xs font-semibold flex items-center gap-1.5 cursor-not-allowed select-none"
-                      : "px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
+                      ? "h-8 px-3.5 rounded-xl bg-slate-200 border border-slate-300 text-slate-500 grayscale text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-not-allowed select-none"
+                      : "h-8 px-3.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
                   }
                 >
                   <CheckCircle2
-                    className={`w-4 h-4 ${
+                    className={`w-3.5 h-3.5 shrink-0 ${
                       isDashboardFullyPaid ? "text-slate-500" : ""
                     }`}
                   />
@@ -974,9 +988,9 @@ function PayrollSectionContent() {
                 <button
                   type="button"
                   onClick={() => setUnlockAllPaidEdit((v) => !v)}
-                  className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 px-3.5 py-1.5 text-xs font-semibold text-slate-800 cursor-pointer shadow-2xs"
+                  className="h-8 inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 px-3.5 text-xs font-semibold text-slate-800 whitespace-nowrap shrink-0 cursor-pointer shadow-2xs"
                 >
-                  <Edit3 className="w-3.5 h-3.5" />
+                  <Edit3 className="w-3.5 h-3.5 shrink-0" />
                   <span>
                     {unlockAllPaidEdit
                       ? "Done Editing Paid Payroll"
@@ -1175,14 +1189,14 @@ function PayrollSectionContent() {
                     <Link
                       href="/payroll?tab=rent"
                       data-ro-keep="true"
-                      className="rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-indigo-700"
+                      className="h-8 inline-flex items-center rounded-lg bg-indigo-600 px-3 text-xs font-medium text-white hover:bg-indigo-700 whitespace-nowrap shrink-0"
                     >
                       Open Rent Payroll
                     </Link>
                     <Link
                       href="/invoices?tab=rent"
                       data-ro-keep="true"
-                      className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100"
+                      className="h-8 inline-flex items-center rounded-lg border border-slate-200 bg-slate-50 px-3 text-xs font-medium text-slate-700 hover:bg-slate-100 whitespace-nowrap shrink-0"
                     >
                       Manage in Invoices
                     </Link>
@@ -1191,11 +1205,13 @@ function PayrollSectionContent() {
               </div>
 
               {rentPayroll.rows.length > 0 && (
-                <div className="border-t border-slate-100 pt-3 overflow-x-auto">
+                <ScrollableTableWrapper className="border-t border-slate-100 pt-3">
                   <table className="w-full text-left text-xs border-collapse">
                     <thead>
                       <tr className="text-[11px] font-semibold uppercase text-slate-500 border-b border-slate-100">
-                        <th className="py-2 px-2.5">Property / Item</th>
+                        <th className="py-2 px-2.5 min-w-[180px] sticky left-0 z-20 bg-slate-50 border-r border-slate-200/60">
+                          Property / Item
+                        </th>
                         <th className="py-2 px-2.5 text-right">Gross Rent</th>
                         <th className="py-2 px-2.5 text-right">Rent TDS</th>
                         <th className="py-2 px-2.5 text-right">Net Payable</th>
@@ -1240,7 +1256,7 @@ function PayrollSectionContent() {
                                 : "hover:bg-slate-50/60"
                             }
                           >
-                            <td className="py-2.5 px-2.5">
+                            <td className="py-2.5 px-2.5 sticky left-0 z-10 bg-white border-r border-slate-100">
                               <div className="font-semibold text-slate-900">
                                 {rr.propertyTitle}{" "}
                                 <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-medium text-slate-600">
@@ -1427,9 +1443,9 @@ function PayrollSectionContent() {
                                       onClick={() =>
                                         void saveSingleDashRentRow(rr.propertyId)
                                       }
-                                      className="inline-flex items-center gap-1 rounded-lg bg-slate-900 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-slate-800 cursor-pointer"
+                                      className="inline-flex items-center gap-1 rounded-lg bg-slate-900 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-slate-800 whitespace-nowrap cursor-pointer"
                                     >
-                                      <Save className="w-3 h-3" />
+                                      <Save className="w-3 h-3 shrink-0" />
                                       Save
                                     </button>
                                     <button
@@ -1460,9 +1476,9 @@ function PayrollSectionContent() {
                                             : [...prev, rr.propertyId]
                                         )
                                       }
-                                      className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-800 hover:bg-slate-50 cursor-pointer"
+                                      className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-800 hover:bg-slate-50 whitespace-nowrap cursor-pointer"
                                     >
-                                      <Edit3 className="w-3 h-3" />
+                                      <Edit3 className="w-3 h-3 shrink-0" />
                                       Edit
                                     </button>
                                   </div>
@@ -1478,7 +1494,7 @@ function PayrollSectionContent() {
                                           rEd.paidDate || getLocalDateISO()
                                         )
                                       }
-                                      className="rounded-lg bg-emerald-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-emerald-700 cursor-pointer"
+                                      className="rounded-lg bg-emerald-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-emerald-700 whitespace-nowrap cursor-pointer"
                                     >
                                       Mark Paid
                                     </button>
@@ -1491,9 +1507,9 @@ function PayrollSectionContent() {
                                             : [...prev, rr.propertyId]
                                         )
                                       }
-                                      className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 py-1 text-[11px] font-medium text-slate-700 hover:bg-slate-50 cursor-pointer"
+                                      className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 py-1 text-[11px] font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap cursor-pointer"
                                     >
-                                      <Edit3 className="w-3 h-3" />
+                                      <Edit3 className="w-3 h-3 shrink-0" />
                                       Edit
                                     </button>
                                   </div>
@@ -1505,7 +1521,7 @@ function PayrollSectionContent() {
                       })}
                     </tbody>
                   </table>
-                </div>
+                </ScrollableTableWrapper>
               )}
             </div>
           )}
@@ -1677,8 +1693,17 @@ function PayrollSectionContent() {
                 Leave Deduction Simulation / Override Mode
               </div>
               <div className="text-xs text-slate-500">
-                Compare <b>Just Taken Leave Deduct</b> vs{" "}
-                <b>Sandwich Leave Deduct</b> live before finalizing salaries
+                {isReadOnly ? (
+                  <>
+                    Compare <b>Just Taken Leave Deduct</b> vs{" "}
+                    <b>Sandwich Leave Deduct</b> rules on your monthly salary
+                  </>
+                ) : (
+                  <>
+                    Compare <b>Just Taken Leave Deduct</b> vs{" "}
+                    <b>Sandwich Leave Deduct</b> live before finalizing salaries
+                  </>
+                )}
               </div>
             </div>
 
@@ -1701,7 +1726,7 @@ function PayrollSectionContent() {
                   key={opt.id}
                   type="button"
                   onClick={() => setDeductMode(opt.id)}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${
+                  className={`h-8 px-3 rounded-lg text-xs font-semibold inline-flex items-center whitespace-nowrap transition cursor-pointer ${
                     deductMode === opt.id
                       ? "bg-white text-indigo-700 shadow-2xs"
                       : "text-slate-600 hover:text-slate-900"
@@ -1720,11 +1745,13 @@ function PayrollSectionContent() {
                 Calculating monthly payroll...
               </div>
             ) : (
-              <div className="overflow-x-auto">
+              <ScrollableTableWrapper>
                 <table className="w-full text-left border-collapse text-sm">
                   <thead>
                     <tr className="bg-slate-50/80 border-b border-slate-200/80 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-                      <th className="py-3.5 px-4">Employee</th>
+                      <th className="py-3.5 px-4 min-w-[180px] sticky left-0 z-20 bg-slate-50 border-r border-slate-200/60">
+                        Employee
+                      </th>
                       <th className="py-3.5 px-3">Attendance & Free Leave</th>
                       <th className="py-3.5 px-3">LOP & Sandwich</th>
                       <th className="py-3.5 px-3">Base + Bonus</th>
@@ -1759,11 +1786,11 @@ function PayrollSectionContent() {
                               : "hover:bg-slate-50/50"
                           }
                         >
-                          <td className="py-3.5 px-4">
-                            <div className="font-semibold text-slate-900">
+                          <td className="py-3.5 px-4 min-w-[180px] sticky left-0 z-10 bg-white border-r border-slate-100">
+                            <div className="font-semibold text-slate-900 whitespace-nowrap">
                               {r.employee.name}
                             </div>
-                            <div className="text-xs text-slate-500">
+                            <div className="text-xs text-slate-500 whitespace-nowrap">
                               {r.employee.empCode} • {r.employee.department}
                             </div>
                           </td>
@@ -1797,9 +1824,46 @@ function PayrollSectionContent() {
                           </td>
 
                           <td className="py-3.5 px-3">
-                            <div className="text-xs text-slate-500 mb-1">
-                              Base: ₹
-                              {r.employee.monthlySalary.toLocaleString("en-IN")}
+                            <div className="flex flex-wrap items-center gap-1.5 text-xs text-slate-500 mb-1">
+                              <span>
+                                Base: ₹
+                                {r.employee.monthlySalary.toLocaleString("en-IN")}
+                              </span>
+                              {r.monthRevision &&
+                                r.monthRevision.deltaAmount !== 0 && (
+                                  <span
+                                    title={`${
+                                      r.monthRevision.deltaAmount > 0
+                                        ? "Salary Increment"
+                                        : "Salary Decrement"
+                                    } effective ${formatDate(
+                                      r.monthRevision.effectiveDate
+                                    )} (₹${r.monthRevision.previousMonthlySalary.toLocaleString(
+                                      "en-IN"
+                                    )} → ₹${r.monthRevision.newMonthlySalary.toLocaleString(
+                                      "en-IN"
+                                    )})${
+                                      r.monthRevision.reason
+                                        ? ` — ${r.monthRevision.reason}`
+                                        : ""
+                                    }`}
+                                    className={`inline-flex items-center px-1.5 py-0.5 rounded-full text-[10px] font-bold border whitespace-nowrap ${
+                                      r.monthRevision.deltaAmount > 0
+                                        ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                                        : "bg-rose-50 text-rose-700 border-rose-200"
+                                    }`}
+                                  >
+                                    {r.monthRevision.deltaAmount > 0 ? "+" : "-"}₹
+                                    {Math.abs(
+                                      r.monthRevision.deltaAmount
+                                    ).toLocaleString("en-IN", {
+                                      maximumFractionDigits: 2,
+                                    })}{" "}
+                                    {r.monthRevision.deltaAmount > 0
+                                      ? "Incr."
+                                      : "Decr."}
+                                  </span>
+                                )}
                             </div>
                             {isReadOnly || isEmpLockedPaid ? (
                               <div className="text-[11px] text-emerald-700 font-medium">
@@ -1959,7 +2023,7 @@ function PayrollSectionContent() {
                             )}
                           </td>
 
-                          <td className="py-3.5 px-4 text-right">
+                          <td className="py-3.5 px-4 text-right whitespace-nowrap">
                             <div className="inline-flex items-center gap-1.5">
                               {!isReadOnly && (
                                 <>
@@ -1968,7 +2032,7 @@ function PayrollSectionContent() {
                                       <button
                                         type="button"
                                         disabled
-                                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-200 border border-slate-300 text-slate-500 grayscale text-xs font-semibold cursor-not-allowed select-none whitespace-nowrap"
+                                        className="h-7 inline-flex items-center gap-1 px-2.5 rounded-lg bg-slate-200 border border-slate-300 text-slate-500 grayscale text-xs font-semibold cursor-not-allowed select-none whitespace-nowrap"
                                       >
                                         <CheckCircle2 className="w-3 h-3 text-slate-500" />
                                         Marked Paid
@@ -1982,7 +2046,7 @@ function PayrollSectionContent() {
                                               : [...prev, r.employee.id]
                                           )
                                         }
-                                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 text-xs font-semibold cursor-pointer whitespace-nowrap"
+                                        className="h-7 inline-flex items-center gap-1 px-2.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 text-xs font-semibold cursor-pointer whitespace-nowrap"
                                       >
                                         <Edit3 className="w-3 h-3" />
                                         Edit
@@ -1993,14 +2057,14 @@ function PayrollSectionContent() {
                                       <button
                                         type="button"
                                         onClick={() => saveSingleRow(r.employee.id)}
-                                        className="px-2.5 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold cursor-pointer"
+                                        className="h-7 inline-flex items-center px-2.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold whitespace-nowrap cursor-pointer"
                                       >
                                         Save
                                       </button>
                                       <button
                                         type="button"
                                         onClick={() => cancelEditEmpRow(r)}
-                                        className="px-2 py-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold cursor-pointer"
+                                        className="h-7 inline-flex items-center px-2 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold whitespace-nowrap cursor-pointer"
                                       >
                                         Cancel
                                       </button>
@@ -2010,14 +2074,14 @@ function PayrollSectionContent() {
                                       <button
                                         type="button"
                                         onClick={() => saveSingleRow(r.employee.id)}
-                                        className="px-2.5 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold cursor-pointer"
+                                        className="h-7 inline-flex items-center px-2.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold whitespace-nowrap cursor-pointer"
                                       >
                                         Save
                                       </button>
                                       <button
                                         type="button"
                                         onClick={() => openMarkPaidSingleModal(r)}
-                                        className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold cursor-pointer whitespace-nowrap"
+                                        className="h-7 inline-flex items-center px-2.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold cursor-pointer whitespace-nowrap"
                                       >
                                         Mark Paid
                                       </button>
@@ -2028,7 +2092,7 @@ function PayrollSectionContent() {
                               {p.status === "PAID" ? (
                                 <Link
                                   href={`/salary-slips?month=${month}&empId=${r.employee.id}`}
-                                  className="px-2.5 py-1 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-xs font-semibold flex items-center gap-1"
+                                  className="h-7 px-2.5 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-xs font-semibold inline-flex items-center gap-1 whitespace-nowrap"
                                 >
                                   <FileText className="w-3.5 h-3.5" />
                                   Slip
@@ -2036,7 +2100,7 @@ function PayrollSectionContent() {
                               ) : (
                                 <span
                                   title="Salary slip can only be generated after payroll is marked as PAID"
-                                  className="px-2.5 py-1 rounded-lg bg-slate-100 text-slate-400 text-xs font-semibold flex items-center gap-1 cursor-not-allowed select-none"
+                                  className="h-7 px-2.5 rounded-lg bg-slate-100 text-slate-400 text-xs font-semibold inline-flex items-center gap-1 whitespace-nowrap cursor-not-allowed select-none"
                                 >
                                   <Lock className="w-3 h-3" />
                                   Slip
@@ -2049,7 +2113,7 @@ function PayrollSectionContent() {
                     })}
                   </tbody>
                 </table>
-              </div>
+              </ScrollableTableWrapper>
             )}
           </div>
         </div>
@@ -2072,6 +2136,8 @@ function PayrollSectionContent() {
               heading: "Expense Reimbursements",
               description:
                 "Approve travel bills, client meal receipts, medical & internet claims",
+              employeeDescription:
+                "Submit expense claims and track their approval status",
               addButtonLabel: "Add Reimbursement Claim",
               titleLabel: "Expense Claim Title",
               subtitleLabel: "Invoice / Bill Number & Notes",
@@ -2088,6 +2154,8 @@ function PayrollSectionContent() {
               heading: "Unused Leave Encashment Requests",
               description:
                 "Convert unused Earned / Paid Leave balance into salary payout",
+              employeeDescription:
+                "Request an encashment of unused leave and track its approval",
               addButtonLabel: "New Leave Encashment",
               titleLabel: "Leave Encashment Title (e.g. 5 Days EL)",
               subtitleLabel: "Leave Type & Encashed Days",
@@ -2104,6 +2172,8 @@ function PayrollSectionContent() {
               heading: "Performance & Festival Bonus Encashments",
               description:
                 "Approve festival bonuses, attendance rewards & spot incentives",
+              employeeDescription:
+                "Request a bonus encashment and track its approval",
               addButtonLabel: "Add Bonus Payout",
               titleLabel: "Bonus / Reward Title",
               subtitleLabel: "Quarter / Eligibility Criteria",
@@ -2117,6 +2187,7 @@ function PayrollSectionContent() {
           ]}
           heading="Encashments & Reimbursements"
           description="Approve expense claims, leave encashments & bonus payouts"
+          employeeDescription="Submit expense claims, request encashments and track their approval"
           addButtonLabel="Add Claim"
           onChanged={() => loadPayroll(month, deductMode)}
         />
@@ -2124,14 +2195,21 @@ function PayrollSectionContent() {
 
       {/* 4. CONTRACTS */}
       {activeTab === "contracts" && (
-        <EmployeeContractsPanel
-          onContractSynced={() => loadPayroll(month, deductMode)}
-        />
+        <div className="min-w-0 max-w-full overflow-x-auto">
+          <EmployeeContractsPanel
+            onContractSynced={() => loadPayroll(month, deductMode)}
+          />
+        </div>
       )}
 
       {/* 4B. RENT ONLY PAYROLL */}
       {activeTab === "rent" && (
         <RentPayrollPanel month={month} onMonthChange={setMonth} />
+      )}
+
+      {/* 4C. SALARY INCREMENTS & REVISIONS */}
+      {activeTab === "revisions" && (
+        <SalaryRevisionsPanel onChanged={() => loadPayroll(month, deductMode)} />
       )}
 
       {/* 5. CONFIGURATION (Horilla Payroll Settings: Rules | Allowances | Deductions) */}
@@ -2149,7 +2227,7 @@ function PayrollSectionContent() {
                 key={t.id}
                 type="button"
                 onClick={() => setConfigSubTab(t.id)}
-                className={`px-3.5 py-2 rounded-xl text-xs font-semibold transition cursor-pointer ${
+                className={`h-8 px-3.5 rounded-xl text-xs font-semibold inline-flex items-center whitespace-nowrap transition cursor-pointer ${
                   configSubTab === t.id
                     ? "bg-indigo-600 text-white"
                     : "text-slate-600 hover:bg-slate-100"
@@ -2183,22 +2261,24 @@ function PayrollSectionContent() {
                   disabled={isReadOnly}
                   value={salaryDivisorMode}
                   onChange={(e) => setSalaryDivisorMode(e.target.value)}
-                  className="w-full px-3.5 py-2 rounded-xl border border-slate-200 bg-white text-sm font-medium disabled:opacity-60"
+                  className="w-full h-9 px-3 rounded-xl border border-slate-200 bg-white text-sm font-medium whitespace-nowrap disabled:opacity-60"
                 >
                   <option value="WORKING_DAYS">
-                    Auto Monthly Working Days — Month Days − Weekly Offs −
-                    Declared Public Holidays
+                    Auto Monthly Working Days
                     {workingDaysBreakdown
                       ? ` (${workingDaysBreakdown.workingDaysInMonth}d in ${month})`
                       : ""}
                   </option>
                   <option value="MONTH_DAYS">
-                    Actual Calendar Days in Month (28 / 30 / 31)
+                    Actual Calendar Days (28 / 30 / 31)
                   </option>
                   <option value="CALENDAR_30">
-                    Standard 30 Days (Monthly Salary ÷ 30)
+                    Standard 30 Days (Salary ÷ 30)
                   </option>
                 </select>
+                <p className="text-[11px] text-slate-500 mt-1">
+                  Auto Working Days = Month Days − Weekly Offs − Declared Public Holidays. Used to compute per-day LOP deductions.
+                </p>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -2210,15 +2290,14 @@ function PayrollSectionContent() {
                     disabled={isReadOnly}
                     value={policyDefaultMode}
                     onChange={(e) => setPolicyDefaultMode(e.target.value)}
-                    className="w-full px-3.5 py-2 rounded-xl border border-slate-200 bg-white text-sm font-semibold disabled:opacity-60"
+                    className="w-full h-9 px-3 rounded-xl border border-slate-200 bg-white text-sm font-semibold whitespace-nowrap disabled:opacity-60"
                   >
-                    <option value="JUST_TAKEN">
-                      Just Taken Leave Deduct (Exclude Weekends/Holidays)
-                    </option>
-                    <option value="SANDWICH">
-                      Sandwich Leave Deduct (Include Sandwiched Offs)
-                    </option>
+                    <option value="JUST_TAKEN">Just Taken Leave Deduct</option>
+                    <option value="SANDWICH">Sandwich Leave Deduct</option>
                   </select>
+                  <p className="text-[11px] text-slate-500 mt-1">
+                    Just Taken excludes weekends/holidays; Sandwich includes sandwiched offs.
+                  </p>
                 </div>
 
                 <div>
@@ -2229,13 +2308,14 @@ function PayrollSectionContent() {
                     disabled={isReadOnly}
                     value={sandwichScope}
                     onChange={(e) => setSandwichScope(e.target.value)}
-                    className="w-full px-3.5 py-2 rounded-xl border border-slate-200 bg-white text-sm disabled:opacity-60"
+                    className="w-full h-9 px-3 rounded-xl border border-slate-200 bg-white text-sm whitespace-nowrap disabled:opacity-60"
                   >
-                    <option value="ALL_LEAVES">Apply to All Leave Types</option>
-                    <option value="UNPAID_ONLY">
-                      Apply Only to Unpaid / LOP Leaves
-                    </option>
+                    <option value="ALL_LEAVES">All Leave Types</option>
+                    <option value="UNPAID_ONLY">Unpaid / LOP Leaves Only</option>
                   </select>
+                  <p className="text-[11px] text-slate-500 mt-1">
+                    Controls which leave types trigger the Sandwich rule.
+                  </p>
                 </div>
               </div>
 
@@ -2244,9 +2324,9 @@ function PayrollSectionContent() {
                   <button
                     type="submit"
                     disabled={saving}
-                    className="px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-semibold flex items-center gap-2 cursor-pointer"
+                    className="h-9 px-5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-semibold inline-flex items-center gap-2 whitespace-nowrap cursor-pointer"
                   >
-                    <Save className="w-4 h-4" />
+                    <Save className="w-4 h-4 shrink-0" />
                     <span>
                       {saving ? "Saving..." : "Save Payroll Settings"}
                     </span>
@@ -2389,7 +2469,7 @@ function PayrollSectionContent() {
                     <button
                       type="button"
                       onClick={applyQuickFillDateToSelected}
-                      className="px-3 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold cursor-pointer"
+                      className="px-3 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold whitespace-nowrap cursor-pointer"
                     >
                       Apply to Selected
                     </button>
@@ -2427,12 +2507,12 @@ function PayrollSectionContent() {
                   </div>
                 </div>
 
-                <div className="border border-slate-200 rounded-2xl overflow-hidden">
+                <div className="border border-slate-200 rounded-2xl overflow-x-auto">
                   <table className="w-full text-left border-collapse text-xs">
                     <thead>
                       <tr className="bg-slate-50 border-b border-slate-200 text-[11px] font-semibold uppercase text-slate-500">
                         <th className="py-2.5 px-3 w-10">Pay</th>
-                        <th className="py-2.5 px-3">Employee</th>
+                        <th className="py-2.5 px-3 min-w-[180px]">Employee</th>
                         <th className="py-2.5 px-3 text-right">Net Payable</th>
                         <th className="py-2.5 px-3">Current Status</th>
                         {paymentDateMode === "SEPARATE" && (
@@ -2566,12 +2646,12 @@ function PayrollSectionContent() {
                     </div>
                   </div>
 
-                  <div className="border border-slate-200 rounded-2xl overflow-hidden">
+                  <div className="border border-slate-200 rounded-2xl overflow-x-auto">
                     <table className="w-full text-left border-collapse text-xs">
                       <thead>
                         <tr className="bg-slate-50 border-b border-slate-200 text-[11px] font-semibold uppercase text-slate-500">
                           <th className="py-2.5 px-3 w-10">Pay</th>
-                          <th className="py-2.5 px-3">Property / Item</th>
+                          <th className="py-2.5 px-3 min-w-[180px]">Property / Item</th>
                           <th className="py-2.5 px-3 text-right">Net Payable</th>
                           <th className="py-2.5 px-3">Current Status</th>
                           {paymentDateMode === "SEPARATE" && (
@@ -2718,9 +2798,9 @@ function PayrollSectionContent() {
                     selectedMarkPaidIds.length + selectedMarkPaidRentIds.length ===
                       0
                   }
-                  className="px-5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer shadow-xs"
+                  className="px-5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-xs font-bold flex items-center gap-1.5 whitespace-nowrap cursor-pointer shadow-xs"
                 >
-                  <CheckCircle2 className="w-4 h-4" />
+                  <CheckCircle2 className="w-4 h-4 shrink-0" />
                   <span>
                     {saving ? "Saving..." : "Confirm & Mark Paid"}
                   </span>

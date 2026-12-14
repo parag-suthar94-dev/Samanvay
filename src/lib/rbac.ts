@@ -247,6 +247,9 @@ export function resolveHrRecordCategoryAccess(
   if (catUpper === "CONTRACT") {
     return getSubItemAccess(moduleAccess, "payroll", "contracts", roleName);
   }
+  if (catUpper === "SALARY_REVISION") {
+    return getSubItemAccess(moduleAccess, "payroll", "revisions", roleName);
+  }
   if (catUpper === "ASSET_ALLOCATION" || catUpper === "ASSET_SERVICE") {
     return getSubItemAccess(
       moduleAccess,
@@ -315,6 +318,7 @@ export const MODULE_REGISTRY: ModuleDef[] = [
       { id: "inventory", label: "Stock Inventory", href: "/stock?tab=inventory" },
       { id: "history", label: "Stock In/Out History", href: "/stock?tab=history" },
       { id: "vendors", label: "Vendors & Bills", href: "/stock?tab=vendors" },
+      { id: "expenses", label: "Expense Manager", href: "/stock?tab=expenses" },
     ],
   },
   {
@@ -327,6 +331,7 @@ export const MODULE_REGISTRY: ModuleDef[] = [
       { id: "rent", label: "Rent", href: "/invoices?tab=rent" },
       { id: "templates", label: "Invoice Templates", href: "/invoices?tab=templates" },
       { id: "clients", label: "Clients", href: "/invoices?tab=clients" },
+      { id: "agencies", label: "Agency", href: "/invoices?tab=agencies" },
     ],
   },
   {
@@ -366,6 +371,7 @@ export const MODULE_REGISTRY: ModuleDef[] = [
     basePath: "/payroll",
     subItems: [
       { id: "dashboard", label: "Dashboard", href: "/payroll?tab=dashboard" },
+      { id: "revisions", label: "Increments & Revisions", href: "/payroll?tab=revisions" },
       { id: "loans-advances", label: "Loans & Salary Advances", href: "/payroll?tab=loans-advances" },
       { id: "reimbursements", label: "Encashments & Reimbursements", href: "/payroll?tab=reimbursements" },
       { id: "contracts", label: "Contracts", href: "/payroll?tab=contracts" },
@@ -448,6 +454,7 @@ export const MODULE_REGISTRY: ModuleDef[] = [
       { id: "dashboard", label: "Dashboard", href: "/onboarding?tab=dashboard" },
       { id: "candidates", label: "Candidates", href: "/onboarding?tab=candidates" },
       { id: "tasks", label: "Onboarding Tasks", href: "/onboarding?tab=tasks" },
+      { id: "documents", label: "Documents Checklist", href: "/onboarding?tab=documents" },
     ],
   },
   {
@@ -457,6 +464,7 @@ export const MODULE_REGISTRY: ModuleDef[] = [
     subItems: [
       { id: "dashboard", label: "Dashboard", href: "/offboarding?tab=dashboard" },
       { id: "exit-process", label: "Exit Process", href: "/offboarding?tab=exit-process" },
+      { id: "documents", label: "Documents & Clearance", href: "/offboarding?tab=documents" },
     ],
   },
   {
@@ -1060,6 +1068,7 @@ export function getDefaultRolePermissions(roleName: string): {
     mod["attendance:comp-off"] = "REQUEST";
 
     mod["payroll"] = "REQUEST";
+    mod["payroll:revisions"] = "READ";
     mod["payroll:loans-advances"] = "REQUEST";
     mod["payroll:reimbursements"] = "REQUEST";
 
@@ -1112,6 +1121,7 @@ export function getDefaultRolePermissions(roleName: string): {
     const accMod = buildAllModuleAccess("NONE");
     accMod["invoices"] = "WRITE";
     accMod["invoices:raise-invoice"] = "WRITE";
+    accMod["invoices:agencies"] = "WRITE";
     accMod["org-policies"] = "READ";
 
     const accProf = buildAllProfileAccess("READ");
@@ -1139,6 +1149,7 @@ export function getDefaultRolePermissions(roleName: string): {
   customMod["attendance:my-leave-requests"] = "REQUEST";
   customMod["attendance:comp-off"] = "REQUEST";
   customMod["payroll"] = "REQUEST";
+  customMod["payroll:revisions"] = "READ";
   customMod["payroll:loans-advances"] = "REQUEST";
   customMod["payroll:reimbursements"] = "REQUEST";
   customMod["salary-slip"] = "READ";
@@ -1196,6 +1207,34 @@ export function normalizeModuleAccess(
       ) {
         merged[k] = v;
       }
+    }
+    if (
+      (!merged["invoices:agencies"] || merged["invoices:agencies"] === "NONE") &&
+      merged["invoices"] !== "NONE" &&
+      canRequestOnRoute(merged["invoices:raise-invoice"])
+    ) {
+      merged["invoices:agencies"] = "WRITE";
+    }
+    if (
+      (!merged["onboarding:documents"] || merged["onboarding:documents"] === "NONE") &&
+      merged["onboarding"] &&
+      merged["onboarding"] !== "NONE"
+    ) {
+      merged["onboarding:documents"] = merged["onboarding"];
+    }
+    if (
+      (!merged["offboarding:documents"] || merged["offboarding:documents"] === "NONE") &&
+      merged["offboarding"] &&
+      merged["offboarding"] !== "NONE"
+    ) {
+      merged["offboarding:documents"] = merged["offboarding"];
+    }
+    if (
+      (!merged["payroll:revisions"] || merged["payroll:revisions"] === "NONE") &&
+      merged["payroll"] &&
+      merged["payroll"] !== "NONE"
+    ) {
+      merged["payroll:revisions"] = merged["payroll"];
     }
     return merged;
   } catch {
@@ -1344,6 +1383,27 @@ export function getSubItemAccess(
     return "NONE";
   }
   if (moduleAccess[sectionId] === "NONE") return "NONE";
+  if (sectionId === "invoices" && subItemId === "agencies") {
+    const sub = moduleAccess["invoices:agencies"];
+    if (sub && sub !== "NONE") return sub;
+    if (canRequestOnRoute(moduleAccess["invoices:raise-invoice"])) {
+      return "WRITE";
+    }
+    return sub || moduleAccess[sectionId] || "NONE";
+  }
+  if (
+    (sectionId === "onboarding" || sectionId === "offboarding") &&
+    subItemId === "documents"
+  ) {
+    const sub = moduleAccess[`${sectionId}:documents`];
+    if (sub && sub !== "NONE") return sub;
+    return moduleAccess[sectionId] || "NONE";
+  }
+  if (sectionId === "payroll" && subItemId === "revisions") {
+    const sub = moduleAccess["payroll:revisions"];
+    if (sub && sub !== "NONE") return sub;
+    return moduleAccess["payroll"] || "NONE";
+  }
   const sub = moduleAccess[`${sectionId}:${subItemId}`];
   if (sub) return sub;
   if (sectionId === "holidays" && subItemId === "celebrations-calendar") {

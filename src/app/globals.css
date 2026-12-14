@@ -24,12 +24,19 @@
     --samanvay-gradient: linear-gradient(135deg, #1CA39E 0%, #2573B8 50%, #38286E 100%);
   }
 
+  html,
   body {
-    @apply antialiased selection:bg-[#2573B8]/15 selection:text-[#181240];
+    max-width: 100%;
+    overflow-x: clip;
+  }
+
+  body {
+    @apply antialiased selection:bg-indigo-600/15 selection:text-slate-900;
     font-family: var(--font-samanvay-sans), system-ui, -apple-system, sans-serif;
     color: var(--text-primary, #181240);
     background-color: var(--org-canvas-bg, var(--bg-canvas, #F4F7FA));
     font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+    -webkit-tap-highlight-color: transparent;
   }
 
   h1, h2, h3 {
@@ -38,6 +45,11 @@
 
   table, th, td, input[type="number"], .tabular-nums {
     font-variant-numeric: tabular-nums;
+  }
+
+  select {
+    max-width: 100%;
+    line-height: 1.25;
   }
 }
 

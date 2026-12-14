@@ -15,9 +15,17 @@ import SectionSubTabs, {
 } from "@/components/SectionSubTabs";
 import { WorkspacePanelSkeleton } from "@/components/WorkspaceRouteSkeleton";
 import InfoTooltip from "@/components/InfoTooltip";
+import ScrollableTableWrapper from "@/components/ScrollableTableWrapper";
+import MobileFilterBar from "@/components/MobileFilterBar";
+import ResponsiveModal from "@/components/ResponsiveModal";
+import { useUrlQueryState } from "@/hooks/useUrlQueryState";
 
 const StockVendorsPanel = dynamic(
   () => import("@/components/StockVendorsPanel"),
+  { loading: () => <WorkspacePanelSkeleton /> }
+);
+const StockExpensesPanel = dynamic(
+  () => import("@/components/StockExpensesPanel"),
   { loading: () => <WorkspacePanelSkeleton /> }
 );
 import { downloadCsvFile, parseCsvText } from "@/lib/csv-utils";
@@ -119,11 +127,14 @@ function StockContent() {
   const [loading, setLoading] = useState(true);
 
   // Filters & Views
-  const [selectedCategory, setSelectedCategory] = useState<string>("ALL");
+  const [selectedCategory, setSelectedCategory] = useUrlQueryState(
+    "category",
+    "ALL"
+  );
   const [statusFilter, setStatusFilter] = useState<
     "ALL" | "IN_STOCK" | "LOW" | "OUT"
   >("ALL");
-  const [searchQuery, setSearchQuery] = useState("");
+  const [searchQuery, setSearchQuery] = useUrlQueryState("search", "");
   const [activeView, setActiveView] = useState<"INVENTORY" | "HISTORY">(
     activeTab === "history" ? "HISTORY" : "INVENTORY"
   );
@@ -554,6 +565,8 @@ function StockContent() {
 
         {activeTab === "vendors" ? (
           <StockVendorsPanel />
+        ) : activeTab === "expenses" ? (
+          <StockExpensesPanel />
         ) : (
           <>
         {/* Top Header */}
@@ -572,14 +585,14 @@ function StockContent() {
           </div>
 
           {!isReadOnly && (
-            <div className="flex flex-wrap items-center gap-2.5">
+            <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
                 data-ro-keep="true"
                 onClick={handleDownloadStockSampleCsv}
-                className="px-3 py-2 rounded-xl border border-indigo-200 bg-indigo-50/70 hover:bg-indigo-100 text-indigo-700 text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer"
+                className="h-8 px-3 rounded-xl border border-indigo-200 bg-indigo-50/70 hover:bg-indigo-100 text-indigo-700 text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition cursor-pointer"
               >
-                <FileSpreadsheet className="w-3.5 h-3.5" />
+                <FileSpreadsheet className="w-3.5 h-3.5 shrink-0" />
                 <span>Download Sample CSV</span>
               </button>
               {canDirectWrite && (
@@ -594,9 +607,9 @@ function StockContent() {
                   <button
                     type="button"
                     onClick={() => stockCsvInputRef.current?.click()}
-                    className="px-3.5 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer"
+                    className="h-8 px-3 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition cursor-pointer"
                   >
-                    <Upload className="w-3.5 h-3.5 text-indigo-600" />
+                    <Upload className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
                     <span>Import CSV</span>
                   </button>
                 </>
@@ -605,17 +618,17 @@ function StockContent() {
                 type="button"
                 data-ro-keep="true"
                 onClick={exportStockCSV}
-                className="px-3.5 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer"
+                className="h-8 px-3 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition cursor-pointer"
               >
-                <Download className="w-3.5 h-3.5 text-slate-500" />
+                <Download className="w-3.5 h-3.5 text-slate-500 shrink-0" />
                 <span>Export CSV</span>
               </button>
               <button
                 type="button"
                 onClick={openNewItemModal}
-                className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-medium flex items-center gap-2 shadow-xs transition cursor-pointer"
+                className="h-8 px-3.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 shadow-xs transition cursor-pointer"
               >
-                <Plus className="w-4 h-4" />
+                <Plus className="w-3.5 h-3.5 shrink-0" />
                 <span>Add Stock Item</span>
               </button>
             </div>
@@ -641,16 +654,16 @@ function StockContent() {
             <button
               type="button"
               onClick={() => setSelectedCategory("ALL")}
-              className={`px-3.5 py-2 rounded-xl text-sm font-medium flex items-center gap-2 transition cursor-pointer ${
+              className={`h-8 px-3 rounded-xl text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition cursor-pointer ${
                 selectedCategory === "ALL"
                   ? "bg-slate-900 text-white shadow-xs"
                   : "text-slate-600 hover:bg-slate-100"
               }`}
             >
-              <Boxes className="w-4 h-4" />
+              <Boxes className="w-3.5 h-3.5 shrink-0" />
               <span>All Stock</span>
               <span
-                className={`text-xs px-1.5 py-0.5 rounded-md ${
+                className={`text-[11px] px-1.5 py-0.5 rounded-md ${
                   selectedCategory === "ALL"
                     ? "bg-white/20 text-white"
                     : "bg-slate-100 text-slate-600"
@@ -670,20 +683,20 @@ function StockContent() {
                   <button
                     type="button"
                     onClick={() => setSelectedCategory(cat.id)}
-                    className={`px-3.5 py-2 rounded-xl text-sm font-medium flex items-center gap-2 transition cursor-pointer ${
+                    className={`h-8 px-3 rounded-xl text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition cursor-pointer ${
                       isSelected
                         ? "bg-indigo-600 text-white shadow-xs"
                         : "text-slate-700 hover:bg-slate-100"
                     }`}
                   >
                     <span
-                      className={`w-2 h-2 rounded-full ${
+                      className={`w-2 h-2 rounded-full shrink-0 ${
                         isSelected ? "bg-white" : dotClass
                       }`}
                     />
                     <span>{cat.name}</span>
                     <span
-                      className={`text-xs px-1.5 py-0.5 rounded-md ${
+                      className={`text-[11px] px-1.5 py-0.5 rounded-md ${
                         isSelected
                           ? "bg-white/20 text-white"
                           : "bg-slate-100 text-slate-600"
@@ -716,9 +729,9 @@ function StockContent() {
                   setLabelName("");
                   setShowLabelModal(true);
                 }}
-                className="px-3.5 py-2 rounded-xl border border-dashed border-indigo-300 bg-indigo-50/50 hover:bg-indigo-50 text-indigo-700 text-sm font-medium flex items-center gap-1.5 transition cursor-pointer ml-auto"
+                className="h-8 px-3 rounded-xl border border-dashed border-indigo-300 bg-indigo-50/50 hover:bg-indigo-50 text-indigo-700 text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition cursor-pointer ml-auto"
               >
-                <Tag className="w-3.5 h-3.5" />
+                <Tag className="w-3.5 h-3.5 shrink-0" />
                 <span>+ Add New Stock Label</span>
               </button>
             )}
@@ -809,64 +822,80 @@ function StockContent() {
         </div>
 
         {/* Search, Status Filter & View Switcher */}
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
-          <div className="flex flex-1 items-center gap-2.5">
-            <div className="relative flex-1 max-w-md">
-              <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+        <MobileFilterBar
+          activeFilterCount={
+            (statusFilter !== "ALL" ? 1 : 0) +
+            (selectedCategory !== "ALL" ? 1 : 0)
+          }
+          searchSlot={
+            <div className="relative flex-1 min-w-0">
+              <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
               <input
                 type="text"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder="Search item name, SKU, storage location, supplier..."
-                className="w-full pl-10 pr-4 py-2 rounded-xl border border-slate-200 bg-white text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500"
+                className="w-full h-8 pl-9 pr-3.5 rounded-xl border border-slate-200 bg-white text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500"
               />
             </div>
-
-            {activeView === "INVENTORY" && (
-              <select
-                value={statusFilter}
-                onChange={(e) =>
-                  setStatusFilter(
-                    e.target.value as "ALL" | "IN_STOCK" | "LOW" | "OUT"
-                  )
-                }
-                className="px-3 py-2 rounded-xl border border-slate-200 bg-white text-sm text-slate-700"
+          }
+          primaryActionSlot={
+            !isReadOnly ? (
+              <button
+                type="button"
+                onClick={openNewItemModal}
+                className="sm:hidden h-8 px-3 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold inline-flex items-center gap-1 whitespace-nowrap shrink-0 shadow-xs transition cursor-pointer"
               >
-                <option value="ALL">All Status</option>
-                <option value="IN_STOCK">Healthy Stock</option>
-                <option value="LOW">Low Stock</option>
-                <option value="OUT">Out of Stock</option>
-              </select>
-            )}
-          </div>
+                <Plus className="w-3.5 h-3.5 shrink-0" />
+                <span>Add</span>
+              </button>
+            ) : undefined
+          }
+        >
+          {activeView === "INVENTORY" && (
+            <select
+              value={statusFilter}
+              onChange={(e) =>
+                setStatusFilter(
+                  e.target.value as "ALL" | "IN_STOCK" | "LOW" | "OUT"
+                )
+              }
+              className="h-8 px-3 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-700 whitespace-nowrap shrink-0"
+            >
+              <option value="ALL">All Status</option>
+              <option value="IN_STOCK">Healthy Stock</option>
+              <option value="LOW">Low Stock</option>
+              <option value="OUT">Out of Stock</option>
+            </select>
+          )}
 
-          <div className="inline-flex p-1 rounded-xl bg-slate-200/70 self-start">
+          <div className="inline-flex items-center h-8 p-0.5 rounded-xl bg-slate-200/70 shrink-0">
             <button
               type="button"
               onClick={() => setActiveView("INVENTORY")}
-              className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer ${
+              className={`h-7 px-3 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition cursor-pointer ${
                 activeView === "INVENTORY"
                   ? "bg-white text-slate-900 shadow-2xs"
                   : "text-slate-600 hover:text-slate-900"
               }`}
             >
-              <Boxes className="w-3.5 h-3.5" />
+              <Boxes className="w-3.5 h-3.5 shrink-0" />
               <span>Inventory Items</span>
             </button>
             <button
               type="button"
               onClick={() => setActiveView("HISTORY")}
-              className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer ${
+              className={`h-7 px-3 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition cursor-pointer ${
                 activeView === "HISTORY"
                   ? "bg-white text-slate-900 shadow-2xs"
                   : "text-slate-600 hover:text-slate-900"
               }`}
             >
-              <History className="w-3.5 h-3.5" />
+              <History className="w-3.5 h-3.5 shrink-0" />
               <span>Stock In/Out History</span>
             </button>
           </div>
-        </div>
+        </MobileFilterBar>
 
         {/* Inventory Table OR History Log */}
         {activeView === "INVENTORY" ? (
@@ -896,11 +925,13 @@ function StockContent() {
                 )}
               </div>
             ) : (
-              <div className="overflow-x-auto">
+              <ScrollableTableWrapper>
                 <table className="w-full text-left border-collapse">
                   <thead>
-                    <tr className="bg-slate-50/80 border-b border-slate-200/80 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-                      <th className="py-3.5 px-4">Item & SKU</th>
+                    <tr className="bg-slate-50/80 border-b border-slate-200/80 text-[11px] font-semibold uppercase tracking-wider text-slate-500 whitespace-nowrap">
+                      <th className="py-3.5 px-4 sticky left-0 z-20 bg-slate-50 border-r border-slate-200/60">
+                        Item & SKU
+                      </th>
                       <th className="py-3.5 px-4">Stock Label</th>
                       <th className="py-3.5 px-4">Available Qty</th>
                       <th className="py-3.5 px-4">Status</th>
@@ -926,7 +957,7 @@ function StockContent() {
                           key={item.id}
                           className="hover:bg-slate-50/60 transition"
                         >
-                          <td className="py-3.5 px-4">
+                          <td className="py-3.5 px-4 sticky left-0 z-10 bg-white border-r border-slate-100">
                             <div className="font-semibold text-slate-900">
                               {item.name}
                             </div>
@@ -944,15 +975,15 @@ function StockContent() {
                             </div>
                           </td>
 
-                          <td className="py-3.5 px-4">
+                          <td className="py-3.5 px-4 whitespace-nowrap">
                             <span
-                              className={`inline-flex items-center px-2.5 py-1 rounded-lg text-xs font-medium border ${badgeStyle}`}
+                              className={`inline-flex items-center px-2.5 py-1 rounded-lg text-xs font-medium border whitespace-nowrap ${badgeStyle}`}
                             >
                               {item.category.name}
                             </span>
                           </td>
 
-                          <td className="py-3.5 px-4">
+                          <td className="py-3.5 px-4 whitespace-nowrap">
                             <div className="font-bold text-slate-900 text-base">
                               {item.quantity}{" "}
                               <span className="text-xs font-normal text-slate-500">
@@ -964,26 +995,26 @@ function StockContent() {
                             </div>
                           </td>
 
-                          <td className="py-3.5 px-4">
+                          <td className="py-3.5 px-4 whitespace-nowrap">
                             {isOut ? (
-                              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-semibold bg-rose-50 text-rose-700 border border-rose-200">
-                                <PackageX className="w-3 h-3" />
+                              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-semibold bg-rose-50 text-rose-700 border border-rose-200 whitespace-nowrap">
+                                <PackageX className="w-3 h-3 shrink-0" />
                                 Out of Stock
                               </span>
                             ) : isLow ? (
-                              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-semibold bg-amber-50 text-amber-700 border border-amber-200">
-                                <AlertTriangle className="w-3 h-3" />
+                              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-semibold bg-amber-50 text-amber-700 border border-amber-200 whitespace-nowrap">
+                                <AlertTriangle className="w-3 h-3 shrink-0" />
                                 Low Stock
                               </span>
                             ) : (
-                              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
-                                <CheckCircle2 className="w-3 h-3" />
+                              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200 whitespace-nowrap">
+                                <CheckCircle2 className="w-3 h-3 shrink-0" />
                                 In Stock
                               </span>
                             )}
                           </td>
 
-                          <td className="py-3.5 px-4 text-xs text-slate-600">
+                          <td className="py-3.5 px-4 text-xs text-slate-600 min-w-[140px]">
                             <div>{item.location || "—"}</div>
                             {item.supplier && (
                               <div className="text-slate-400 mt-0.5">
@@ -993,7 +1024,7 @@ function StockContent() {
                           </td>
 
                           {!isReadOnly && (
-                            <td className="py-3.5 px-4">
+                            <td className="py-3.5 px-4 whitespace-nowrap">
                               <div className="flex items-center justify-end gap-1.5">
                                 <button
                                   type="button"
@@ -1003,9 +1034,9 @@ function StockContent() {
                                     setMovementReason("");
                                     setMovementTarget({ item, type: "IN" });
                                   }}
-                                  className="px-2.5 py-1.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 text-xs font-semibold flex items-center gap-1 transition cursor-pointer"
+                                  className="h-7 px-2.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 text-xs font-semibold inline-flex items-center gap-1 whitespace-nowrap shrink-0 transition cursor-pointer"
                                 >
-                                  <ArrowDownLeft className="w-3.5 h-3.5" />
+                                  <ArrowDownLeft className="w-3.5 h-3.5 shrink-0" />
                                   <span>In</span>
                                 </button>
                                 <button
@@ -1017,9 +1048,9 @@ function StockContent() {
                                     setMovementReason("");
                                     setMovementTarget({ item, type: "OUT" });
                                   }}
-                                  className="px-2.5 py-1.5 rounded-lg bg-amber-50 hover:bg-amber-100 disabled:opacity-40 text-amber-800 border border-amber-200 text-xs font-semibold flex items-center gap-1 transition cursor-pointer"
+                                  className="h-7 px-2.5 rounded-lg bg-amber-50 hover:bg-amber-100 disabled:opacity-40 text-amber-800 border border-amber-200 text-xs font-semibold inline-flex items-center gap-1 whitespace-nowrap shrink-0 transition cursor-pointer"
                                 >
-                                  <ArrowUpRight className="w-3.5 h-3.5" />
+                                  <ArrowUpRight className="w-3.5 h-3.5 shrink-0" />
                                   <span>Out</span>
                                 </button>
                                 <button
@@ -1046,17 +1077,19 @@ function StockContent() {
                     })}
                   </tbody>
                 </table>
-              </div>
+              </ScrollableTableWrapper>
             )}
           </div>
         ) : (
           /* Stock Movement History Table */
           <div className="bg-white rounded-2xl border border-slate-200/80 shadow-2xs overflow-hidden">
-            <div className="overflow-x-auto">
-              <table className="w-full text-left border-collapse">
+            <ScrollableTableWrapper>
+              <table className="w-full min-w-[780px] text-left border-collapse">
                 <thead>
-                  <tr className="bg-slate-50/80 border-b border-slate-200/80 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-                    <th className="py-3.5 px-4">Date & Time</th>
+                  <tr className="bg-slate-50/80 border-b border-slate-200/80 text-[11px] font-semibold uppercase tracking-wider text-slate-500 whitespace-nowrap">
+                    <th className="py-3.5 px-4 sticky left-0 z-20 bg-slate-50 border-r border-slate-200/60">
+                      Date & Time
+                    </th>
                     <th className="py-3.5 px-4">Type</th>
                     <th className="py-3.5 px-4">Item</th>
                     <th className="py-3.5 px-4">Qty Change</th>
@@ -1078,12 +1111,12 @@ function StockContent() {
                   ) : (
                     transactions.map((tx) => (
                       <tr key={tx.id} className="hover:bg-slate-50/60">
-                        <td className="py-3 px-4 text-xs text-slate-500 whitespace-nowrap">
+                        <td className="py-3 px-4 text-xs text-slate-500 whitespace-nowrap sticky left-0 z-10 bg-white border-r border-slate-100">
                           {formatDateTime(tx.createdAt)}
                         </td>
-                        <td className="py-3 px-4">
+                        <td className="py-3 px-4 whitespace-nowrap">
                           <span
-                            className={`inline-flex px-2 py-0.5 rounded-md text-xs font-semibold ${
+                            className={`inline-flex items-center px-2 py-0.5 rounded-md text-xs font-semibold whitespace-nowrap ${
                               tx.type === "IN"
                                 ? "bg-emerald-50 text-emerald-700"
                                 : tx.type === "OUT"
@@ -1098,7 +1131,7 @@ function StockContent() {
                               : "ADJUSTED"}
                           </span>
                         </td>
-                        <td className="py-3 px-4">
+                        <td className="py-3 px-4 min-w-[160px]">
                           <div className="font-medium text-slate-900">
                             {tx.item?.name}
                           </div>
@@ -1106,20 +1139,20 @@ function StockContent() {
                             {tx.item?.category?.name}
                           </div>
                         </td>
-                        <td className="py-3 px-4 font-semibold">
+                        <td className="py-3 px-4 font-semibold whitespace-nowrap">
                           {tx.type === "IN" ? "+" : tx.type === "OUT" ? "-" : "±"}
                           {tx.quantity} {tx.item?.unit}
                         </td>
-                        <td className="py-3 px-4 text-xs text-slate-600">
+                        <td className="py-3 px-4 text-xs text-slate-600 whitespace-nowrap">
                           {tx.previousQty} →{" "}
                           <span className="font-semibold text-slate-900">
                             {tx.newQty} {tx.item?.unit}
                           </span>
                         </td>
-                        <td className="py-3 px-4 text-xs text-slate-600">
+                        <td className="py-3 px-4 text-xs text-slate-600 min-w-[160px]">
                           {tx.reason || "—"}
                         </td>
-                        <td className="py-3 px-4 text-xs text-slate-500">
+                        <td className="py-3 px-4 text-xs text-slate-500 whitespace-nowrap">
                           {tx.performedBy || "Admin"}
                         </td>
                       </tr>
@@ -1127,7 +1160,7 @@ function StockContent() {
                   )}
                 </tbody>
               </table>
-            </div>
+            </ScrollableTableWrapper>
           </div>
         )}
           </>
@@ -1135,89 +1168,81 @@ function StockContent() {
       </div>
 
       {/* Modal 1: Add New Stock Label */}
-      {showLabelModal && (
-        <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl shadow-xl border border-slate-200 w-full max-w-md overflow-hidden">
-            <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <Tag className="w-5 h-5 text-indigo-600" />
-                <h3 className="font-bold text-slate-900">Add New Stock Label</h3>
-              </div>
-              <button
-                type="button"
-                onClick={() => setShowLabelModal(false)}
-                className="p-1.5 rounded-lg text-slate-400 hover:bg-slate-100 cursor-pointer"
-              >
-                <X className="w-4 h-4" />
-              </button>
+      <ResponsiveModal
+        open={showLabelModal}
+        onClose={() => setShowLabelModal(false)}
+        title={
+          <span className="inline-flex items-center gap-2">
+            <Tag className="w-5 h-5 text-indigo-600" />
+            <span>Add New Stock Label</span>
+          </span>
+        }
+        size="md"
+      >
+        <form onSubmit={handleCreateLabel} className="space-y-4">
+          {labelError && (
+            <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs">
+              {labelError}
             </div>
+          )}
 
-            <form onSubmit={handleCreateLabel} className="p-6 space-y-4">
-              {labelError && (
-                <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs">
-                  {labelError}
-                </div>
-              )}
-
-              <div>
-                <label className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1.5">
-                  Stock Label Name *
-                </label>
-                <input
-                  type="text"
-                  required
-                  placeholder="e.g., IT Hardware Stock, Medical Kit Stock"
-                  value={labelName}
-                  onChange={(e) => setLabelName(e.target.value)}
-                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-2">
-                  Badge Color
-                </label>
-                <div className="flex flex-wrap gap-2">
-                  {Object.keys(COLOR_DOTS).map((c) => (
-                    <button
-                      key={c}
-                      type="button"
-                      onClick={() => setLabelColor(c)}
-                      className={`px-3 py-1.5 rounded-lg border text-xs font-medium capitalize flex items-center gap-1.5 cursor-pointer ${
-                        labelColor === c
-                          ? "border-slate-900 bg-slate-900 text-white"
-                          : "border-slate-200 text-slate-700 hover:bg-slate-50"
-                      }`}
-                    >
-                      <span
-                        className={`w-2.5 h-2.5 rounded-full ${COLOR_DOTS[c]}`}
-                      />
-                      <span>{c}</span>
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              <div className="flex justify-end gap-2 pt-2">
-                <button
-                  type="button"
-                  onClick={() => setShowLabelModal(false)}
-                  className="px-4 py-2 rounded-xl border border-slate-200 text-sm font-medium text-slate-600 hover:bg-slate-50 cursor-pointer"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={savingLabel}
-                  className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-medium cursor-pointer"
-                >
-                  {savingLabel ? "Creating..." : "Create Stock Label"}
-                </button>
-              </div>
-            </form>
+          <div>
+            <label className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1.5">
+              Stock Label Name *
+            </label>
+            <input
+              type="text"
+              required
+              placeholder="e.g., IT Hardware Stock, Medical Kit Stock"
+              value={labelName}
+              onChange={(e) => setLabelName(e.target.value)}
+              className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500"
+            />
           </div>
-        </div>
-      )}
+
+          <div>
+            <label className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-2">
+              Badge Color
+            </label>
+            <div className="flex flex-wrap gap-2">
+              {Object.keys(COLOR_DOTS).map((c) => (
+                <button
+                  key={c}
+                  type="button"
+                  onClick={() => setLabelColor(c)}
+                  className={`px-3 py-1.5 rounded-lg border text-xs font-medium capitalize flex items-center gap-1.5 cursor-pointer ${
+                    labelColor === c
+                      ? "border-slate-900 bg-slate-900 text-white"
+                      : "border-slate-200 text-slate-700 hover:bg-slate-50"
+                  }`}
+                >
+                  <span
+                    className={`w-2.5 h-2.5 rounded-full ${COLOR_DOTS[c]}`}
+                  />
+                  <span>{c}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="flex justify-end gap-2 pt-2">
+            <button
+              type="button"
+              onClick={() => setShowLabelModal(false)}
+              className="px-4 py-2 rounded-xl border border-slate-200 text-sm font-medium text-slate-600 hover:bg-slate-50 cursor-pointer"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={savingLabel}
+              className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-medium cursor-pointer"
+            >
+              {savingLabel ? "Creating..." : "Create Stock Label"}
+            </button>
+          </div>
+        </form>
+      </ResponsiveModal>
 
       {/* Modal 2: Add / Edit Stock Item */}
       {showItemModal && (
@@ -1427,102 +1452,93 @@ function StockContent() {
       )}
 
       {/* Modal 3: Quick Stock IN / Stock OUT */}
-      {movementTarget && (
-        <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl shadow-xl border border-slate-200 w-full max-w-md overflow-hidden">
-            <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between">
-              <div>
-                <h3 className="font-bold text-slate-900">
-                  {movementTarget.type === "IN"
-                    ? "Receive Stock (+ In)"
-                    : "Issue / Deduct Stock (- Out)"}
-                </h3>
-                <p className="text-xs text-slate-500 mt-0.5">
-                  {movementTarget.item.name} • Current:{" "}
-                  {movementTarget.item.quantity} {movementTarget.item.unit}
-                </p>
+      <ResponsiveModal
+        open={Boolean(movementTarget)}
+        onClose={() => setMovementTarget(null)}
+        title={
+          movementTarget?.type === "IN"
+            ? "Receive Stock (+ In)"
+            : "Issue / Deduct Stock (- Out)"
+        }
+        subtitle={
+          movementTarget
+            ? `${movementTarget.item.name} • Current: ${movementTarget.item.quantity} ${movementTarget.item.unit}`
+            : undefined
+        }
+        size="md"
+      >
+        {movementTarget && (
+          <form onSubmit={handleSaveMovement} className="space-y-4">
+            {movementError && (
+              <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs">
+                {movementError}
               </div>
+            )}
+
+            <div>
+              <label className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1">
+                Quantity ({movementTarget.item.unit}) *
+              </label>
+              <input
+                type="number"
+                step="any"
+                min="0.01"
+                max={
+                  movementTarget.type === "OUT"
+                    ? movementTarget.item.quantity
+                    : undefined
+                }
+                required
+                value={movementQty}
+                onChange={(e) => setMovementQty(e.target.value)}
+                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-base font-semibold"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1">
+                Reason / Department Note
+              </label>
+              <input
+                type="text"
+                placeholder={
+                  movementTarget.type === "IN"
+                    ? "e.g., Monthly vendor restock"
+                    : "e.g., Issued to 2nd Floor / Pantry refill"
+                }
+                value={movementReason}
+                onChange={(e) => setMovementReason(e.target.value)}
+                className="w-full px-3.5 py-2 rounded-xl border border-slate-200 text-sm"
+              />
+            </div>
+
+            <div className="flex justify-end gap-2 pt-2">
               <button
                 type="button"
                 onClick={() => setMovementTarget(null)}
-                className="p-1.5 rounded-lg text-slate-400 hover:bg-slate-100 cursor-pointer"
+                className="px-4 py-2 rounded-xl border border-slate-200 text-sm font-medium text-slate-600 hover:bg-slate-50 cursor-pointer"
               >
-                <X className="w-4 h-4" />
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={savingMovement}
+                className={`px-4 py-2 rounded-xl text-white text-sm font-medium cursor-pointer ${
+                  movementTarget.type === "IN"
+                    ? "bg-emerald-600 hover:bg-emerald-700"
+                    : "bg-amber-600 hover:bg-amber-700"
+                }`}
+              >
+                {savingMovement
+                  ? "Updating..."
+                  : movementTarget.type === "IN"
+                  ? "Confirm Stock In"
+                  : "Confirm Stock Out"}
               </button>
             </div>
-
-            <form onSubmit={handleSaveMovement} className="p-6 space-y-4">
-              {movementError && (
-                <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs">
-                  {movementError}
-                </div>
-              )}
-
-              <div>
-                <label className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1">
-                  Quantity ({movementTarget.item.unit}) *
-                </label>
-                <input
-                  type="number"
-                  step="any"
-                  min="0.01"
-                  max={
-                    movementTarget.type === "OUT"
-                      ? movementTarget.item.quantity
-                      : undefined
-                  }
-                  required
-                  value={movementQty}
-                  onChange={(e) => setMovementQty(e.target.value)}
-                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-base font-semibold"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1">
-                  Reason / Department Note
-                </label>
-                <input
-                  type="text"
-                  placeholder={
-                    movementTarget.type === "IN"
-                      ? "e.g., Monthly vendor restock"
-                      : "e.g., Issued to 2nd Floor / Pantry refill"
-                  }
-                  value={movementReason}
-                  onChange={(e) => setMovementReason(e.target.value)}
-                  className="w-full px-3.5 py-2 rounded-xl border border-slate-200 text-sm"
-                />
-              </div>
-
-              <div className="flex justify-end gap-2 pt-2">
-                <button
-                  type="button"
-                  onClick={() => setMovementTarget(null)}
-                  className="px-4 py-2 rounded-xl border border-slate-200 text-sm font-medium text-slate-600 hover:bg-slate-50 cursor-pointer"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={savingMovement}
-                  className={`px-4 py-2 rounded-xl text-white text-sm font-medium cursor-pointer ${
-                    movementTarget.type === "IN"
-                      ? "bg-emerald-600 hover:bg-emerald-700"
-                      : "bg-amber-600 hover:bg-amber-700"
-                  }`}
-                >
-                  {savingMovement
-                    ? "Updating..."
-                    : movementTarget.type === "IN"
-                    ? "Confirm Stock In"
-                    : "Confirm Stock Out"}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
+          </form>
+        )}
+      </ResponsiveModal>
     </>
   );
 }

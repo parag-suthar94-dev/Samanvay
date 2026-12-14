@@ -88,6 +88,8 @@ function RecruitmentContent() {
     "settings" | "rejections" | "skills"
   >("settings");
   const [configSaved, setConfigSaved] = useState("");
+  const [configError, setConfigError] = useState("");
+  const [savingConfig, setSavingConfig] = useState(false);
   const [autoSendSurvey, setAutoSendSurvey] = useState(true);
   const [offerValidityDays, setOfferValidityDays] = useState("7");
 
@@ -97,7 +99,21 @@ function RecruitmentContent() {
       const res = await fetch("/api/hr-records?module=RECRUITMENT");
       if (res.ok) {
         const d = await res.json();
-        setAllRecords(d.records || []);
+        const records: HrRecordItem[] = d.records || [];
+        setAllRecords(records);
+        const cfg = records.find((r) => r.category === "CONFIG_PIPELINE");
+        if (cfg) {
+          const days =
+            cfg.meta?.offerValidityDays !== undefined
+              ? String(cfg.meta.offerValidityDays)
+              : cfg.amount !== null && cfg.amount !== undefined
+                ? String(cfg.amount)
+                : "7";
+          setOfferValidityDays(days);
+          if (typeof cfg.meta?.autoSendSurvey === "boolean") {
+            setAutoSendSurvey(cfg.meta.autoSendSurvey);
+          }
+        }
       }
     } finally {
       setLoading(false);
@@ -124,6 +140,69 @@ function RecruitmentContent() {
     () => allRecords.filter((r) => r.category === "TALENT_POOL"),
     [allRecords]
   );
+  const pipelineConfigRecord = useMemo(
+    () => allRecords.find((r) => r.category === "CONFIG_PIPELINE") || null,
+    [allRecords]
+  );
+
+  async function handleSavePipelineConfig(e: React.FormEvent) {
+    e.preventDefault();
+    setConfigSaved("");
+    setConfigError("");
+    setSavingConfig(true);
+    try {
+      const parsedDays = Math.max(1, Number(offerValidityDays) || 7);
+      const subtitle = `Offer validity: ${parsedDays} day${parsedDays === 1 ? "" : "s"} • Auto-send survey: ${autoSendSurvey ? "Enabled" : "Disabled"}`;
+      const meta = {
+        offerValidityDays: parsedDays,
+        autoSendSurvey,
+      };
+
+      const res = pipelineConfigRecord
+        ? await fetch(`/api/hr-records/${pipelineConfigRecord.id}`, {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              title: "Pipeline & Offer Settings",
+              subtitle,
+              amount: parsedDays,
+              meta,
+            }),
+          })
+        : await fetch("/api/hr-records", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              module: "RECRUITMENT",
+              category: "CONFIG_PIPELINE",
+              title: "Pipeline & Offer Settings",
+              subtitle,
+              status: "ACTIVE",
+              amount: parsedDays,
+              meta,
+            }),
+          });
+
+      const data = await res.json().catch(() => ({}));
+      if (res.status === 202 || data.pendingApproval) {
+        setConfigSaved(
+          data.message ||
+            "Recruitment workflow settings submitted for Admin / Manager approval."
+        );
+      } else if (res.ok) {
+        setOfferValidityDays(String(parsedDays));
+        setConfigSaved("Recruitment workflow settings saved!");
+        setTimeout(() => setConfigSaved(""), 3500);
+        await loadRecruitment();
+      } else {
+        setConfigError(data.error || "Failed to save recruitment settings.");
+      }
+    } catch {
+      setConfigError("Failed to save recruitment settings.");
+    } finally {
+      setSavingConfig(false);
+    }
+  }
 
   const filteredPipelineCandidates = useMemo(() => {
     const q = pipeSearch.trim().toLowerCase();
@@ -504,29 +583,29 @@ function RecruitmentContent() {
       {activeTab === "open-recruitments" && (
         <div className="space-y-5">
           <div className="bg-white rounded-2xl border border-slate-200/80 p-3.5 flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
                 onClick={() => setOpenRecView("board")}
-                className={`px-3 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 cursor-pointer ${
+                className={`px-3 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap cursor-pointer ${
                   openRecView === "board"
                     ? "bg-slate-900 text-white"
                     : "bg-slate-100 text-slate-600 hover:bg-slate-200"
                 }`}
               >
-                <LayoutGrid className="w-3.5 h-3.5" />
+                <LayoutGrid className="w-3.5 h-3.5 shrink-0" />
                 <span>Open Job Listings Board</span>
               </button>
               <button
                 type="button"
                 onClick={() => setOpenRecView("table")}
-                className={`px-3 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 cursor-pointer ${
+                className={`px-3 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap cursor-pointer ${
                   openRecView === "table"
                     ? "bg-slate-900 text-white"
                     : "bg-slate-100 text-slate-600 hover:bg-slate-200"
                 }`}
               >
-                <List className="w-3.5 h-3.5" />
+                <List className="w-3.5 h-3.5 shrink-0" />
                 <span>Manage Requisitions Table</span>
               </button>
             </div>
@@ -770,7 +849,7 @@ function RecruitmentContent() {
             {
               category: "SKILL_ZONE",
               label: "Skill Zones",
-              heading: "Horilla Skill Zones Directory",
+              heading: "Skill Zones Directory",
               description:
                 "Categorize talent pool candidates by technical or operational domain",
               addButtonLabel: "Create Skill Zone",
@@ -824,11 +903,7 @@ function RecruitmentContent() {
 
           {configSubTab === "settings" && (
             <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                setConfigSaved("Recruitment workflow settings saved!");
-                setTimeout(() => setConfigSaved(""), 3000);
-              }}
+              onSubmit={handleSavePipelineConfig}
               className="bg-white rounded-2xl border border-slate-200/80 p-6 max-w-2xl space-y-5"
             >
               <div>
@@ -842,13 +917,19 @@ function RecruitmentContent() {
 
               {configSaved && (
                 <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-semibold flex items-center gap-2">
-                  <CheckCircle2 className="w-4 h-4 text-emerald-600" />
+                  <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
                   <span>{configSaved}</span>
                 </div>
               )}
 
+              {configError && (
+                <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs font-semibold">
+                  {configError}
+                </div>
+              )}
+
               <fieldset
-                disabled={isReadOnly}
+                disabled={isReadOnly || savingConfig}
                 className="space-y-5 disabled:opacity-75"
               >
                 <div>
@@ -881,10 +962,15 @@ function RecruitmentContent() {
               {!isReadOnly && (
                 <button
                   type="submit"
-                  className="px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-semibold flex items-center gap-2 cursor-pointer"
+                  disabled={savingConfig}
+                  className="px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white text-sm font-semibold flex items-center gap-2 cursor-pointer"
                 >
                   <Save className="w-4 h-4" />
-                  <span>Save Recruitment Settings</span>
+                  <span>
+                    {savingConfig
+                      ? "Saving..."
+                      : "Save Recruitment Settings"}
+                  </span>
                 </button>
               )}
             </form>
@@ -929,7 +1015,7 @@ function RecruitmentContent() {
       {/* Modal: Quick Apply Candidate */}
       {quickApplyJob && (
         <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl shadow-xl border border-slate-200 w-full max-w-md overflow-hidden">
+          <div className="bg-white rounded-2xl shadow-xl border border-slate-200 w-full max-w-md max-h-[90vh] overflow-y-auto">
             <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between">
               <h3 className="font-bold text-slate-900 text-sm">
                 Quick Apply — {quickApplyJob.title}

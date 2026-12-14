@@ -96,6 +96,10 @@ model AttendancePolicy {
   companyPhone            String?
   companyWebsite          String?
   companyTaxId            String?
+  companyGstin            String?
+  companyTan              String?
+  companyCin              String?
+  companyContactsJson     String   @default("[]")
   payslipConfigJson       String   @default("{}")
   portalThemeJson         String   @default("{}")
   workingDays             String   @default("1,2,3,4,5,6") // 0=Sun,1=Mon..6=Sat
@@ -254,14 +258,15 @@ model ChangeApprovalRequest {
 }
 
 model Announcement {
-  id        String   @id @default(cuid())
-  title     String
-  message   String
-  priority  String   @default("INFO") // INFO | IMPORTANT | CELEBRATION
-  isActive  Boolean  @default(true)
-  expiresAt String?
-  createdBy String?
-  createdAt DateTime @default(now())
+  id              String   @id @default(cuid())
+  title           String
+  message         String
+  priority        String   @default("INFO") // INFO | IMPORTANT | CELEBRATION
+  targetRolesJson String   @default("[]")
+  isActive        Boolean  @default(true)
+  expiresAt       String?
+  createdBy       String?
+  createdAt       DateTime @default(now())
 }
 
 model EmployeeDocument {
@@ -511,7 +516,9 @@ model InvoiceTemplate {
 model WorkspaceInvoice {
   id                   String           @id @default(cuid())
   kind                 String           @default("GENERATED") // GENERATED | RAISED
+  docType              String           @default("INV") // INV | CRN
   invoiceNumber        String
+  gstMetaJson          String           @default("{}")
   status               String           @default("SENT")
   issueDate            String
   dueDate              String?
@@ -791,4 +798,34 @@ model MarkedDay {
 
   @@index([organizationId, monthDay])
   @@index([date])
+}
+
+model StockExpense {
+  id             String    @id @default(cuid())
+  organizationId String?
+  entryType      String    @default("DIRECT") // DIRECT | ADVANCE
+  date           String    // YYYY-MM-DD
+  title          String
+  category       String    @default("HOUSEKEEPING")
+  paidTo         String
+  recipientRole  String?
+  purpose        String
+  amount         Float     @default(0)
+  paymentMode    String    @default("CASH") // CASH | UPI | CARD | BANK_TRANSFER
+  paymentRef     String?
+  paidBy         String?
+  billNumber     String?
+  notes          String?
+  status         String    @default("RECORDED") // RECORDED | APPROVED | REIMBURSED | OPEN | SETTLED
+  spentItemsJson String    @default("[]")
+  topUpsJson     String    @default("[]")
+  returnedAmount Float     @default(0)
+  settledAt      DateTime?
+  createdByEmail String?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  @@index([organizationId, date])
+  @@index([paymentMode, date])
+  @@index([entryType, date])
 }

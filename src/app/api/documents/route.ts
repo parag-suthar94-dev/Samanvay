@@ -277,7 +277,24 @@ export async function POST(req: NextRequest) {
     const body = await req.json();
     const category = String(body.category || "OTHER_DOC").toUpperCase();
     const title = String(body.title || "").trim();
-    const description = body.description ? String(body.description).trim() : null;
+    const rawDescription = body.description ? String(body.description).trim() : "";
+    const revisionNumber =
+      typeof body.revisionNumber === "number" && Number.isFinite(body.revisionNumber)
+        ? Math.floor(body.revisionNumber)
+        : typeof body.revisionNumber === "string" && /^\d+$/.test(body.revisionNumber.trim())
+        ? Number.parseInt(body.revisionNumber.trim(), 10)
+        : undefined;
+    const supersedesDocumentId =
+      typeof body.supersedesDocumentId === "string" && body.supersedesDocumentId.trim()
+        ? body.supersedesDocumentId.trim()
+        : undefined;
+    let description: string | null = rawDescription || null;
+    if (revisionNumber && revisionNumber > 1) {
+      const revPrefix = `[Rev v${revisionNumber}]`;
+      if (!/\[Rev\s+v\d+\]/i.test(rawDescription)) {
+        description = rawDescription ? `${revPrefix} ${rawDescription}` : revPrefix;
+      }
+    }
     const financialYear = body.financialYear
       ? String(body.financialYear).trim()
       : null;
@@ -414,7 +431,14 @@ export async function POST(req: NextRequest) {
       },
     });
 
-    return NextResponse.json({ document: created }, { status: 201 });
+    return NextResponse.json(
+      {
+        document: created,
+        ...(revisionNumber ? { revisionNumber } : {}),
+        ...(supersedesDocumentId ? { supersedesDocumentId } : {}),
+      },
+      { status: 201 }
+    );
   } catch (err) {
     console.error("Upload document error:", err);
     const detail = err instanceof Error ? err.message : "";

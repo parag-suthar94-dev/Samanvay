@@ -2,12 +2,13 @@
 
 import React, { Suspense, useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import AppShell, { useWorkspaceSession } from "@/components/AppShell";
 import SectionSubTabs from "@/components/SectionSubTabs";
 import HrRecordsManager, {
   type HrRecordItem,
 } from "@/components/HrRecordsManager";
+import LifecycleDocumentsPanel from "@/components/LifecycleDocumentsPanel";
 import { canWriteOnRoute } from "@/lib/rbac";
 import {
   ArrowRight,
@@ -36,8 +37,10 @@ const TASK_STAGES = [
 ];
 
 function OnboardingContent() {
+  const router = useRouter();
   const searchParams = useSearchParams();
   const activeTab = searchParams.get("tab") || "dashboard";
+  const focusedEmployeeId = searchParams.get("employeeId") || "";
   const { currentRouteAccess } = useWorkspaceSession();
   const isReadOnly = !canWriteOnRoute(currentRouteAccess);
 
@@ -53,6 +56,10 @@ function OnboardingContent() {
     designation: string;
     monthlySalary: string;
     joinDate: string;
+    employeeType: string;
+    workType: string;
+    gender: string;
+    email: string;
   } | null>(null);
   const [converting, setConverting] = useState(false);
 
@@ -99,6 +106,12 @@ function OnboardingContent() {
     const parts = cand.title.split("—").map((s) => s.trim());
     const cleanName = parts[0] || cand.title;
     const guessedRole = parts[1] || cand.subtitle?.split("•")[0]?.trim() || "Associate";
+    const metaEmail =
+      typeof cand.meta?.email === "string" ? cand.meta.email.trim() : "";
+    const subtitleEmailMatch = cand.subtitle?.match(
+      /[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/i
+    );
+    const guessedEmail = metaEmail || subtitleEmailMatch?.[0] || "";
     setConvertModal({
       cand,
       name: cleanName,
@@ -106,6 +119,10 @@ function OnboardingContent() {
       designation: guessedRole,
       monthlySalary: "45000",
       joinDate: cand.date || new Date().toISOString().slice(0, 10),
+      employeeType: "Permanent",
+      workType: "On-Site",
+      gender: "",
+      email: guessedEmail,
     });
   }
 
@@ -123,10 +140,15 @@ function OnboardingContent() {
           designation: convertModal.designation,
           monthlySalary: Number(convertModal.monthlySalary) || 45000,
           joinDate: convertModal.joinDate,
+          employeeType: convertModal.employeeType,
+          workType: convertModal.workType,
+          gender: convertModal.gender || undefined,
+          email: convertModal.email.trim() || undefined,
         }),
       });
       if (empRes.ok) {
         const empData = await empRes.json();
+        const createdEmpId = empData.employee?.id as string | undefined;
         const createdCode = empData.employee?.empCode || "EMP";
         await fetch(`/api/hr-records/${convertModal.cand.id}`, {
           method: "PATCH",
@@ -137,7 +159,23 @@ function OnboardingContent() {
             meta: {
               ...(convertModal.cand.meta || {}),
               convertedEmpCode: createdCode,
+              convertedEmpId: createdEmpId,
+              employeeType: convertModal.employeeType,
+              workType: convertModal.workType,
             },
+          }),
+        });
+        await fetch("/api/hr-records", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            module: "ONBOARDING",
+            category: "ONBOARDING_TASK",
+            employeeId: createdEmpId,
+            title: `Complete Onboarding Checklist & KYC — ${convertModal.name}`,
+            subtitle: `${convertModal.employeeType} • ${convertModal.workType} • ${convertModal.designation}`,
+            status: "PENDING",
+            date: convertModal.joinDate,
           }),
         });
         setBanner(
@@ -146,6 +184,11 @@ function OnboardingContent() {
         setTimeout(() => setBanner(""), 4000);
         setConvertModal(null);
         await loadOnboarding();
+        router.push(
+          createdEmpId
+            ? "/onboarding?tab=tasks&employeeId=" + encodeURIComponent(createdEmpId)
+            : "/onboarding?tab=tasks"
+        );
       }
     } finally {
       setConverting(false);
@@ -163,7 +206,7 @@ function OnboardingContent() {
 
   const renderCandidateActionsBoard = () => (
     <div className="bg-white rounded-2xl border border-slate-200/80 p-5 space-y-4">
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <h2 className="font-bold text-slate-900 text-base">
             Incoming Joinees — Portal & Employee Conversion
@@ -175,7 +218,7 @@ function OnboardingContent() {
         </div>
         <Link
           href="/onboarding?tab=tasks"
-          className="text-xs font-semibold text-indigo-600 hover:underline"
+          className="text-xs font-semibold text-indigo-600 hover:underline whitespace-nowrap"
         >
           Onboarding Kanban →
         </Link>
@@ -225,9 +268,9 @@ function OnboardingContent() {
                       <button
                         type="button"
                         onClick={() => sendPortalLink(c)}
-                        className="px-3 py-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 flex items-center gap-1.5 cursor-pointer"
+                        className="px-3 py-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
                       >
-                        <Send className="w-3.5 h-3.5 text-indigo-600" />
+                        <Send className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
                         <span>
                           {portalSent ? "Resend Portal" : "Send Portal Link"}
                         </span>
@@ -236,9 +279,9 @@ function OnboardingContent() {
                         <button
                           type="button"
                           onClick={() => openConvertModal(c)}
-                          className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
+                          className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
                         >
-                          <UserPlus className="w-3.5 h-3.5" />
+                          <UserPlus className="w-3.5 h-3.5 shrink-0" />
                           <span>Convert to Employee</span>
                         </button>
                       )}
@@ -306,6 +349,12 @@ function OnboardingContent() {
               <div className="text-2xl font-bold text-amber-700 mt-2">
                 {tasks.length - completedTasks}
               </div>
+              <Link
+                href="/onboarding?tab=documents"
+                className="inline-flex items-center gap-1 text-xs font-semibold text-indigo-600 hover:underline mt-2"
+              >
+                Required Onboarding Documents Checklist →
+              </Link>
             </div>
           </div>
 
@@ -337,33 +386,62 @@ function OnboardingContent() {
         </div>
       )}
 
-      {/* 3. ONBOARDING TASKS (KANBAN + TABLE) */}
+      {/* 3. ONBOARDING TASKS (DOCUMENTS + KANBAN + TABLE) */}
       {activeTab === "tasks" && (
-        <div className="space-y-4">
-          <div className="bg-white rounded-2xl border border-slate-200/80 p-3 flex items-center justify-between">
-            <div className="flex items-center gap-2">
+        <div className="space-y-5">
+          {focusedEmployeeId && (
+            <div className="px-4 py-3 rounded-2xl bg-indigo-50 border border-indigo-200 flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5">
+                <UserCheck className="w-4 h-4 text-indigo-600 shrink-0" />
+                <div>
+                  <div className="text-xs font-bold text-indigo-900">
+                    Focused on Newly Converted Employee
+                  </div>
+                  <div className="text-[11px] text-indigo-700">
+                    Review &amp; send Company-Issued Letterhead documents (Offer Letter, NDA) and track KYC uploads below.
+                  </div>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => router.replace("/onboarding?tab=tasks")}
+                className="px-3 py-1.5 rounded-xl bg-white border border-indigo-200 hover:bg-indigo-100/70 text-indigo-700 text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap"
+              >
+                <X className="w-3.5 h-3.5 shrink-0" />
+                <span>Clear Filter</span>
+              </button>
+            </div>
+          )}
+
+          <LifecycleDocumentsPanel
+            phase="ONBOARDING"
+            fixedEmployeeId={focusedEmployeeId || undefined}
+          />
+
+          <div className="bg-white rounded-2xl border border-slate-200/80 p-3 flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
                 onClick={() => setTaskView("kanban")}
-                className={`px-3.5 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 cursor-pointer ${
+                className={`px-3.5 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 cursor-pointer whitespace-nowrap ${
                   taskView === "kanban"
                     ? "bg-slate-900 text-white"
                     : "bg-slate-100 text-slate-600 hover:bg-slate-200"
                 }`}
               >
-                <LayoutGrid className="w-3.5 h-3.5" />
+                <LayoutGrid className="w-3.5 h-3.5 shrink-0" />
                 <span>Onboarding Stage Kanban</span>
               </button>
               <button
                 type="button"
                 onClick={() => setTaskView("table")}
-                className={`px-3.5 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 cursor-pointer ${
+                className={`px-3.5 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 cursor-pointer whitespace-nowrap ${
                   taskView === "table"
                     ? "bg-slate-900 text-white"
                     : "bg-slate-100 text-slate-600 hover:bg-slate-200"
                 }`}
               >
-                <List className="w-3.5 h-3.5" />
+                <List className="w-3.5 h-3.5 shrink-0" />
                 <span>Checklist Table Manager</span>
               </button>
             </div>
@@ -410,10 +488,10 @@ function OnboardingContent() {
                             <button
                               type="button"
                               onClick={() => advanceTaskStatus(t, next.id)}
-                              className="w-full py-1.5 px-3 rounded-lg bg-slate-900 hover:bg-indigo-600 text-white text-xs font-semibold flex items-center justify-center gap-1 cursor-pointer"
+                              className="w-full py-1.5 px-3 rounded-lg bg-slate-900 hover:bg-indigo-600 text-white text-xs font-semibold flex items-center justify-center gap-1 cursor-pointer whitespace-nowrap"
                             >
                               <span>Move to {next.label}</span>
-                              <ArrowRight className="w-3 h-3" />
+                              <ArrowRight className="w-3 h-3 shrink-0" />
                             </button>
                           )}
                         </div>
@@ -442,18 +520,28 @@ function OnboardingContent() {
         </div>
       )}
 
+      {/* 4. DOCUMENTS CHECKLIST */}
+      {activeTab === "documents" && (
+        <LifecycleDocumentsPanel phase="ONBOARDING" />
+      )}
+
       {/* Modal: Convert Onboarding Candidate to Employee */}
       {convertModal && (
         <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl shadow-xl border border-slate-200 w-full max-w-md overflow-hidden">
-            <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between">
-              <h3 className="font-bold text-slate-900 text-sm">
-                Convert Candidate to Employee
-              </h3>
+          <div className="bg-white rounded-2xl shadow-xl border border-slate-200 w-full max-w-lg max-h-[90vh] overflow-y-auto">
+            <div className="px-6 py-4 border-b border-indigo-100 bg-indigo-50/40 flex items-center justify-between">
+              <div>
+                <h3 className="font-bold text-slate-900 text-sm">
+                  Convert Candidate to Active Employee
+                </h3>
+                <p className="text-[11px] text-slate-500 mt-0.5">
+                  Creates an active Employee record and opens their Onboarding Checklist &amp; Letterhead documents
+                </p>
+              </div>
               <button
                 type="button"
                 onClick={() => setConvertModal(null)}
-                className="p-1.5 rounded-lg text-slate-400 hover:bg-slate-100 cursor-pointer"
+                className="p-1.5 rounded-lg text-slate-400 hover:bg-indigo-100/60 hover:text-indigo-700 cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -470,10 +558,10 @@ function OnboardingContent() {
                   onChange={(e) =>
                     setConvertModal({ ...convertModal, name: e.target.value })
                   }
-                  className="w-full px-3.5 py-2 rounded-xl border border-slate-200 text-sm font-semibold"
+                  className="h-10 w-full px-3.5 rounded-xl border border-slate-200 text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500"
                 />
               </div>
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs font-semibold uppercase text-slate-600 mb-1">
                     Department *
@@ -488,7 +576,7 @@ function OnboardingContent() {
                         department: e.target.value,
                       })
                     }
-                    className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm"
+                    className="h-10 w-full px-3 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500"
                   />
                 </div>
                 <div>
@@ -505,11 +593,96 @@ function OnboardingContent() {
                         designation: e.target.value,
                       })
                     }
-                    className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm"
+                    className="h-10 w-full px-3 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500"
                   />
                 </div>
               </div>
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold uppercase text-slate-600 mb-1">
+                    Employee Type *
+                  </label>
+                  <select
+                    value={convertModal.employeeType}
+                    onChange={(e) =>
+                      setConvertModal({
+                        ...convertModal,
+                        employeeType: e.target.value,
+                      })
+                    }
+                    className="h-10 w-full min-w-0 truncate whitespace-nowrap px-3 rounded-xl border border-slate-200 bg-white text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500"
+                  >
+                    <option value="Permanent">Permanent</option>
+                    <option value="Full-Time">Full-Time</option>
+                    <option value="Contract">Contract</option>
+                    <option value="Consultant">Consultant</option>
+                    <option value="Part-Time">Part-Time</option>
+                    <option value="Intern">Intern</option>
+                    <option value="Freelancer">Freelancer</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold uppercase text-slate-600 mb-1">
+                    Work Type *
+                  </label>
+                  <select
+                    value={convertModal.workType}
+                    onChange={(e) =>
+                      setConvertModal({
+                        ...convertModal,
+                        workType: e.target.value,
+                      })
+                    }
+                    className="h-10 w-full min-w-0 truncate whitespace-nowrap px-3 rounded-xl border border-slate-200 bg-white text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500"
+                  >
+                    <option value="On-Site">On-Site</option>
+                    <option value="Work From Home">Work From Home</option>
+                    <option value="Hybrid">Hybrid</option>
+                    <option value="Remote">Remote</option>
+                    <option value="Field">Field</option>
+                  </select>
+                </div>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold uppercase text-slate-600 mb-1">
+                    Gender
+                  </label>
+                  <select
+                    value={convertModal.gender}
+                    onChange={(e) =>
+                      setConvertModal({
+                        ...convertModal,
+                        gender: e.target.value,
+                      })
+                    }
+                    className="h-10 w-full min-w-0 truncate whitespace-nowrap px-3 rounded-xl border border-slate-200 bg-white text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500"
+                  >
+                    <option value="">Select Gender</option>
+                    <option value="Male">Male</option>
+                    <option value="Female">Female</option>
+                    <option value="Other">Other</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold uppercase text-slate-600 mb-1">
+                    Work / Personal Email
+                  </label>
+                  <input
+                    type="email"
+                    placeholder="name@company.com"
+                    value={convertModal.email}
+                    onChange={(e) =>
+                      setConvertModal({
+                        ...convertModal,
+                        email: e.target.value,
+                      })
+                    }
+                    className="h-10 w-full px-3 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500"
+                  />
+                </div>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs font-semibold uppercase text-slate-600 mb-1">
                     Monthly CTC / Salary (₹)
@@ -524,7 +697,7 @@ function OnboardingContent() {
                         monthlySalary: e.target.value,
                       })
                     }
-                    className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm font-bold"
+                    className="h-10 w-full px-3 rounded-xl border border-slate-200 text-sm font-bold focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500"
                   />
                 </div>
                 <div>
@@ -540,11 +713,11 @@ function OnboardingContent() {
                         joinDate: e.target.value,
                       })
                     }
-                    className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm"
+                    className="h-10 w-full px-3 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500"
                   />
                 </div>
               </div>
-              <div className="flex justify-end gap-2 pt-2">
+              <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
                 <button
                   type="button"
                   onClick={() => setConvertModal(null)}
@@ -555,7 +728,7 @@ function OnboardingContent() {
                 <button
                   type="submit"
                   disabled={converting}
-                  className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold cursor-pointer"
+                  className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 text-white text-sm font-semibold cursor-pointer transition-colors"
                 >
                   {converting ? "Creating Employee..." : "Create Active Employee"}
                 </button>

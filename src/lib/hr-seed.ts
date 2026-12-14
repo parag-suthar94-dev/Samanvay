@@ -1,8 +1,44 @@
 import { prisma } from "@/lib/prisma";
 
 let hrSeededCheck = false;
+let hrSeedInFlight: Promise<void> | null = null;
+
+// Idempotent insert: never create a second row with same module+category+title+employee+date.
+async function createHrRecordOnce(data: {
+  module: string;
+  category: string;
+  title: string;
+  employeeId?: string | null;
+  date?: string | null;
+  [k: string]: unknown;
+}) {
+  const exists = await prisma.hrRecord.findFirst({
+    where: {
+      module: data.module,
+      category: data.category,
+      title: data.title,
+      employeeId: data.employeeId ?? null,
+      date: data.date ?? null,
+    },
+    select: { id: true },
+  });
+  if (exists) return;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  await prisma.hrRecord.create({ data: data as any });
+}
 
 export async function ensureHrRecordsSeeded() {
+  if (hrSeededCheck) return;
+  // Serialize concurrent callers so parallel requests cannot double-seed.
+  if (!hrSeedInFlight) {
+    hrSeedInFlight = runHrSeed().finally(() => {
+      hrSeedInFlight = null;
+    });
+  }
+  return hrSeedInFlight;
+}
+
+async function runHrSeed() {
   if (hrSeededCheck) return;
   try {
     const count = await prisma.hrRecord.count();
@@ -487,7 +523,7 @@ export async function ensureHrRecordsSeeded() {
     ];
 
     for (const entry of seedEntries) {
-      await prisma.hrRecord.create({ data: entry });
+      await createHrRecordOnce(entry);
     }
 
     await ensureHorillaSubModuleSeeds();
@@ -765,7 +801,7 @@ async function ensureHorillaSubModuleSeeds() {
     ];
 
     for (const item of extraSeeds) {
-      await prisma.hrRecord.create({ data: item });
+      await createHrRecordOnce(item);
     }
 
     // Ensure at least 1 unvalidated & 1 overtime attendance record exists for current month so Horilla's tabs showcase real data

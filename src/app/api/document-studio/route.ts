@@ -9,10 +9,13 @@ import {
 } from "@/lib/rbac";
 import {
   DEFAULT_DOCUMENT_TEMPLATES,
+  derivePanFromGstin,
   normalizeHeadingStyle,
   type DocumentTemplate,
+  type OrganizationIdentity,
   type RecipientProfile,
 } from "@/lib/document-studio";
+import { getActiveOrganizationContext } from "@/lib/organization-store";
 import {
   LetterheadStoreError,
   deleteLetterheadTemplate,
@@ -156,9 +159,63 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
 
+  const orgCtx = await getActiveOrganizationContext({ explicitOrgId });
+  const activeOrg = orgCtx.activeOrganization;
+  const activeOrgContacts = Array.isArray(activeOrg.companyContacts)
+    ? activeOrg.companyContacts.map((c) => ({
+        id: c.id,
+        role: c.label || undefined,
+        label: c.label,
+        name: c.name,
+        phone: c.phone,
+        email: c.email,
+        isPrimary: c.isPrimary,
+      }))
+    : [];
+  const primaryContact =
+    activeOrgContacts.find((c) => c.isPrimary) || activeOrgContacts[0];
+  const fallbackPhone =
+    primaryContact?.phone ||
+    activeOrgContacts.find((c) => c.phone)?.phone ||
+    "";
+  const fallbackEmail =
+    primaryContact?.email ||
+    activeOrgContacts.find((c) => c.email)?.email ||
+    "";
+  const cleanGstin = (activeOrg.companyGstin || "").trim().toUpperCase();
+  const cleanTan = (activeOrg.companyTan || "").trim().toUpperCase();
+  const rawCin =
+    activeOrg.companyCin ||
+    (activeOrg as unknown as { cinNumber?: string | null }).cinNumber ||
+    "";
+  const cleanCin = String(rawCin).trim().toUpperCase();
+  const rawPan =
+    (activeOrg as unknown as { companyPan?: string | null }).companyPan || "";
+  const cleanPan =
+    String(rawPan).trim().toUpperCase() || derivePanFromGstin(cleanGstin);
+
+  const enrichedOrganization: OrganizationIdentity = {
+    brandName: activeOrg.brandName || "Samanvay",
+    companyName: activeOrg.companyName || "Samanvay Unified Operations",
+    companyTagline: activeOrg.companyTagline || "",
+    companyAddress: activeOrg.companyAddress || "",
+    companyLogo: activeOrg.companyLogo || null,
+    companyEmail: activeOrg.companyEmail || fallbackEmail,
+    companyPhone: activeOrg.companyPhone || fallbackPhone,
+    companyWebsite: activeOrg.companyWebsite || "",
+    companyTaxId: activeOrg.companyTaxId || "",
+    companyGstin: cleanGstin || null,
+    companyTan: cleanTan || null,
+    companyCin: cleanCin || null,
+    companyPan: cleanPan || null,
+    companyContacts: activeOrgContacts,
+    companyNameColor: activeOrg.payslipConfig.companyNameColor,
+    taglineColor: activeOrg.payslipConfig.taglineColor,
+  };
+
   const [lhBundle, rolePerms, rawEmployees, rawUsers, tplData] =
     await Promise.all([
-      loadLetterheadTemplates({ explicitOrgId }),
+      loadLetterheadTemplates({ org: enrichedOrganization, explicitOrgId }),
       prisma.rolePermission.findMany({ orderBy: { createdAt: "asc" } }),
       prisma.employee.findMany({
         orderBy: { empCode: "asc" },

@@ -1,18 +1,15 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma, ensureBootstrapped } from "@/lib/prisma";
 import {
+  CANONICAL_POLICY_CATEGORIES,
+  normalizePolicyCategory,
+} from "@/lib/policy-categories";
+import {
   createChangeApprovalRequest,
   getAccessContext,
 } from "@/lib/server-access";
 
-const DEFAULT_POLICY_CATEGORIES = [
-  "HR Handbook",
-  "NDA & Confidentiality",
-  "Leave & Attendance",
-  "Code of Conduct",
-  "IT & Security",
-  "POSH & Compliance",
-];
+const DEFAULT_POLICY_CATEGORIES: string[] = [...CANONICAL_POLICY_CATEGORIES];
 
 async function loadPolicyCategories(
   policyRows?: Array<{ category: string }>
@@ -28,7 +25,8 @@ async function loadPolicyCategories(
   const seen = new Set<string>();
   const categories: string[] = [];
   const pushUnique = (raw: string) => {
-    const trimmed = raw.trim();
+    const trimmed = normalizePolicyCategory(raw);
+    if (!raw.trim()) return;
     if (!trimmed) return;
     const key = trimmed.toLowerCase();
     if (seen.has(key)) return;
@@ -58,8 +56,8 @@ async function loadPolicyCategories(
 }
 
 async function ensureCustomCategorySaved(rawCategory: string) {
-  const clean = rawCategory.trim();
-  if (!clean) return;
+  if (!rawCategory.trim()) return;
+  const clean = normalizePolicyCategory(rawCategory);
   const { categories } = await loadPolicyCategories();
   const exists = categories.some(
     (c) => c.toLowerCase() === clean.toLowerCase()
@@ -105,7 +103,7 @@ export async function GET() {
     return {
       id: p.id,
       title: p.title,
-      category: p.category,
+      category: normalizePolicyCategory(p.category),
       version: p.version,
       effectiveDate: p.effectiveDate,
       summary: p.summary,
@@ -178,7 +176,8 @@ export async function POST(req: NextRequest) {
   }
 
   if (body.action === "ADD_CATEGORY") {
-    const name = String(body.name || "").trim();
+    const rawName = String(body.name || "").trim();
+    const name = rawName ? normalizePolicyCategory(rawName) : "";
     if (!name) {
       return NextResponse.json(
         { error: "Category name is required." },
@@ -236,7 +235,9 @@ export async function POST(req: NextRequest) {
 
   const id = body.id ? String(body.id) : null;
   const title = String(body.title || "").trim();
-  const category = String(body.category || "HR Handbook").trim();
+  const category = normalizePolicyCategory(
+    String(body.category || "HR Handbook")
+  );
   const version = String(body.version || "v1.0").trim();
   const effectiveDate = body.effectiveDate ? String(body.effectiveDate) : null;
   const summary = body.summary ? String(body.summary).trim() : null;
@@ -347,7 +348,9 @@ export async function DELETE(req: NextRequest) {
       select: { category: true },
     });
     const inUseCount = allPolicies.filter(
-      (p) => p.category.trim().toLowerCase() === catRecord.title.trim().toLowerCase()
+      (p) =>
+        normalizePolicyCategory(p.category).toLowerCase() ===
+        normalizePolicyCategory(catRecord.title).toLowerCase()
     ).length;
     if (inUseCount > 0) {
       return NextResponse.json(

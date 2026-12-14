@@ -90,11 +90,29 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    const rawClientType =
+      typeof body.clientType === "string"
+        ? body.clientType.trim().toLowerCase()
+        : "";
+    const isNativeClient =
+      rawClientType === "desktop" || rawClientType === "mobile";
+
     const session = await finalizeUserLoginSession(user.id);
-    const res = NextResponse.json({
+    const redirectTo =
+      rawClientType === "desktop" ? "/desktop-checkin" : session.redirectTo;
+    const payload: {
+      user: typeof session.sessionUser;
+      redirectTo: string;
+      token?: string;
+    } = {
       user: session.sessionUser,
-      redirectTo: session.redirectTo,
-    });
+      redirectTo,
+    };
+    if (isNativeClient) {
+      payload.token = session.token;
+    }
+
+    const res = NextResponse.json(payload);
     setAuthSessionCookie(res, session.token);
     return res;
   } catch (err) {

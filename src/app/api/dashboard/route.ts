@@ -25,6 +25,50 @@ import {
   normalizeMarkedDayCategory,
   projectMonthDayToYear,
 } from "@/lib/celebrations";
+import { normalizeLoanStage } from "@/lib/loan-engine";
+
+type DashboardNotificationCategory =
+  | "APPROVALS"
+  | "DOCUMENTS"
+  | "LOANS_PAYROLL"
+  | "ANNOUNCEMENTS";
+
+interface DashboardNotificationItem {
+  id: string;
+  category: DashboardNotificationCategory;
+  title: string;
+  message: string;
+  status: string;
+  createdAt: string;
+  href: string;
+  actionLabel?: string;
+  unread?: boolean;
+}
+
+function normalizeTargetRoles(input: unknown): string[] {
+  if (!Array.isArray(input)) return [];
+  const seen = new Set<string>();
+  const normalized: string[] = [];
+  for (const item of input) {
+    const role = String(item || "")
+      .trim()
+      .toUpperCase();
+    if (role && !seen.has(role)) {
+      seen.add(role);
+      normalized.push(role);
+    }
+  }
+  return normalized;
+}
+
+function parseTargetRolesJson(raw: string | null | undefined): string[] {
+  if (!raw) return [];
+  try {
+    return normalizeTargetRoles(JSON.parse(raw));
+  } catch {
+    return [];
+  }
+}
 
 export async function GET() {
   await ensureBootstrapped();
@@ -48,15 +92,43 @@ export async function GET() {
   const orgRelatedFilter =
     scopedEmpIds !== null ? { employeeId: { in: scopedEmpIds } } : {};
 
-  // 1. Announcements
-  const announcements = await prisma.announcement.findMany({
-    where: {
-      isActive: true,
-      OR: [{ expiresAt: null }, { expiresAt: "" }, { expiresAt: { gte: today } }],
-    },
-    orderBy: { createdAt: "desc" },
-    take: 10,
-  });
+  // 1. Announcements & Available Roles
+  const [rawAnnouncements, availableRoles] = await Promise.all([
+    prisma.announcement.findMany({
+      where: {
+        isActive: true,
+        OR: [
+          { expiresAt: null },
+          { expiresAt: "" },
+          { expiresAt: { gte: today } },
+        ],
+      },
+      orderBy: { createdAt: "desc" },
+      take: 50,
+    }),
+    prisma.rolePermission.findMany({
+      orderBy: { createdAt: "asc" },
+      select: {
+        roleName: true,
+        label: true,
+      },
+    }),
+  ]);
+
+  const userRoleUpper = String(ctx.role || "").trim().toUpperCase();
+  const isAdminUser = userRoleUpper === "ADMIN";
+  const announcements = rawAnnouncements
+    .map((ann) => ({
+      ...ann,
+      targetRoles: parseTargetRolesJson(ann.targetRolesJson),
+    }))
+    .filter((ann) => {
+      if (isAdminUser) return true;
+      return (
+        ann.targetRoles.length === 0 || ann.targetRoles.includes(userRoleUpper)
+      );
+    })
+    .slice(0, 10);
 
   // 2. Birthday, Employee Work Anniversary & Manually Marked Day Reminders
   const activeOrg = scope.orgCtx.activeOrganization;
@@ -552,6 +624,406 @@ export async function GET() {
     where: { id: "default" },
   });
 
+  // 11. Unified Role-Scoped Notifications Feed (capped at 40, newest-first)
+  const notifications: DashboardNotificationItem[] = [];
+
+  // 11a. APPROVALS notifications (pending + recent decisions for approvers, own history for employees)
+  if (canApproveAll) {
+    const [pendingReqRows, recentReviewedRows] = await Promise.all([
+      prisma.changeApprovalRequest.findMany({
+        where: { status: "PENDING" },
+        orderBy: { createdAt: "desc" },
+        take: 10,
+      }),
+      prisma.changeApprovalRequest.findMany({
+        where: { status: { in: ["APPROVED", "REJECTED"] } },
+        orderBy: { reviewedAt: "desc" },
+        take: 6,
+      }),
+    ]);
+    for (const r of [...pendingReqRows, ...recentReviewedRows]) {
+      const isPending = r.status === "PENDING";
+      notifications.push({
+        id: `approval-${r.id}`,
+        category: "APPROVALS",
+        title: r.title,
+        message: isPending
+          ? `Submitted by ${r.requesterName} (${r.requesterRole}) • ${r.module} (${r.actionType})`
+          : `${r.status === "APPROVED" ? "Approved" : "Rejected"}${
+              r.reviewedBy ? ` by ${r.reviewedBy}` : ""
+            }${r.reviewNote ? ` — "${r.reviewNote}"` : ""}`,
+        status: r.status,
+        createdAt: (r.reviewedAt || r.createdAt).toISOString(),
+        href: "/dashboard#approvals",
+        actionLabel: isPending ? "Review" : "Open",
+        unread: isPending,
+      });
+    }
+  } else {
+    const myReqRows = await prisma.changeApprovalRequest.findMany({
+      where: { requesterId: ctx.userId },
+      orderBy: { createdAt: "desc" },
+      take: 12,
+    });
+    for (const r of myReqRows) {
+      const isPending = r.status === "PENDING";
+      notifications.push({
+        id: `approval-${r.id}`,
+        category: "APPROVALS",
+        title: r.title,
+        message: isPending
+          ? `Pending Admin / Manager review • ${r.module} (${r.actionType})`
+          : `${r.status === "APPROVED" ? "Approved" : "Rejected"}${
+              r.reviewedBy ? ` by ${r.reviewedBy}` : ""
+            }${r.reviewNote ? ` — "${r.reviewNote}"` : ""}`,
+        status: r.status,
+        createdAt: (r.reviewedAt || r.createdAt).toISOString(),
+        href: "/dashboard#approvals",
+        actionLabel: "Open",
+        unread: !isPending && !r.requesterNotified,
+      });
+    }
+  }
+
+  // 11b. DOCUMENTS notifications (pending e-sign + recently issued vault documents)
+  if (ctx.documentAccess.canViewModule) {
+    const canSeeDocsAll =
+      ctx.isFullAccess ||
+      canSeeAllOnModule(ctx.moduleAccess, "documents", "vault", ctx.role) ||
+      canSeeAllOnModule(ctx.moduleAccess, "documents", "my-docs", ctx.role);
+
+    const allowedCats = Object.entries(ctx.documentAccess.categories)
+      .filter(([, p]) => p.view)
+      .map(([k]) => k);
+
+    const docBaseWhere = canSeeDocsAll
+      ? { ...orgRelatedFilter }
+      : ctx.selfEmployeeId && allowedCats.length > 0
+      ? {
+          employeeId: ctx.selfEmployeeId,
+          status: "APPROVED",
+          category: { in: allowedCats },
+        }
+      : null;
+
+    if (docBaseWhere) {
+      const [pendingESignDocs, recentVaultDocs] = await Promise.all([
+        prisma.employeeDocument.findMany({
+          where: {
+            ...docBaseWhere,
+            requiresESign: true,
+            eSignStatus: { not: "SIGNED" },
+          },
+          include: { employee: { select: { name: true } } },
+          orderBy: { createdAt: "desc" },
+          take: 8,
+        }),
+        prisma.employeeDocument.findMany({
+          where: docBaseWhere,
+          include: { employee: { select: { name: true } } },
+          orderBy: { createdAt: "desc" },
+          take: 6,
+        }),
+      ]);
+
+      const seenDocIds = new Set<string>();
+      for (const doc of pendingESignDocs) {
+        seenDocIds.add(doc.id);
+        const catLabel = doc.category.replace(/_/g, " ");
+        notifications.push({
+          id: `doc-esign-${doc.id}`,
+          category: "DOCUMENTS",
+          title: `E-Sign Required: ${doc.title}`,
+          message: `${doc.employee?.name ? `${doc.employee.name} • ` : ""}${catLabel}${
+            doc.eSignLabel ? ` • ${doc.eSignLabel}` : " • Awaiting digital signature"
+          }`,
+          status: "ACTION_REQUIRED",
+          createdAt: doc.createdAt.toISOString(),
+          href: "/documents",
+          actionLabel: "Sign Now",
+          unread: true,
+        });
+      }
+
+      for (const doc of recentVaultDocs) {
+        if (seenDocIds.has(doc.id)) continue;
+        const catLabel = doc.category.replace(/_/g, " ");
+        notifications.push({
+          id: `doc-vault-${doc.id}`,
+          category: "DOCUMENTS",
+          title: doc.title,
+          message: `${doc.employee?.name ? `${doc.employee.name} • ` : ""}${catLabel} • Issued by ${doc.uploadedByName}`,
+          status: doc.eSignStatus === "SIGNED" ? "APPROVED" : "INFO",
+          createdAt: doc.createdAt.toISOString(),
+          href: "/documents",
+          actionLabel: "Open",
+          unread: false,
+        });
+      }
+    }
+  }
+
+  // 11c. LOANS_PAYROLL notifications (actionable loans + latest PAID salary slip)
+  if (hasMod("payroll") || hasMod("salary-slip")) {
+    const canSeePayrollAll =
+      ctx.isFullAccess ||
+      canSeeAllOnModule(ctx.moduleAccess, "payroll", "dashboard", ctx.role) ||
+      canSeeAllOnModule(ctx.moduleAccess, "salary-slip", "payslips", ctx.role);
+
+    const loanWhere = canSeePayrollAll
+      ? {
+          ...orgRelatedFilter,
+          status: {
+            in: [
+              "REQUESTED",
+              "PENDING",
+              "PROPOSED",
+              "AWAITING_ESIGN",
+              "PENDING_DISBURSEMENT",
+              "APPROVED",
+            ],
+          },
+        }
+      : ctx.selfEmployeeId
+      ? {
+          employeeId: ctx.selfEmployeeId,
+          status: {
+            in: [
+              "PROPOSED",
+              "AWAITING_ESIGN",
+              "REQUESTED",
+              "PENDING",
+              "PENDING_DISBURSEMENT",
+              "APPROVED",
+            ],
+          },
+        }
+      : null;
+
+    if (loanWhere) {
+      const actionableLoans = await prisma.employeeLoan.findMany({
+        where: loanWhere,
+        include: { employee: { select: { name: true } } },
+        orderBy: { updatedAt: "desc" },
+        take: 8,
+      });
+
+      for (const loan of actionableLoans) {
+        const stage = normalizeLoanStage(loan.status);
+        const kindLabel =
+          loan.kind === "SALARY_ADVANCE" ? "Salary Advance" : "Employee Loan";
+        const amountLabel = `₹${(loan.principalAmount || 0).toLocaleString("en-IN")}`;
+        const empPrefix = loan.employee?.name ? `${loan.employee.name} • ` : "";
+
+        if (stage === "PROPOSED" || stage === "AWAITING_ESIGN") {
+          const isSelfLoan = loan.employeeId === ctx.selfEmployeeId;
+          notifications.push({
+            id: `loan-${loan.id}`,
+            category: "LOANS_PAYROLL",
+            title: `${kindLabel} Proposal: ${loan.title}`,
+            message: `${empPrefix}${amountLabel} (${loan.loanNumber}) — ${
+              stage === "AWAITING_ESIGN"
+                ? "Awaiting digital e-sign on sanction letter"
+                : "Awaiting requester decision & sanction e-sign"
+            }`,
+            status: "ACTION_REQUIRED",
+            createdAt: (loan.proposedAt || loan.updatedAt || loan.createdAt).toISOString(),
+            href: "/payroll?tab=loans-advances",
+            actionLabel:
+              stage === "AWAITING_ESIGN" && isSelfLoan ? "Sign Now" : "Review",
+            unread: true,
+          });
+        } else if (stage === "REQUESTED") {
+          notifications.push({
+            id: `loan-${loan.id}`,
+            category: "LOANS_PAYROLL",
+            title: `${kindLabel} Request: ${loan.title}`,
+            message: `${empPrefix}${amountLabel} (${loan.loanNumber}) — ${
+              canSeePayrollAll
+                ? "Awaiting Admin / Manager review & proposal"
+                : "Submitted for Admin / Manager review"
+            }`,
+            status: canSeePayrollAll ? "ACTION_REQUIRED" : "PENDING",
+            createdAt: (loan.updatedAt || loan.createdAt).toISOString(),
+            href: "/payroll?tab=loans-advances",
+            actionLabel: canSeePayrollAll ? "Review" : "Open",
+            unread: canSeePayrollAll,
+          });
+        } else if (stage === "PENDING_DISBURSEMENT") {
+          notifications.push({
+            id: `loan-${loan.id}`,
+            category: "LOANS_PAYROLL",
+            title: `Ready for Disbursement: ${loan.title}`,
+            message: `${empPrefix}${amountLabel} (${loan.loanNumber}) — Sanction signed & queued for payout`,
+            status: canSeePayrollAll ? "ACTION_REQUIRED" : "PENDING",
+            createdAt: (loan.employeeSignedAt || loan.updatedAt || loan.createdAt).toISOString(),
+            href: "/payroll?tab=loans-advances",
+            actionLabel: canSeePayrollAll ? "Review" : "Open",
+            unread: canSeePayrollAll,
+          });
+        }
+      }
+    }
+
+    // Latest PAID PayrollRecord salary slip notification(s)
+    const seenPayrollIds = new Set<string>();
+    if (ctx.selfEmployeeId) {
+      const latestSelfPaid = await prisma.payrollRecord.findMany({
+        where: { employeeId: ctx.selfEmployeeId, status: "PAID" },
+        orderBy: [{ month: "desc" }, { updatedAt: "desc" }],
+        take: 2,
+      });
+      for (const pr of latestSelfPaid) {
+        seenPayrollIds.add(pr.id);
+        notifications.push({
+          id: `payroll-${pr.id}`,
+          category: "LOANS_PAYROLL",
+          title: `Salary Slip Paid (${pr.month})`,
+          message: `Net payable ₹${(pr.netPayable || 0).toLocaleString("en-IN", {
+            maximumFractionDigits: 2,
+          })}${pr.paidDate ? ` • Paid on ${pr.paidDate}` : ""}`,
+          status: "PAID",
+          createdAt: (pr.updatedAt || pr.createdAt).toISOString(),
+          href: "/salary-slips",
+          actionLabel: "View Slip",
+          unread: false,
+        });
+      }
+    }
+
+    if (canSeePayrollAll) {
+      const recentOrgPaid = await prisma.payrollRecord.findMany({
+        where: { status: "PAID", ...orgRelatedFilter },
+        include: { employee: { select: { name: true } } },
+        orderBy: { updatedAt: "desc" },
+        take: 4,
+      });
+      for (const pr of recentOrgPaid) {
+        if (seenPayrollIds.has(pr.id)) continue;
+        seenPayrollIds.add(pr.id);
+        notifications.push({
+          id: `payroll-${pr.id}`,
+          category: "LOANS_PAYROLL",
+          title: `Salary Slip Paid: ${pr.employee?.name || "Employee"} (${pr.month})`,
+          message: `Net payable ₹${(pr.netPayable || 0).toLocaleString("en-IN", {
+            maximumFractionDigits: 2,
+          })}${pr.paidDate ? ` • Paid on ${pr.paidDate}` : ""}`,
+          status: "PAID",
+          createdAt: (pr.updatedAt || pr.createdAt).toISOString(),
+          href: "/salary-slips",
+          actionLabel: "View Slip",
+          unread: false,
+        });
+      }
+    }
+  }
+
+  // 11d. ANNOUNCEMENTS notifications (deduplicated active announcements + upcoming 7d birthdays/anniversaries/holidays)
+  const seenAnnKeys = new Set<string>();
+  for (const ann of announcements) {
+    const key = `${(ann.title || "")
+      .trim()
+      .toLowerCase()
+      .replace(/\s+/g, " ")}::${(ann.message || "")
+      .trim()
+      .toLowerCase()
+      .replace(/\s+/g, " ")}`;
+    if (seenAnnKeys.has(key)) continue;
+    seenAnnKeys.add(key);
+    notifications.push({
+      id: `ann-${ann.id}`,
+      category: "ANNOUNCEMENTS",
+      title: ann.title,
+      message: `${ann.message}${ann.createdBy ? ` — ${ann.createdBy}` : ""}`,
+      status: ann.priority === "IMPORTANT" ? "ACTION_REQUIRED" : "INFO",
+      createdAt: ann.createdAt.toISOString(),
+      href: "/dashboard",
+      actionLabel: "Open",
+      unread: ann.priority === "IMPORTANT",
+    });
+  }
+
+  for (const b of birthdays) {
+    if (b.daysAway >= 0 && b.daysAway <= 7) {
+      notifications.push({
+        id: `bday-${b.id}`,
+        category: "ANNOUNCEMENTS",
+        title: `Birthday: ${b.name}`,
+        message: `${
+          b.daysAway === 0
+            ? "Celebrating today!"
+            : b.daysAway === 1
+            ? "Tomorrow"
+            : `In ${b.daysAway} days (${b.dateLabel})`
+        } • ${b.designation} (${b.department})`,
+        status: "INFO",
+        createdAt: now.toISOString(),
+        href: "/holidays?tab=celebrations-calendar",
+        actionLabel: "Open",
+        unread: b.daysAway === 0,
+      });
+    }
+  }
+
+  for (const a of anniversaries) {
+    if (a.daysAway >= 0 && a.daysAway <= 7) {
+      notifications.push({
+        id: `anniv-${a.id}`,
+        category: "ANNOUNCEMENTS",
+        title: `Work Anniversary: ${a.name} (${a.yearsCompleted} Yr${
+          a.yearsCompleted === 1 ? "" : "s"
+        })`,
+        message: `${
+          a.daysAway === 0
+            ? "Celebrating today!"
+            : a.daysAway === 1
+            ? "Tomorrow"
+            : `In ${a.daysAway} days (${a.dateLabel})`
+        } • ${a.designation} (${a.department})`,
+        status: "INFO",
+        createdAt: now.toISOString(),
+        href: "/holidays?tab=celebrations-calendar",
+        actionLabel: "Open",
+        unread: a.daysAway === 0,
+      });
+    }
+  }
+
+  if (hasMod("holidays")) {
+    const upcomingSevenDayHolidays = await prisma.holiday.findMany({
+      where: { date: { gte: today } },
+      orderBy: { date: "asc" },
+      take: 10,
+    });
+    for (const h of upcomingSevenDayHolidays) {
+      const daysAway = daysUntilExactDate(h.date, now);
+      if (daysAway !== null && daysAway >= 0 && daysAway <= 7) {
+        notifications.push({
+          id: `holiday-${h.id}`,
+          category: "ANNOUNCEMENTS",
+          title: `Upcoming Holiday: ${h.name}`,
+          message: `${
+            daysAway === 0
+              ? "Today"
+              : daysAway === 1
+              ? "Tomorrow"
+              : `In ${daysAway} days`
+          } (${h.date})${h.notes ? ` • ${h.notes}` : ""}`,
+          status: "INFO",
+          createdAt: now.toISOString(),
+          href: "/holidays?tab=public-holidays",
+          actionLabel: "Open",
+          unread: daysAway === 0,
+        });
+      }
+    }
+  }
+
+  notifications.sort(
+    (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+  );
+  const cappedNotifications = notifications.slice(0, 40);
+
   return NextResponse.json({
     user: {
       name: ctx.userName,
@@ -560,6 +1032,7 @@ export async function GET() {
       dataScope: ctx.dataScope,
     },
     workingDays: parseWorkingDays(policyRow?.workingDays),
+    availableRoles,
     announcements,
     celebrations: {
       birthdays,
@@ -577,6 +1050,7 @@ export async function GET() {
       status: r.status,
       createdAt: r.createdAt,
     })),
+    notifications: cappedNotifications,
     widgets,
   });
 }
@@ -599,6 +1073,7 @@ export async function POST(req: NextRequest) {
     ? String(body.priority).toUpperCase()
     : "INFO";
   const expiresAt = body.expiresAt ? String(body.expiresAt) : null;
+  const targetRoles = normalizeTargetRoles(body.targetRoles);
 
   if (!title || !message) {
     return NextResponse.json(
@@ -612,13 +1087,22 @@ export async function POST(req: NextRequest) {
       title,
       message,
       priority,
+      targetRolesJson: JSON.stringify(targetRoles),
       expiresAt,
       isActive: true,
       createdBy: `${ctx.userName} (${ctx.role})`,
     },
   });
 
-  return NextResponse.json({ announcement: created }, { status: 201 });
+  return NextResponse.json(
+    {
+      announcement: {
+        ...created,
+        targetRoles,
+      },
+    },
+    { status: 201 }
+  );
 }
 
 export async function DELETE(req: NextRequest) {

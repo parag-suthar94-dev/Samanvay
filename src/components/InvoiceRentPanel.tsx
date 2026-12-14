@@ -27,6 +27,7 @@ import {
   Eye,
 } from "lucide-react";
 import { useWorkspaceSession } from "@/components/AppShell";
+import MobileFilterBar from "@/components/MobileFilterBar";
 import { canWriteOnRoute } from "@/lib/rbac";
 import {
   computeRentTdsAmount,
@@ -764,27 +765,27 @@ export default function InvoiceRentPanel() {
           <Link
             href="/payroll?tab=rent"
             data-ro-keep="true"
-            className="inline-flex items-center gap-1.5 rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-1.5 text-xs font-medium text-indigo-700 hover:bg-indigo-100"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-1.5 text-xs font-medium text-indigo-700 hover:bg-indigo-100 whitespace-nowrap shrink-0"
           >
-            <ExternalLink className="h-3.5 w-3.5" />
+            <ExternalLink className="h-3.5 w-3.5 shrink-0" />
             Payroll (Rent Only)
           </Link>
           <button
             type="button"
             onClick={() => void loadProperties(selectedPropertyId)}
             data-ro-keep="true"
-            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap shrink-0"
           >
-            <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} />
+            <RefreshCw className={`h-3.5 w-3.5 shrink-0 ${loading ? "animate-spin" : ""}`} />
             Refresh
           </button>
           {canWrite && (
             <button
               type="button"
               onClick={openCreateModal}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3.5 py-1.5 text-xs font-medium text-white shadow-sm hover:bg-indigo-700"
+              className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3.5 py-1.5 text-xs font-medium text-white shadow-sm hover:bg-indigo-700 whitespace-nowrap shrink-0"
             >
-              <Plus className="h-3.5 w-3.5" />
+              <Plus className="h-3.5 w-3.5 shrink-0" />
               Add Rented Property / Item
             </button>
           )}
@@ -861,35 +862,53 @@ export default function InvoiceRentPanel() {
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
         {/* Left: Properties & Items List */}
         <div className="lg:col-span-4 rounded-xl border border-slate-200 bg-white shadow-sm overflow-hidden">
-          <div className="p-3 border-b border-slate-100 space-y-2.5 bg-slate-50/70">
-            <div className="relative">
-              <Search className="h-3.5 w-3.5 text-slate-400 absolute left-2.5 top-2.5" />
-              <input
-                type="text"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Filter properties, items, city..."
-                data-ro-keep="true"
-                className="w-full rounded-lg border border-slate-200 bg-white pl-8 pr-3 py-1.5 text-xs text-slate-800"
-              />
-            </div>
-            <div className="flex gap-1">
-              {(["ALL", "PROPERTY", "ITEM"] as const).map((t) => (
-                <button
-                  key={t}
-                  type="button"
-                  onClick={() => setTypeFilter(t)}
-                  data-ro-keep="true"
-                  className={`flex-1 rounded-md py-1 text-[11px] font-medium border ${
-                    typeFilter === t
-                      ? "bg-indigo-600 text-white border-indigo-600"
-                      : "bg-white text-slate-600 border-slate-200 hover:bg-slate-50"
-                  }`}
-                >
-                  {t === "ALL" ? "All" : t === "PROPERTY" ? "Properties" : "Items"}
-                </button>
-              ))}
-            </div>
+          <div className="p-3 border-b border-slate-100 bg-slate-50/70">
+            <MobileFilterBar
+              activeFilterCount={typeFilter !== "ALL" ? 1 : 0}
+              searchSlot={
+                <div className="relative">
+                  <Search className="h-3.5 w-3.5 text-slate-400 absolute left-2.5 top-2.5" />
+                  <input
+                    type="text"
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    placeholder="Filter properties, items, city..."
+                    data-ro-keep="true"
+                    className="w-full rounded-lg border border-slate-200 bg-white pl-8 pr-3 py-1.5 text-xs text-slate-800"
+                  />
+                </div>
+              }
+              primaryActionSlot={
+                canWrite ? (
+                  <button
+                    type="button"
+                    onClick={openCreateModal}
+                    className="sm:hidden inline-flex items-center gap-1 rounded-lg bg-indigo-600 px-2.5 py-2 text-xs font-medium text-white shadow-xs hover:bg-indigo-700 whitespace-nowrap"
+                  >
+                    <Plus className="h-3.5 w-3.5 shrink-0" />
+                    Add
+                  </button>
+                ) : undefined
+              }
+            >
+              <div className="flex gap-1 w-full">
+                {(["ALL", "PROPERTY", "ITEM"] as const).map((t) => (
+                  <button
+                    key={t}
+                    type="button"
+                    onClick={() => setTypeFilter(t)}
+                    data-ro-keep="true"
+                    className={`flex-1 rounded-md py-1 text-[11px] font-medium border ${
+                      typeFilter === t
+                        ? "bg-indigo-600 text-white border-indigo-600"
+                        : "bg-white text-slate-600 border-slate-200 hover:bg-slate-50"
+                    }`}
+                  >
+                    {t === "ALL" ? "All" : t === "PROPERTY" ? "Properties" : "Items"}
+                  </button>
+                ))}
+              </div>
+            </MobileFilterBar>
           </div>
 
           <div className="divide-y divide-slate-100 max-h-[680px] overflow-y-auto">
@@ -904,9 +923,9 @@ export default function InvoiceRentPanel() {
                   <button
                     type="button"
                     onClick={openCreateModal}
-                    className="inline-flex items-center gap-1 rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-medium text-white"
+                    className="inline-flex items-center gap-1 rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-medium text-white whitespace-nowrap"
                   >
-                    <Plus className="h-3.5 w-3.5" /> Add First Rent Entry
+                    <Plus className="h-3.5 w-3.5 shrink-0" /> Add First Rent Entry
                   </button>
                 )}
               </div>
@@ -1063,17 +1082,17 @@ export default function InvoiceRentPanel() {
                       <button
                         type="button"
                         onClick={() => openEditModal(selectedProperty)}
-                        className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                        className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap shrink-0"
                       >
-                        <Edit3 className="h-3.5 w-3.5" />
+                        <Edit3 className="h-3.5 w-3.5 shrink-0" />
                         Edit
                       </button>
                       <button
                         type="button"
                         onClick={() => void handleDeleteProperty(selectedProperty)}
-                        className="inline-flex items-center gap-1 rounded-lg border border-rose-200 bg-rose-50 px-2.5 py-1.5 text-xs font-medium text-rose-700 hover:bg-rose-100"
+                        className="inline-flex items-center gap-1 rounded-lg border border-rose-200 bg-rose-50 px-2.5 py-1.5 text-xs font-medium text-rose-700 hover:bg-rose-100 whitespace-nowrap shrink-0"
                       >
-                        <Trash2 className="h-3.5 w-3.5" />
+                        <Trash2 className="h-3.5 w-3.5 shrink-0" />
                         Delete
                       </button>
                     </div>
@@ -1198,13 +1217,13 @@ export default function InvoiceRentPanel() {
                         type="button"
                         onClick={() => setDetailTab(tab.id)}
                         data-ro-keep="true"
-                        className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition ${
+                        className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium whitespace-nowrap shrink-0 transition ${
                           active
                             ? "bg-indigo-600 text-white shadow-sm"
                             : "text-slate-600 hover:bg-white hover:text-slate-900"
                         }`}
                       >
-                        <Icon className="h-3.5 w-3.5" />
+                        <Icon className="h-3.5 w-3.5 shrink-0" />
                         {tab.label}
                       </button>
                     );
@@ -1240,7 +1259,7 @@ export default function InvoiceRentPanel() {
                               onChange={(e) =>
                                 setLegalCategory(e.target.value as RentDocCategory)
                               }
-                              className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs"
+                              className="w-full min-w-0 max-w-full truncate whitespace-nowrap rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs"
                             >
                               <option value="AGREEMENT">Rent Agreement</option>
                               <option value="POLICE_VERIFICATION">
@@ -1291,7 +1310,7 @@ export default function InvoiceRentPanel() {
                                 onChange={(e) =>
                                   setUploadPaidBy(e.target.value as PaidByParty)
                                 }
-                                className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs"
+                                className="w-full min-w-0 max-w-full truncate whitespace-nowrap rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs"
                               >
                                 <option value="ORGANIZATION">Organization</option>
                                 <option value="OWNER">Owner</option>
@@ -1314,8 +1333,8 @@ export default function InvoiceRentPanel() {
                         </div>
 
                         <div className="sm:col-span-2 lg:col-span-1 flex items-end">
-                          <label className="w-full cursor-pointer inline-flex items-center justify-center gap-1.5 rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-indigo-700">
-                            <Upload className="h-3.5 w-3.5" />
+                          <label className="w-full cursor-pointer inline-flex items-center justify-center gap-1.5 rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-indigo-700 whitespace-nowrap">
+                            <Upload className="h-3.5 w-3.5 shrink-0" />
                             {saving ? "Uploading..." : "Choose File(s)"}
                             <input
                               type="file"
@@ -1359,9 +1378,9 @@ export default function InvoiceRentPanel() {
                           type="button"
                           onClick={toggleSelectAllTabDocs}
                           data-ro-keep="true"
-                          className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                          className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap shrink-0"
                         >
-                          <CheckSquare className="h-3.5 w-3.5 text-indigo-600" />
+                          <CheckSquare className="h-3.5 w-3.5 text-indigo-600 shrink-0" />
                           {allTabDocsSelected ? "Deselect All" : "Select All"} (
                           {selectedVisibleIds.length}/{currentTabDocs.length})
                         </button>
@@ -1375,7 +1394,7 @@ export default function InvoiceRentPanel() {
                           value={monthFilter}
                           onChange={(e) => setMonthFilter(e.target.value)}
                           data-ro-keep="true"
-                          className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs text-slate-700"
+                          className="min-w-0 max-w-full truncate whitespace-nowrap rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs text-slate-700"
                         >
                           <option value="ALL">All Months</option>
                           {availableMonths.map((m) => (
@@ -1391,7 +1410,7 @@ export default function InvoiceRentPanel() {
                           value={bundleCategoryFilter}
                           onChange={(e) => setBundleCategoryFilter(e.target.value)}
                           data-ro-keep="true"
-                          className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs text-slate-700"
+                          className="min-w-0 max-w-full truncate whitespace-nowrap rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs text-slate-700"
                         >
                           <option value="ALL">All Categories</option>
                           <option value="AGREEMENT">Rent Agreement</option>
@@ -1423,9 +1442,9 @@ export default function InvoiceRentPanel() {
                         )
                       }
                       data-ro-keep="true"
-                      className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-medium text-white shadow-sm hover:bg-emerald-700 disabled:opacity-50"
+                      className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-medium text-white shadow-sm hover:bg-emerald-700 whitespace-nowrap shrink-0 disabled:opacity-50"
                     >
-                      <Download className="h-3.5 w-3.5" />
+                      <Download className="h-3.5 w-3.5 shrink-0" />
                       {exportingPdf
                         ? "Merging PDF..."
                         : `Download Selected as PDF (${selectedVisibleIds.length})`}
@@ -1588,9 +1607,9 @@ export default function InvoiceRentPanel() {
                                 type="button"
                                 onClick={() => setPreviewDoc(doc)}
                                 data-ro-keep="true"
-                                className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-medium text-slate-700 hover:bg-slate-100"
+                                className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-medium text-slate-700 hover:bg-slate-100 whitespace-nowrap shrink-0"
                               >
-                                <Eye className="h-3 w-3" />
+                                <Eye className="h-3 w-3 shrink-0" />
                                 View
                               </button>
                               <button
@@ -1602,9 +1621,9 @@ export default function InvoiceRentPanel() {
                                   )
                                 }
                                 data-ro-keep="true"
-                                className="inline-flex items-center gap-1 rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-[11px] font-medium text-emerald-700 hover:bg-emerald-100"
+                                className="inline-flex items-center gap-1 rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-[11px] font-medium text-emerald-700 hover:bg-emerald-100 whitespace-nowrap shrink-0"
                               >
-                                <Download className="h-3 w-3" />
+                                <Download className="h-3 w-3 shrink-0" />
                                 Download PDF
                               </button>
                               {canWrite && (
@@ -1660,7 +1679,7 @@ export default function InvoiceRentPanel() {
                     onChange={(e) =>
                       setForm({ ...form, itemType: e.target.value as RentItemType })
                     }
-                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"
+                    className="w-full min-w-0 max-w-full truncate whitespace-nowrap rounded-lg border border-slate-300 px-3 py-2 text-xs"
                   >
                     <option value="PROPERTY">Property / Office / Warehouse</option>
                     <option value="ITEM">Rented Item / Equipment</option>
@@ -1883,7 +1902,7 @@ export default function InvoiceRentPanel() {
                       onChange={(e) =>
                         setForm({ ...form, tdsMode: e.target.value as RentTdsMode })
                       }
-                      className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
+                      className="w-full min-w-0 max-w-full truncate whitespace-nowrap rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
                     >
                       <option value="PERCENTAGE">Percentage (%)</option>
                       <option value="AMOUNT">Fixed Amount (₹)</option>
@@ -1954,7 +1973,7 @@ export default function InvoiceRentPanel() {
                         maintenancePaidBy: e.target.value as PaidByParty,
                       })
                     }
-                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"
+                    className="w-full min-w-0 max-w-full truncate whitespace-nowrap rounded-lg border border-slate-300 px-3 py-2 text-xs"
                   >
                     <option value="ORGANIZATION">Organization</option>
                     <option value="OWNER">Owner</option>
@@ -1972,7 +1991,7 @@ export default function InvoiceRentPanel() {
                         electricityPaidBy: e.target.value as PaidByParty,
                       })
                     }
-                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"
+                    className="w-full min-w-0 max-w-full truncate whitespace-nowrap rounded-lg border border-slate-300 px-3 py-2 text-xs"
                   >
                     <option value="ORGANIZATION">Organization</option>
                     <option value="OWNER">Owner</option>
@@ -1990,7 +2009,7 @@ export default function InvoiceRentPanel() {
                         municipalTaxPaidBy: e.target.value as PaidByParty,
                       })
                     }
-                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"
+                    className="w-full min-w-0 max-w-full truncate whitespace-nowrap rounded-lg border border-slate-300 px-3 py-2 text-xs"
                   >
                     <option value="OWNER">Owner</option>
                     <option value="ORGANIZATION">Organization</option>
@@ -2015,14 +2034,14 @@ export default function InvoiceRentPanel() {
                 <button
                   type="button"
                   onClick={() => setShowModal(false)}
-                  className="rounded-lg border border-slate-300 px-4 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                  className="rounded-lg border border-slate-300 px-4 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
                   disabled={saving}
-                  className="rounded-lg bg-indigo-600 px-4 py-2 text-xs font-medium text-white hover:bg-indigo-700 disabled:opacity-50"
+                  className="rounded-lg bg-indigo-600 px-4 py-2 text-xs font-medium text-white hover:bg-indigo-700 whitespace-nowrap disabled:opacity-50"
                 >
                   {saving
                     ? "Saving..."
@@ -2063,9 +2082,9 @@ export default function InvoiceRentPanel() {
                     )
                   }
                   data-ro-keep="true"
-                  className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-emerald-700"
+                  className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-emerald-700 whitespace-nowrap shrink-0"
                 >
-                  <Download className="h-3.5 w-3.5" />
+                  <Download className="h-3.5 w-3.5 shrink-0" />
                   Download as PDF
                 </button>
                 <button

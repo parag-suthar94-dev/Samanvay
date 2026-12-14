@@ -52,6 +52,7 @@ export interface HrSubTabConfig {
   label: string;
   heading?: string;
   description?: string;
+  employeeDescription?: string;
   addButtonLabel?: string;
   titleLabel?: string;
   subtitleLabel?: string;
@@ -82,6 +83,7 @@ interface Props {
   subTabs?: HrSubTabConfig[];
   heading: string;
   description: string;
+  employeeDescription?: string;
   addButtonLabel: string;
   titleLabel?: string;
   subtitleLabel?: string;
@@ -135,6 +137,7 @@ export default function HrRecordsManager({
   subTabs,
   heading,
   description,
+  employeeDescription,
   addButtonLabel,
   titleLabel = "Title / Name",
   subtitleLabel = "Details / Notes",
@@ -198,7 +201,11 @@ export default function HrRecordsManager({
 
   const effCategory = activeSubCfg?.category || category;
   const effHeading = activeSubCfg?.heading || heading;
-  const effDesc = activeSubCfg?.description || description;
+  const effDesc =
+    !canDirectWriteAll &&
+    (activeSubCfg?.employeeDescription || employeeDescription)
+      ? (activeSubCfg?.employeeDescription || employeeDescription)!
+      : activeSubCfg?.description || description;
   const rawAddLabel = activeSubCfg?.addButtonLabel || addButtonLabel;
   const isActiveCatRequestable =
     activeSubCfg?.allowRequest ??
@@ -596,7 +603,7 @@ export default function HrRecordsManager({
                   setStatusFilter("ALL");
                   setSelectedIds([]);
                 }}
-                className={`px-3.5 py-2 rounded-xl text-xs font-semibold flex items-center gap-2 transition cursor-pointer ${
+                className={`h-8 px-3.5 rounded-xl text-xs font-semibold inline-flex items-center gap-2 whitespace-nowrap shrink-0 transition cursor-pointer ${
                   active
                     ? "bg-indigo-600 text-white shadow-2xs"
                     : "text-slate-600 hover:bg-slate-100"
@@ -648,7 +655,7 @@ export default function HrRecordsManager({
                         ]
                       )
                     }
-                    className="px-3 py-1.5 rounded-xl border border-indigo-200 bg-indigo-50/70 hover:bg-indigo-100 text-xs font-semibold text-indigo-700 flex items-center gap-1.5 cursor-pointer"
+                    className="h-8 px-3 rounded-xl border border-indigo-200 bg-indigo-50/70 hover:bg-indigo-100 text-xs font-semibold text-indigo-700 inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
                   >
                     <FileSpreadsheet className="w-3.5 h-3.5" />
                     <span>Sample CSV</span>
@@ -663,7 +670,7 @@ export default function HrRecordsManager({
                   <button
                     type="button"
                     onClick={() => fileInputRef.current?.click()}
-                    className="px-3 py-1.5 rounded-xl border border-slate-200 hover:bg-slate-50 text-xs font-semibold text-slate-700 flex items-center gap-1.5 cursor-pointer"
+                    className="h-8 px-3 rounded-xl border border-slate-200 hover:bg-slate-50 text-xs font-semibold text-slate-700 inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
                   >
                     <Upload className="w-3.5 h-3.5 text-indigo-600" />
                     <span>Import CSV</span>
@@ -673,7 +680,7 @@ export default function HrRecordsManager({
                     type="button"
                     data-ro-keep="true"
                     onClick={exportCSV}
-                    className="px-3 py-1.5 rounded-xl border border-slate-200 hover:bg-slate-50 text-xs font-semibold text-slate-700 flex items-center gap-1.5 cursor-pointer"
+                    className="h-8 px-3 rounded-xl border border-slate-200 hover:bg-slate-50 text-xs font-semibold text-slate-700 inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
                   >
                     <Download className="w-3.5 h-3.5" />
                     <span>Export CSV</span>
@@ -684,7 +691,7 @@ export default function HrRecordsManager({
                 <button
                   type="button"
                   onClick={openNew}
-                  className="px-3.5 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
+                  className="h-8 px-3.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
                 >
                   <Plus className="w-3.5 h-3.5" />
                   <span>{effAddLabel}</span>
@@ -703,7 +710,7 @@ export default function HrRecordsManager({
               placeholder="Search title, notes, employee, department..."
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              className="w-full pl-8 pr-3 py-1.5 rounded-xl border border-slate-200 bg-white text-xs"
+              className="w-full h-8 pl-8 pr-3 rounded-xl border border-slate-200 bg-white text-xs"
             />
           </div>
 
@@ -732,8 +739,8 @@ export default function HrRecordsManager({
               </div>
             )}
 
-            <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl border border-slate-200 bg-white text-xs">
-              <Layers className="w-3.5 h-3.5 text-slate-400" />
+            <div className="h-8 inline-flex items-center gap-1.5 px-2.5 rounded-xl border border-slate-200 bg-white text-xs whitespace-nowrap shrink-0">
+              <Layers className="w-3.5 h-3.5 text-slate-400 shrink-0" />
               <span className="text-slate-500">Group By:</span>
               <select
                 value={groupBy}
@@ -742,7 +749,7 @@ export default function HrRecordsManager({
                     e.target.value as "NONE" | "STATUS" | "DEPARTMENT"
                   )
                 }
-                className="font-semibold text-slate-700 bg-transparent focus:outline-none"
+                className="h-full font-semibold text-slate-700 bg-transparent focus:outline-none cursor-pointer"
               >
                 <option value="NONE">None</option>
                 <option value="STATUS">Status</option>
@@ -755,7 +762,7 @@ export default function HrRecordsManager({
             <select
               value={statusFilter}
               onChange={(e) => setStatusFilter(e.target.value)}
-              className="px-3 py-1.5 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-700"
+              className="h-8 px-3 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-700 whitespace-nowrap shrink-0 cursor-pointer"
             >
               <option value="ALL">All Status ({records.length})</option>
               {effStatusOptions.map((st) => (
@@ -786,8 +793,10 @@ export default function HrRecordsManager({
                     />
                   </th>
                 )}
-                <th className="py-3 px-4">{effTitleLabel}</th>
-                {effShowEmployee && <th className="py-3 px-4">Employee</th>}
+                <th className="py-3 px-4 min-w-[140px]">{effTitleLabel}</th>
+                {effShowEmployee && (
+                  <th className="py-3 px-4 min-w-[140px]">Employee</th>
+                )}
                 {effAmountLabel && (
                   <th className="py-3 px-4">{effAmountLabel}</th>
                 )}
@@ -853,7 +862,7 @@ export default function HrRecordsManager({
                               />
                             </td>
                           )}
-                          <td className="py-3.5 px-4">
+                          <td className="py-3.5 px-4 min-w-[140px]">
                             <div className="font-semibold text-slate-900">
                               {rec.title}
                             </div>
@@ -865,7 +874,7 @@ export default function HrRecordsManager({
                           </td>
 
                           {effShowEmployee && (
-                            <td className="py-3.5 px-4 text-xs">
+                            <td className="py-3.5 px-4 text-xs min-w-[140px]">
                               {rec.employee ? (
                                 <div>
                                   <div className="font-semibold text-slate-800">

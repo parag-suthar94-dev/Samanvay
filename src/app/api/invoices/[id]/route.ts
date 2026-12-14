@@ -137,8 +137,19 @@ export async function PATCH(
     const updated = await prisma.workspaceInvoice.update({
       where: { id },
       data: {
+        ...(body.docType !== undefined
+          ? {
+              docType:
+                String(body.docType).toUpperCase() === "CRN" ? "CRN" : "INV",
+            }
+          : {}),
         ...(body.invoiceNumber !== undefined
           ? { invoiceNumber: String(body.invoiceNumber).trim() }
+          : {}),
+        ...(body.gstMetaJson !== undefined
+          ? { gstMetaJson: String(body.gstMetaJson) }
+          : body.gstMeta !== undefined
+          ? { gstMetaJson: JSON.stringify(body.gstMeta || {}) }
           : {}),
         ...(body.status !== undefined
           ? { status: String(body.status).toUpperCase() }

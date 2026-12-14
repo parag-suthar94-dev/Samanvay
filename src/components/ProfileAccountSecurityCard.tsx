@@ -297,10 +297,10 @@ export function ProfileAccountSecurityCard({
 
         {account && (
           <div className="flex flex-wrap items-center gap-2 text-xs">
-            <span className="px-2.5 py-1 rounded-full bg-white border border-slate-200 font-semibold text-slate-700 font-mono">
+            <span className="px-2.5 py-1 rounded-full bg-white border border-slate-200 font-semibold text-slate-700 font-mono whitespace-nowrap">
               {account.email}
             </span>
-            <span className="px-2 py-1 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200 font-bold uppercase text-[10px]">
+            <span className="px-2 py-1 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200 font-bold uppercase text-[10px] whitespace-nowrap">
               {account.role}
             </span>
           </div>
@@ -323,18 +323,18 @@ export function ProfileAccountSecurityCard({
       ) : (
         <div className="p-6 grid grid-cols-1 lg:grid-cols-2 gap-6">
           {/* PANEL 1: REQUEST LOGIN EMAIL CHANGE */}
-          <div className="rounded-2xl border border-slate-200 bg-slate-50/50 p-5 space-y-4">
+          <div className="min-w-0 rounded-2xl border border-slate-200 bg-slate-50/50 p-5 space-y-4">
             <div className="flex items-start justify-between gap-2">
-              <div>
+              <div className="min-w-0">
                 <h4 className="text-sm font-bold text-slate-900 flex items-center gap-1.5">
-                  <Mail className="w-4 h-4 text-indigo-600" />
+                  <Mail className="w-4 h-4 text-indigo-600 shrink-0" />
                   <span>Change Login Email</span>
                 </h4>
                 <p className="text-[11px] text-slate-500 mt-0.5">
                   Submitting a new email raises an approval request to Admin, Manager, or an authorized approver.
                 </p>
               </div>
-              <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 text-[10px] font-bold uppercase shrink-0">
+              <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 text-[10px] font-bold uppercase whitespace-nowrap shrink-0">
                 Requires Approval
               </span>
             </div>
@@ -405,7 +405,7 @@ export function ProfileAccountSecurityCard({
                     type="button"
                     disabled={emailSubmitting || isInspectingOtherEmployee}
                     onClick={handleCancelPendingEmail}
-                    className="px-3 py-1.5 rounded-lg border border-rose-200 bg-white hover:bg-rose-50 text-rose-700 text-xs font-semibold cursor-pointer disabled:opacity-50"
+                    className="h-8 px-3 rounded-lg border border-rose-200 bg-white hover:bg-rose-50 text-rose-700 text-xs font-semibold inline-flex items-center justify-center whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50 transition"
                   >
                     {emailSubmitting ? "Cancelling..." : "Cancel Request"}
                   </button>
@@ -413,7 +413,7 @@ export function ProfileAccountSecurityCard({
               </div>
             ) : (
               <form onSubmit={handleEmailChangeSubmit} className="space-y-3">
-                <div>
+                <div className="min-w-0">
                   <label className="block text-[11px] font-semibold uppercase tracking-wider text-slate-500 mb-1">
                     New Login Email *
                   </label>
@@ -425,11 +425,11 @@ export function ProfileAccountSecurityCard({
                     value={newEmail}
                     onChange={(e) => setNewEmail(e.target.value)}
                     placeholder="new.email@company.com"
-                    className="w-full px-3.5 py-2 rounded-xl border border-slate-200 bg-white text-sm disabled:opacity-60"
+                    className="h-10 w-full min-w-0 px-3.5 rounded-xl border border-indigo-200 hover:border-indigo-300 bg-white text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-400 disabled:opacity-60 transition"
                   />
                 </div>
 
-                <div>
+                <div className="min-w-0">
                   <label className="block text-[11px] font-semibold uppercase tracking-wider text-slate-500 mb-1">
                     Verify Current Password *
                   </label>
@@ -441,12 +441,12 @@ export function ProfileAccountSecurityCard({
                       value={emailCurrentPassword}
                       onChange={(e) => setEmailCurrentPassword(e.target.value)}
                       placeholder="Enter current password to confirm"
-                      className="w-full px-3.5 py-2 pr-10 rounded-xl border border-slate-200 bg-white text-sm disabled:opacity-60"
+                      className="h-10 w-full min-w-0 px-3.5 pr-10 rounded-xl border border-indigo-200 hover:border-indigo-300 bg-white text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-400 disabled:opacity-60 transition"
                     />
                     <button
                       type="button"
                       onClick={() => setShowEmailPw((v) => !v)}
-                      className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 cursor-pointer"
+                      className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-indigo-600 shrink-0 cursor-pointer transition"
                       tabIndex={-1}
                     >
                       {showEmailPw ? (
@@ -466,7 +466,7 @@ export function ProfileAccountSecurityCard({
                         disabled={isInspectingOtherEmployee}
                         checked={syncWorkEmail}
                         onChange={(e) => setSyncWorkEmail(e.target.checked)}
-                        className="rounded border-slate-300"
+                        className="rounded border-indigo-300 accent-indigo-600 focus:ring-indigo-500"
                       />
                       <span>
                         Also update <b>Work Email</b> on Employee Profile
@@ -479,7 +479,7 @@ export function ProfileAccountSecurityCard({
                         disabled={isInspectingOtherEmployee}
                         checked={syncPersonalEmail}
                         onChange={(e) => setSyncPersonalEmail(e.target.checked)}
-                        className="rounded border-slate-300"
+                        className="rounded border-indigo-300 accent-indigo-600 focus:ring-indigo-500"
                       />
                       <span>
                         Also update <b>Personal Email</b> on Employee Profile
@@ -491,7 +491,7 @@ export function ProfileAccountSecurityCard({
                   </div>
                 )}
 
-                <div>
+                <div className="min-w-0">
                   <label className="block text-[11px] font-semibold uppercase tracking-wider text-slate-500 mb-1">
                     Reason / Note for Approver
                   </label>
@@ -501,16 +501,16 @@ export function ProfileAccountSecurityCard({
                     value={emailReason}
                     onChange={(e) => setEmailReason(e.target.value)}
                     placeholder="e.g. Updating to new company email ID"
-                    className="w-full px-3.5 py-2 rounded-xl border border-slate-200 bg-white text-sm disabled:opacity-60"
+                    className="h-10 w-full min-w-0 px-3.5 rounded-xl border border-indigo-200 hover:border-indigo-300 bg-white text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-400 disabled:opacity-60 transition"
                   />
                 </div>
 
                 <button
                   type="submit"
                   disabled={emailSubmitting || isInspectingOtherEmployee}
-                  className="w-full py-2.5 px-4 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white text-xs font-bold flex items-center justify-center gap-2 cursor-pointer shadow-xs"
+                  className="w-full h-10 px-4 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white text-xs font-bold inline-flex items-center justify-center gap-2 whitespace-nowrap shrink-0 cursor-pointer shadow-xs transition"
                 >
-                  <Send className="w-3.5 h-3.5" />
+                  <Send className="w-3.5 h-3.5 shrink-0" />
                   <span>
                     {emailSubmitting
                       ? "Submitting Request..."
@@ -559,18 +559,18 @@ export function ProfileAccountSecurityCard({
           </div>
 
           {/* PANEL 2: INSTANT SECURE PASSWORD CHANGE */}
-          <div className="rounded-2xl border border-slate-200 bg-slate-50/50 p-5 space-y-4">
+          <div className="min-w-0 rounded-2xl border border-slate-200 bg-slate-50/50 p-5 space-y-4">
             <div className="flex items-start justify-between gap-2">
-              <div>
+              <div className="min-w-0">
                 <h4 className="text-sm font-bold text-slate-900 flex items-center gap-1.5">
-                  <KeyRound className="w-4 h-4 text-emerald-600" />
+                  <KeyRound className="w-4 h-4 text-indigo-600 shrink-0" />
                   <span>Change Password Securely</span>
                 </h4>
                 <p className="text-[11px] text-slate-500 mt-0.5">
                   Update your own portal password immediately with bcrypt hashing and current-password verification.
                 </p>
               </div>
-              <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-bold uppercase shrink-0">
+              <span className="px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200 text-[10px] font-bold uppercase whitespace-nowrap shrink-0">
                 Self-Service • Instant
               </span>
             </div>
@@ -590,7 +590,7 @@ export function ProfileAccountSecurityCard({
             )}
 
             <form onSubmit={handlePasswordChangeSubmit} className="space-y-3">
-              <div>
+              <div className="min-w-0">
                 <label className="block text-[11px] font-semibold uppercase tracking-wider text-slate-500 mb-1">
                   Current Password *
                 </label>
@@ -603,12 +603,12 @@ export function ProfileAccountSecurityCard({
                     value={currentPassword}
                     onChange={(e) => setCurrentPassword(e.target.value)}
                     placeholder="Enter current password"
-                    className="w-full px-3.5 py-2 pr-10 rounded-xl border border-slate-200 bg-white text-sm disabled:opacity-60"
+                    className="h-10 w-full min-w-0 px-3.5 pr-10 rounded-xl border border-indigo-200 hover:border-indigo-300 bg-white text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-400 disabled:opacity-60 transition"
                   />
                   <button
                     type="button"
                     onClick={() => setShowCurPw((v) => !v)}
-                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 cursor-pointer"
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-indigo-600 shrink-0 cursor-pointer transition"
                     tabIndex={-1}
                   >
                     {showCurPw ? (
@@ -620,7 +620,7 @@ export function ProfileAccountSecurityCard({
                 </div>
               </div>
 
-              <div>
+              <div className="min-w-0">
                 <label className="block text-[11px] font-semibold uppercase tracking-wider text-slate-500 mb-1">
                   New Password *
                 </label>
@@ -632,12 +632,12 @@ export function ProfileAccountSecurityCard({
                     value={newPassword}
                     onChange={(e) => setNewPassword(e.target.value)}
                     placeholder="Min 8 chars, include letter & number"
-                    className="w-full px-3.5 py-2 pr-10 rounded-xl border border-slate-200 bg-white text-sm disabled:opacity-60"
+                    className="h-10 w-full min-w-0 px-3.5 pr-10 rounded-xl border border-indigo-200 hover:border-indigo-300 bg-white text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-400 disabled:opacity-60 transition"
                   />
                   <button
                     type="button"
                     onClick={() => setShowNewPw((v) => !v)}
-                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 cursor-pointer"
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-indigo-600 shrink-0 cursor-pointer transition"
                     tabIndex={-1}
                   >
                     {showNewPw ? (
@@ -706,7 +706,7 @@ export function ProfileAccountSecurityCard({
                 </div>
               </div>
 
-              <div>
+              <div className="min-w-0">
                 <label className="block text-[11px] font-semibold uppercase tracking-wider text-slate-500 mb-1">
                   Confirm New Password *
                 </label>
@@ -718,12 +718,12 @@ export function ProfileAccountSecurityCard({
                     value={confirmPassword}
                     onChange={(e) => setConfirmPassword(e.target.value)}
                     placeholder="Re-enter new password"
-                    className="w-full px-3.5 py-2 pr-10 rounded-xl border border-slate-200 bg-white text-sm disabled:opacity-60"
+                    className="h-10 w-full min-w-0 px-3.5 pr-10 rounded-xl border border-indigo-200 hover:border-indigo-300 bg-white text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-400 disabled:opacity-60 transition"
                   />
                   <button
                     type="button"
                     onClick={() => setShowConfPw((v) => !v)}
-                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 cursor-pointer"
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-indigo-600 shrink-0 cursor-pointer transition"
                     tabIndex={-1}
                   >
                     {showConfPw ? (
@@ -738,9 +738,9 @@ export function ProfileAccountSecurityCard({
               <button
                 type="submit"
                 disabled={pwSubmitting || isInspectingOtherEmployee}
-                className="w-full py-2.5 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-xs font-bold flex items-center justify-center gap-2 cursor-pointer shadow-xs"
+                className="w-full h-10 px-4 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white text-xs font-bold inline-flex items-center justify-center gap-2 whitespace-nowrap shrink-0 cursor-pointer shadow-xs transition"
               >
-                <Lock className="w-3.5 h-3.5" />
+                <Lock className="w-3.5 h-3.5 shrink-0" />
                 <span>
                   {pwSubmitting ? "Updating Password..." : "Change Password Securely"}
                 </span>

@@ -9,6 +9,7 @@ import {
   isAllDataAccess,
   resolveCurrentRouteAccess,
 } from "@/lib/rbac";
+import { suggestNextSequentialDocNumber } from "@/lib/invoice-studio";
 
 export async function GET(req: NextRequest) {
   await ensureBootstrapped();
@@ -81,6 +82,10 @@ export async function GET(req: NextRequest) {
     companyWebsite: activeOrg.companyWebsite,
     cinNumber: activeOrg.companyTaxId || null,
     companyTaxId: activeOrg.companyTaxId || null,
+    companyGstin: activeOrg.companyGstin || "",
+    companyTan: activeOrg.companyTan || "",
+    companyCin: activeOrg.companyCin || "",
+    companyContacts: activeOrg.companyContacts || [],
   };
 
   return NextResponse.json({
@@ -102,6 +107,10 @@ export async function GET(req: NextRequest) {
       companyWebsite: org.companyWebsite,
       cinNumber: org.companyTaxId || null,
       companyTaxId: org.companyTaxId || null,
+      companyGstin: org.companyGstin || "",
+      companyTan: org.companyTan || "",
+      companyCin: org.companyCin || "",
+      companyContacts: org.companyContacts || [],
     })),
   });
 }
@@ -148,14 +157,42 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    const docType =
+      String(body.docType || "INV").toUpperCase() === "CRN" ? "CRN" : "INV";
+
     let invoiceNumber = String(body.invoiceNumber || "").trim();
     if (!invoiceNumber) {
-      const count = await prisma.workspaceInvoice.count({ where: { kind } });
       const yr = new Date().getFullYear();
-      const prefix =
-        String(body.invoicePrefix || "").trim() ||
-        (kind === "RAISED" ? `RAISE/${yr}/` : `INV/${yr}/`);
-      invoiceNumber = `${prefix}${String(count + 1).padStart(4, "0")}`;
+      if (kind === "RAISED") {
+        const count = await prisma.workspaceInvoice.count({ where: { kind } });
+        const prefix =
+          String(body.invoicePrefix || "").trim() || `RAISE/${yr}/`;
+        invoiceNumber = `${prefix}${String(count + 1).padStart(4, "0")}`;
+      } else if (docType === "CRN") {
+        const existingDocs = await prisma.workspaceInvoice.findMany({
+          where: { kind, docType: "CRN" },
+          select: { invoiceNumber: true, docType: true },
+        });
+        invoiceNumber = suggestNextSequentialDocNumber(existingDocs, "CRN", yr);
+      } else {
+        const customPrefix = String(body.invoicePrefix || "").trim();
+        if (customPrefix) {
+          const count = await prisma.workspaceInvoice.count({
+            where: { kind, docType: "INV" },
+          });
+          invoiceNumber = `${customPrefix}${String(count + 1).padStart(4, "0")}`;
+        } else {
+          const existingDocs = await prisma.workspaceInvoice.findMany({
+            where: { kind, docType: "INV" },
+            select: { invoiceNumber: true, docType: true },
+          });
+          invoiceNumber = suggestNextSequentialDocNumber(
+            existingDocs,
+            "INV",
+            yr
+          );
+        }
+      }
     }
 
     const initialLog = [
@@ -174,7 +211,12 @@ export async function POST(req: NextRequest) {
     const invoice = await prisma.workspaceInvoice.create({
       data: {
         kind,
+        docType,
         invoiceNumber,
+        gstMetaJson:
+          typeof body.gstMetaJson === "string"
+            ? body.gstMetaJson
+            : JSON.stringify(body.gstMeta || {}),
         status: String(
           body.status || (kind === "RAISED" ? "SUBMITTED" : "SENT")
         ).toUpperCase(),

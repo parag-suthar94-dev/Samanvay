@@ -181,7 +181,7 @@ export default function DateTimeFormatSettingsCard({
   return (
     <div
       data-testid="datetime-format-settings-card"
-      className="rounded-2xl border border-slate-200/90 bg-slate-50/70 p-5 space-y-5"
+      className="rounded-2xl border border-slate-200/90 bg-slate-50/70 p-4 sm:p-5 space-y-5"
     >
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-200/80 pb-3.5">
@@ -211,7 +211,7 @@ export default function DateTimeFormatSettingsCard({
               timeFormat: DEFAULT_TIME_FORMAT,
             })
           }
-          className="px-3 py-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-100 text-xs font-semibold text-slate-700 inline-flex items-center gap-1.5 cursor-pointer self-start sm:self-auto"
+          className="px-3 py-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-100 text-xs font-semibold text-slate-700 inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer self-start sm:self-auto"
         >
           <RotateCcw className="w-3.5 h-3.5" />
           <span>Reset Default Format</span>
@@ -253,7 +253,7 @@ export default function DateTimeFormatSettingsCard({
                     : "border-slate-200 hover:border-slate-300"
                 }`}
               >
-                <div className="flex items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="text-xs font-bold text-slate-900">
                     {opt.label}
                   </span>
@@ -299,7 +299,7 @@ export default function DateTimeFormatSettingsCard({
                     : "border-slate-200 hover:border-slate-300"
                 }`}
               >
-                <div className="flex items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="text-xs font-bold text-slate-900">
                     {opt.label}
                   </span>
@@ -389,7 +389,7 @@ export default function DateTimeFormatSettingsCard({
                 void handleStandaloneSave();
               }
             }}
-            className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 text-white text-xs sm:text-sm font-semibold inline-flex items-center gap-2 cursor-pointer shadow-xs"
+            className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 text-white text-xs sm:text-sm font-semibold inline-flex items-center gap-2 whitespace-nowrap shrink-0 cursor-pointer shadow-xs"
           >
             <Save className="w-4 h-4" />
             <span>

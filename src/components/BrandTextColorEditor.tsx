@@ -7,6 +7,7 @@ import {
   type TextColorMode,
   type WordColorStrategy,
 } from "@/lib/payslip-config";
+import { normalizeHexColor } from "@/lib/portal-theme";
 
 const EXTRA_PALETTE = [
   "#181240",
@@ -491,7 +492,7 @@ export default function BrandTextColorEditor({
               }
               className={`w-7 h-7 rounded-lg flex items-center justify-center transition cursor-pointer disabled:opacity-50 ${
                 value.bold !== false
-                  ? "bg-slate-900 text-white shadow-2xs"
+                  ? "bg-indigo-600 text-white shadow-2xs"
                   : "text-slate-600 hover:bg-slate-100"
               }`}
             >
@@ -505,7 +506,7 @@ export default function BrandTextColorEditor({
               onClick={() => onChange({ ...value, italic: !value.italic })}
               className={`w-7 h-7 rounded-lg flex items-center justify-center transition cursor-pointer disabled:opacity-50 ${
                 value.italic
-                  ? "bg-slate-900 text-white shadow-2xs"
+                  ? "bg-indigo-600 text-white shadow-2xs"
                   : "text-slate-600 hover:bg-slate-100"
               }`}
             >
@@ -521,7 +522,7 @@ export default function BrandTextColorEditor({
               }
               className={`w-7 h-7 rounded-lg flex items-center justify-center transition cursor-pointer disabled:opacity-50 ${
                 value.underline
-                  ? "bg-slate-900 text-white shadow-2xs"
+                  ? "bg-indigo-600 text-white shadow-2xs"
                   : "text-slate-600 hover:bg-slate-100"
               }`}
             >
@@ -564,15 +565,18 @@ export default function BrandTextColorEditor({
             <input
               type="color"
               disabled={disabled}
-              value={colors[0] || "#0f172a"}
+              value={normalizeHexColor(colors[0], "#181240")}
               onChange={(e) => handleColorAt(0, e.target.value)}
               className="w-6 h-6 rounded border-0 cursor-pointer bg-transparent"
             />
             <input
               type="text"
               disabled={disabled}
-              value={colors[0] || "#0f172a"}
+              value={colors[0] || "#181240"}
               onChange={(e) => handleColorAt(0, e.target.value)}
+              onBlur={(e) =>
+                handleColorAt(0, normalizeHexColor(e.target.value, "#181240"))
+              }
               className="w-20 text-xs font-mono font-bold text-slate-800 focus:outline-none"
             />
           </div>
@@ -596,7 +600,7 @@ export default function BrandTextColorEditor({
                 <input
                   type="color"
                   disabled={disabled}
-                  value={hex}
+                  value={normalizeHexColor(hex, "#181240")}
                   onChange={(e) => handleColorAt(idx, e.target.value)}
                   className="w-6 h-6 rounded border-0 cursor-pointer bg-transparent"
                 />
@@ -605,6 +609,12 @@ export default function BrandTextColorEditor({
                   disabled={disabled}
                   value={hex}
                   onChange={(e) => handleColorAt(idx, e.target.value)}
+                  onBlur={(e) =>
+                    handleColorAt(
+                      idx,
+                      normalizeHexColor(e.target.value, "#181240")
+                    )
+                  }
                   className="w-18 text-xs font-mono font-bold text-slate-800 focus:outline-none"
                 />
                 {value.mode === "BY_LENGTH" && (
@@ -657,7 +667,7 @@ export default function BrandTextColorEditor({
                 <span className="text-[11px] font-semibold text-slate-600">
                   Word Coloring Method:
                 </span>
-                <div className="inline-flex rounded-lg border border-slate-200 bg-slate-50 p-0.5 text-[10px] font-bold">
+                <div className="inline-flex flex-wrap rounded-lg border border-slate-200 bg-slate-50 p-0.5 text-[10px] font-bold">
                   {(
                     [
                       { id: "SPLIT", label: "Split by Word Count" },
@@ -674,7 +684,7 @@ export default function BrandTextColorEditor({
                       }
                       className={`px-2 py-1 rounded-md transition cursor-pointer ${
                         value.wordStrategy === ws.id
-                          ? "bg-slate-900 text-white"
+                          ? "bg-indigo-600 text-white"
                           : "text-slate-600 hover:bg-white"
                       }`}
                     >

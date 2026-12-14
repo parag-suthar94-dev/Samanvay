@@ -312,8 +312,29 @@ export interface OrganizationIdentity {
   companyPhone: string;
   companyWebsite: string;
   companyTaxId: string;
+  companyGstin?: string | null;
+  companyTan?: string | null;
+  companyCin?: string | null;
+  companyPan?: string | null;
+  companyContacts?: Array<{
+    id?: string;
+    role?: string;
+    label?: string;
+    name?: string;
+    phone?: string;
+    email?: string;
+    isPrimary?: boolean;
+  }>;
   companyNameColor?: TextColorConfig;
   taglineColor?: TextColorConfig;
+}
+
+/** Auto-derives a 10-character PAN from a valid 15-character Indian GSTIN. */
+export function derivePanFromGstin(gstin?: string | null): string {
+  const clean = String(gstin || "").trim().toUpperCase();
+  if (clean.length !== 15) return "";
+  const candidate = clean.slice(2, 12);
+  return /^[A-Z]{5}[0-9]{4}[A-Z]$/.test(candidate) ? candidate : "";
 }
 
 /** A reusable signature or stamp image in the letterhead library. */
@@ -1217,10 +1238,32 @@ export function parseLetterheadConfig(
       merged.tagline = org.companyTagline;
     }
     if (org.companyAddress) merged.registeredAddress = org.companyAddress;
-    if (org.companyEmail) merged.email = org.companyEmail;
-    if (org.companyPhone) merged.phone = org.companyPhone;
+    const contacts = Array.isArray(org.companyContacts) ? org.companyContacts : [];
+    const primaryContact = contacts.find((c) => c.isPrimary) || contacts[0];
+    const resolvedEmail =
+      org.companyEmail ||
+      primaryContact?.email ||
+      contacts.find((c) => c.email)?.email ||
+      "";
+    const resolvedPhone =
+      org.companyPhone ||
+      primaryContact?.phone ||
+      contacts.find((c) => c.phone)?.phone ||
+      "";
+    if (resolvedEmail) merged.email = resolvedEmail;
+    if (resolvedPhone) merged.phone = resolvedPhone;
     if (org.companyWebsite) merged.website = org.companyWebsite;
-    if (org.companyTaxId && !parsed.gstin) merged.gstin = org.companyTaxId;
+    if (org.companyGstin) {
+      merged.gstin = org.companyGstin;
+    } else if (org.companyTaxId && !parsed.gstin) {
+      merged.gstin = org.companyTaxId;
+    }
+    if (org.companyTan) merged.tin = org.companyTan;
+    if (org.companyCin) merged.cin = org.companyCin;
+    const resolvedPan =
+      String(org.companyPan || "").trim().toUpperCase() ||
+      derivePanFromGstin(org.companyGstin || merged.gstin);
+    if (resolvedPan) merged.pan = resolvedPan;
   }
 
   if (org && merged.syncOrgBrandColors) {
@@ -2371,7 +2414,11 @@ export function buildReplacementMap(
     cin: letterhead.cin,
     tin: letterhead.tin,
     gstin: letterhead.gstin,
-    pan: letterhead.pan,
+    pan: letterhead.pan || derivePanFromGstin(letterhead.gstin),
+    company_gstin: letterhead.gstin,
+    company_tan: letterhead.tin,
+    company_cin: letterhead.cin,
+    company_pan: letterhead.pan || derivePanFromGstin(letterhead.gstin),
     jurisdiction_city: letterhead.jurisdictionCity || "Mumbai",
 
     issue_date: formatReadableDate(issueDate) || issueDate,
