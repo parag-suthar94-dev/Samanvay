@@ -30,10 +30,11 @@
 
 ### Core Modules (Mapped to Samanvay's Four Interwoven Loops)
 
-1. **Attendance & Shifts** — Daily attendance logs, time policies, sandwich leave rules, compensatory leave & regularization requests, late/early tracking, and interactive **Company Calendar** (festive icons for Diwali, Dhanteras, Kali Chaudas, Padatar Divas, Gujarati New Year, Labh Pancham, team birthdays, work anniversaries, and Company Founding Day).
-2. **HR & Workforce** — Employee directory across multiple organizations (Horilla card & table views), interactive organization chart, onboarding/offboarding workflows, asset batches & allocations, organization policies with read-acknowledgement tracking, and recruitment pipeline.
-3. **Payroll, Finance & Employee Loans** — Monthly payroll processing, custom payslip layout studio, reimbursements & encashments, 2-way contracts, rent & TDS property ledgers, and a **6-stage Employee Loan & Salary Advance Ledger** with Admin proposal terms, Employee **E-Sign Sanction Letter** in Vault, UTR disbursement, live auto-adjusting interest/interest-free EMI repayment schedule (including missed-month penalty rules), and automatic **No-Dues Certificate (NOC)**.
-4. **Stock, Invoicing & Smart Document Vault** — Multi-label stock inventory (`Pantry`, `Stationery`, `Housekeeping`, `Printing`, custom labels) with real-time Stock In/Out & GST vendor bills, dual-direction multi-brand GST **Invoices & Billing Hub**, client directory, Form 16 TDS certificates, and a **Smart A4 Document & Letterhead Studio** with automated gender/pronoun inflection, custom signatures/stamps, and E-Sign Vault delivery.
+1. **Attendance, Shifts & Responsive Shell** — Daily attendance logs, self check-in/check-out (`Check In` Quick Modal & standalone `/desktop-checkin` companion), time policies, sandwich leave rules, compensatory leave & regularization requests, late/early tracking, and interactive **Company Calendar** (festive icons for Diwali, Dhanteras, Kali Chaudas, Padatar Divas, Gujarati New Year, Labh Pancham, team birthdays, work anniversaries, and Company Founding Day). Powered by a **Collapsible Sidebar** with hover flyouts, streamlined top header (`Check In` Quick Modal, role-aware `Request` hover/click menu, `⌘K` Quick Jump Command Palette), and responsive mobile bottom navigation.
+2. **HR, Workforce, Assets & Lifecycle Checklists** — Employee directory across multiple organizations (Horilla card & table views), interactive organization chart, **Onboarding & Offboarding Document Checklists** (Company-Issued Letterhead `View & Send` + `Edit in Studio`, Employee Upload, HR Reminders, Employee Dashboard Checklist, and Offboarding Allocated Assets Clearance), **Company Asset Register** (6 Condition statuses, `Purchased` vs `Assigned` lifecycle dates, Purchase Bill upload, and Per-Asset Repair Cost & Voucher History), organization policies with read-acknowledgement tracking, and recruitment pipeline.
+3. **Payroll, Salary Revisions, Finance & Employee Loans** — Monthly payroll processing, **Salary Increment / Decrement Tracker** (`/payroll?tab=revisions`) with automatic salary/TDS/PF/contract recalculation and effective-month-only Salary Slip increment/decrement breakdown, custom payslip layout studio, reimbursements & encashments, 2-way contracts, rent & TDS property ledgers, and a **6-stage Employee Loan & Salary Advance Ledger** with Admin proposal terms, Employee **E-Sign Sanction Letter** in Vault, UTR disbursement, live auto-adjusting interest/interest-free EMI repayment schedule (including missed-month penalty rules), and automatic **No-Dues Certificate (NOC)**.
+4. **Stock, Petty Cash, GST Invoicing & Document Studio Power Suite** — Multi-label stock inventory (`Pantry`, `Stationery`, `Housekeeping`, `Printing`, custom labels) with real-time Stock In/Out & GST vendor bills, **Expense & Petty Cash / Staff Advance Manager** (`/stock?tab=expenses`), dual-direction **Indian GST Tax Invoice (`INV`) & Credit Note (`CRN`)** with Rule 46 validation, NIC IRP v1.1 JSON export, GST/No-GST toggle, Letterhead-style **Signature & Stamp Studio**, and role-scoped **Multi-Agency Directory** (`/invoices?tab=agencies`), plus the **Document Studio Power Suite** (`Bulk Issue`, `Send Email`, 1-Click Placeholder Chips, Full-Screen Studio & Letterhead Config popup modal, Draft Auto-Save & Revision History, automated gender/pronoun inflection, and E-Sign Vault delivery).
+5. **Unified 7-Tab Settings Center & Multi-OS App Hub** — Organization Details & Theme (separate GSTIN/TAN/CIN & Multi-Role Contacts, dynamic favicon & multi-color typography), Date & Time Format, Users & Invitations (with live Search & Filters), Module Access RBAC, Profile Field Access, Documents & Policies Access, and the **Download** hub (`/downloads` & `/settings?tab=apps`) for the Desktop Check-In Companion & Mobile Full Portal with an auto-detected Recommended OS badge, Sticky Save Bar, and Unsaved-Changes Guard.
 
 ---
 
@@ -54,15 +55,15 @@ All four role-based accounts below are pre-seeded in `prisma/seed.ts` and `prism
 
 | Layer | Technology / Library | Role in Samanvay |
 | :--- | :--- | :--- |
-| **Framework & Routing** | **Next.js 15.5** (App Router, SSR + API Routes) | Full-stack application server, optimistic navigation shell, route handlers & Edge middleware |
-| **Frontend Runtime** | **React 19** + **TypeScript 5.8** | Strict type-safe interactive portals, real-time previews, printable A4 views |
-| **Styling & Design System** | **Tailwind CSS 4.1** + CSS Custom Properties (`--samanvay-*`, `--org-*`) | Responsive multi-viewport UI, per-organization live CSS variable theme engine |
+| **Framework & Routing** | **Next.js 15.5** (App Router, SSR + API Routes) | Full-stack application server, optimistic navigation shell, 82 API routes & Edge middleware |
+| **Frontend Runtime** | **React 19** + **TypeScript 5.8** | 57 type-safe interactive UI components, real-time previews, printable A4 views & Command Palette |
+| **Styling & Design System** | **Tailwind CSS 4.1** + CSS Custom Properties (`--samanvay-*`, `--org-*`) | Responsive multi-viewport UI, collapsible sidebar with hover flyouts, mobile bottom nav & live org theme engine |
 | **Typography** | `Montserrat` (headings) · `Plus Jakarta Sans` (taglines) · `Inter` (`tabular-nums`) | High-legibility executive UI & aligned numerical payroll/stock columns |
-| **ORM & Database** | **Prisma 6.5** (**PostgreSQL** in production · **SQLite** locally & instant cloud demo fallback) | 29 relational models covering multi-org HR, stock, invoices, rent, loans, documents & RBAC |
-| **Authentication & Security** | **`jose`** (Edge JWT cookies) · **`bcryptjs`** (password hashing) | Edge-compatible `stock_att_session` verification, invite/reset tokens, Gmail OAuth hooks & RBAC middleware |
+| **ORM & Database** | **Prisma 6.5** (**PostgreSQL** in production · **SQLite** locally & instant cloud demo fallback) | 30 relational models covering multi-org HR, stock, expenses/petty cash, GST invoices, rent, loans, documents & RBAC |
+| **Authentication & Security** | **`jose`** (Edge JWT cookies + Bearer tokens) · **`bcryptjs`** (password hashing) | Edge-compatible `stock_att_session` & native Bearer verification, invite/reset tokens, Google OAuth & RBAC middleware |
 | **Icons & Visuals** | **`lucide-react`** + Custom Festive SVG Icon Registry | Clean vector UI controls + Diwali, Dhanteras, Kali Chaudas, Gujarati New Year, Founding Day icons |
-| **Document & PDF Studio** | HTML5-to-Print A4 Letterhead Engine + E-Sign Injection Slots | Smart HR templates (NDA, Offer, Joining, Relieving, Loan Sanction Letter, NOC) with multi-color brand headers & signature/stamp positioning |
-| **Portability & Containers** | Docker Multi-Stage (`standalone`) · `wrangler.jsonc` · `/api/health` | Zero vendor lock-in across Vercel, Cloudflare, Docker Compose, Railway, Render, Fly.io, and VPS |
+| **Document, GST & PDF Studio** | HTML5-to-Print A4 Letterhead Engine + E-Sign Slots + Indian GST IRP v1.1 | Document Studio Power Suite (`Bulk Issue`, `Send Email`, Draft Auto-Save, Revision History), GST `INV`/`CRN` Rule 46 validation & Letterhead-style Signature/Stamp placement |
+| **Multi-OS & Portability** | PWA · Electron Desktop Companion · Capacitor 7 Mobile · Docker · `wrangler.jsonc` | Auto-detected Multi-OS Download Hub (`/downloads`) + zero vendor lock-in across Vercel, Cloudflare, Docker Compose, Railway, Render, Fly.io, and VPS |
 
 ---
 
@@ -109,21 +110,41 @@ Samanvay uses an adaptive **per-organization branding resolver** across the enti
 ![Employee Loans and Live EMI Ledger](./docs/screenshots/06-payroll-and-loans-esign.png)
 *Role-scoped 6-stage loan workflow: Employee Request -> Admin/Manager Proposal -> Employee Approve/Deny + E-Sign Sanction Letter -> Bank/Cash Disbursement -> Auto-adjusting missed-EMI & bank-style penalty ledger -> Automatic Closure NOC.*
 
-### 7. Dual-Direction Invoicing & Multi-Brand Billing Hub (`/invoices?tab=generator`)
+### 7. Dual-Direction Indian GST Invoicing, Credit Notes & Multi-Agency Hub (`/invoices?tab=generator`)
 ![Multi-Brand Invoice Hub](./docs/screenshots/07-invoices-billing.png)
-*Generated client GST invoices (`PAID`, `SENT`, `PARTIAL`), PDF export, Accountant `Raise Invoice` workflow, multi-brand templates, and commercial property rent ledgers.*
+*Indian GST Tax Invoice (`INV`) & Credit Note (`CRN`) workflow with Rule 46 validation, NIC IRP v1.1 JSON export, GST/No-GST toggle, Letterhead-style Signature & Stamp Studio, role-scoped Multi-Agency Directory (`/invoices?tab=agencies`), Accountant `Raise Invoice` workflow, and commercial property rent ledgers.*
 
-### 8. Smart Document, Letterhead & E-Sign Vault (`/documents?tab=document-studio`)
+### 8. Document Studio Power Suite, Letterhead & E-Sign Vault (`/documents?tab=document-studio`)
 ![Smart Document & Letterhead Studio](./docs/screenshots/08-documents-letterhead-vault.png)
-*14 dynamic HR/Legal/Loan letter templates with automatic gender/pronoun inflection, multi-page A4 print/PDF preview, dual signatures & rubber stamps, and interactive Employee Vault E-Sign.*
+*14 dynamic HR/Legal/Loan letter templates with `Bulk Issue`, `Send Email`, 1-Click Placeholder Chips, Full-Screen Studio & Letterhead Config popup modal, Draft Auto-Save & Revision History, automatic gender/pronoun inflection, and interactive Employee Vault E-Sign.*
 
-### 9. Organization Profile, Favicon, Sidebar Title & Font Studio (`/settings?tab=organization`)
+### 9. Unified 7-Tab Settings, Org Branding, Favicon & Font Studio (`/settings?tab=organization`)
 ![Organization & Brand Name Font Color Settings](./docs/screenshots/09-org-branding-customization.png)
-*Customize Organization Logo & Browser Tab Favicon (with Samanvay default fallback), Sidebar Top Title (`Brand Name` / `Company Legal Name` / `Both`), Tagline Show/Hide toggle, `B` / `I` / `U` + Multi-Color font editors, 12 Portal Themes, and live previews.*
+*7-tab Settings Center with Sticky Save Bar & Unsaved-Changes Guard, separate GSTIN/TAN/CIN & Multi-Role Contacts, Users Search/Filters, Organization Logo & Browser Tab Favicon, Sidebar Title (`Brand Name` / `Company Legal Name` / `Both`), Tagline toggle, `B`/`I`/`U` + Multi-Color font editors, and 12 Portal Themes.*
 
 ### 10. Dynamic Multi-Organization Branding Switch (Live Custom Org)
 ![Dynamic Custom Organization Branding](./docs/screenshots/10-custom-org-branding-switch.png)
 *Switching organizations dynamically transforms the browser tab favicon, Sidebar Masthead logo, multi-color `BrandText`, tagline, legal subtitle, topbar org pill, and portal theme (`Sibyll Software` shown live alongside `Samanvay`).*
+
+### 11. Stock Expense & Petty Cash / Staff Advance Manager (`/stock?tab=expenses`)
+![Stock Expenses & Petty Cash Imprest Ledger](./docs/screenshots/11-stock-expenses-petty-cash.png)
+*Track Direct Office Expenses and Staff Imprest / Petty Cash Advances with itemized daily spend logs, mid-cycle top-ups, returned cash settlement, voucher attachments, and CSV export.*
+
+### 12. Salary Increment / Decrement Tracker (`/payroll?tab=revisions`)
+![Salary Increment & Decrement Tracker](./docs/screenshots/12-payroll-increments-revisions.png)
+*Record percentage or flat salary increments/decrements with effective dates, automatic CTC/TDS/PF/contract recalculation, and effective-month-only increment/decrement breakdown on generated Salary Slips.*
+
+### 13. Company Asset Register, Conditions & Repair History (`/assets`)
+![Company Asset Register & Lifecycle Tracking](./docs/screenshots/13-assets-condition-lifecycle.png)
+*Manage company hardware and office assets across 6 Condition statuses, separate `Purchased` vs `Assigned` lifecycle dates, Purchase Bill uploads, and Per-Asset Repair Cost & Voucher History.*
+
+### 14. Onboarding & Offboarding Document Checklists (`/onboarding` & `/offboarding`)
+![Onboarding & Offboarding Document Checklists](./docs/screenshots/14-onboarding-offboarding-checklists.png)
+*End-to-end joiner and exit document checklists with Company-Issued Letterhead `View & Send` + `Edit in Studio`, Employee Upload, HR Reminders, Employee Dashboard Checklist, and Offboarding Allocated Assets Clearance.*
+
+### 15. Multi-OS Desktop & Mobile App Downloads Hub (`/downloads` & `/settings?tab=apps`)
+![Multi-OS Desktop & Mobile Downloads Hub](./docs/screenshots/15-multi-os-downloads.png)
+*Auto-detects the visitor's OS with a Recommended badge to install the standalone Desktop Check-In Companion (Windows, macOS, Linux) or Mobile Full Portal (Android / iOS / PWA).*
 
 ---
 
