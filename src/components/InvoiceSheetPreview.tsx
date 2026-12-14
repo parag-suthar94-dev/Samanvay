@@ -340,7 +340,10 @@ export default function InvoiceSheetPreview({
   });
 
   const showUpiPaymentQr = Boolean(
-    gstMeta.showQrCode !== false && style.showUpiQrHint && bank.upiId.trim()
+    gstMeta.showQrCode !== false &&
+      style.showQrCode !== false &&
+      style.showUpiQrHint &&
+      bank.upiId.trim()
   );
   const upiQrPayload = showUpiPaymentQr
     ? buildUpiPaymentQrPayload({

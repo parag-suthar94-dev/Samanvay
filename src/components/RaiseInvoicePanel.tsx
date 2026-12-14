@@ -1372,6 +1372,35 @@ export default function RaiseInvoicePanel() {
                         </div>
                       )}
 
+                      {sourceMode === "BUILDER" && (
+                        <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-xl border border-slate-200 bg-slate-50/70">
+                          <span className="text-[11px] font-bold uppercase text-slate-500">
+                            Invoice Metadata &amp; QR Code
+                          </span>
+                          <label className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-700 cursor-pointer whitespace-nowrap shrink-0">
+                            <span>Show QR Code:</span>
+                            <button
+                              type="button"
+                              role="switch"
+                              aria-checked={styleConfig.showQrCode !== false}
+                              onClick={() =>
+                                setStyleConfig((prev) => ({
+                                  ...prev,
+                                  showQrCode: prev.showQrCode === false,
+                                }))
+                              }
+                              className={`px-2.5 py-0.5 rounded-full text-[11px] font-extrabold border transition cursor-pointer whitespace-nowrap shrink-0 ${
+                                styleConfig.showQrCode !== false
+                                  ? "bg-emerald-100 text-emerald-800 border-emerald-300"
+                                  : "bg-slate-100 text-slate-600 border-slate-200"
+                              }`}
+                            >
+                              {styleConfig.showQrCode !== false ? "On" : "Off"}
+                            </button>
+                          </label>
+                        </div>
+                      )}
+
                       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                         <div>
                           <label className="block text-[11px] font-semibold text-slate-600 mb-1">
@@ -1576,11 +1605,11 @@ export default function RaiseInvoicePanel() {
                           </div>
                           <div>
                             <label className="block text-[11px] font-semibold text-slate-600 mb-1">
-                              GSTIN
+                              GST
                             </label>
                             <input
                               type="text"
-                              placeholder="15-character GSTIN (optional)"
+                              placeholder="15-character GST (optional)"
                               value={form.billerGstin}
                               onChange={(e) =>
                                 setForm({
